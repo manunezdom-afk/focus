@@ -625,6 +625,8 @@ struct AlertPayload: Equatable {
     var isAlarm = false
     /// «Llegaste a tu casa»: avisa por el lugar y no por la hora.
     var arrival: String?
+    /// Queda en un lugar que está en un mapa: su aviso trae «Cómo llegar».
+    var isAway = false
 
     /// Solo valores que el sistema sabe guardar junto al aviso.
     var userInfo: [String: Any] {
@@ -639,12 +641,13 @@ struct AlertPayload: Equatable {
         if let location { info["location"] = location }
         if isAlarm { info["alarm"] = true }
         if let arrival { info["arrival"] = arrival }
+        if isAway { info["away"] = true }
         return info
     }
 
     init(kind: Kind, id: UUID, owner: String, title: String, moment: Date, section: EventSection = .personal,
          isReminder: Bool = false, style: NovaPersonality = .focus, name: String? = nil, note: String? = nil,
-         location: String? = nil, isAlarm: Bool = false, arrival: String? = nil) {
+         location: String? = nil, isAlarm: Bool = false, arrival: String? = nil, isAway: Bool = false) {
         self.kind = kind
         self.id = id
         self.owner = owner
@@ -658,6 +661,7 @@ struct AlertPayload: Equatable {
         self.location = location
         self.isAlarm = isAlarm
         self.arrival = arrival
+        self.isAway = isAway
     }
 
     init?(userInfo info: [AnyHashable: Any]) {
@@ -671,7 +675,7 @@ struct AlertPayload: Equatable {
             isReminder: info["reminder"] as? Bool ?? false,
             style: (info["style"] as? String).flatMap(NovaPersonality.init(rawValue:)) ?? .focus,
             name: info["name"] as? String, note: info["note"] as? String, location: info["location"] as? String,
-            isAlarm: info["alarm"] as? Bool ?? false, arrival: info["arrival"] as? String
+            isAlarm: info["alarm"] as? Bool ?? false, arrival: info["arrival"] as? String, isAway: info["away"] as? Bool ?? false
         )
     }
 

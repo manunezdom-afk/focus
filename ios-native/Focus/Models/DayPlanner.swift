@@ -520,8 +520,10 @@ struct DayPlanner {
             return Int(text[range])
         }
         if has(#"\bhora y media\b"#) { return 90 }
-        if has(#"\bmedia hora\b"#) { return 30 }
-        if has(#"\bcuartos? de hora\b"#) { return has(#"\btres cuartos\b"#) ? 45 : 15 }
+        // «Tres cuartos de hora» dictado queda «3/4 de hora».
+        if has(#"\b(?:media|1/2) hora\b"#) { return 30 }
+        if has(#"\b(?:tres cuartos|3/4) de hora\b"#) { return 45 }
+        if has(#"\b(?:cuarto|1/4) de hora\b"#) { return 15 }
         // «A las 3 hrs» es una hora del día, y «cada 4 horas», cada cuánto.
         let hours = number(#"(?<!las )(?<!la )(?<!cada )(?<!en )\b([1-4]) ?(?:h|hr|hrs|horas?)\b"#), rest = number(#"(?<!cada )(?<!en )\b(\d{1,3}) ?(?:min|mins|minutos?)\b"#)
         guard hours != nil || rest != nil else { return nil }

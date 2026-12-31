@@ -351,6 +351,8 @@ struct MainTabView: View {
     @ObservedObject private var sessions = FocusSessionCenter.shared
     @Environment(\.scenePhase) private var scenePhase
     @State private var newsSeen = 0
+    /// El camino que pidió desde un aviso.
+    @State private var route: RouteAsk?
 
     private var deskSight: FocusDataStore.DeskSight {
         guard nav.selectedTab == .nova, scenePhase == .active, !nav.showSettings, !nav.showNews else { return .away }
@@ -528,7 +530,12 @@ struct MainTabView: View {
             let isMine = tap.owner == store.widgetOwner
             guard !tap.isBirthday else { return nav.openBirthdays(isMine ? store.birthdaysDue() : []) }
             nav.openEvent(tap.eventID, events: isMine ? store.events + store.systemEvents : [])
+            // «Cómo llegar» desde el aviso: Focus queda en ese día y se abre el camino. Si ya no tiene lugar, queda en el día.
+            if tap.wantsRoute, isMine, let event = tap.eventID.flatMap({ (store.events + store.systemEvents).named($0) }), let place = store.destination(of: event) {
+                route = RouteAsk(place: place, mode: store.trip(to: event)?.mode)
+            }
         }
+        .opensRoute($route)
         .modifier(AssistantAnnouncements())
         .modifier(OutsideAsks(nav: nav))
         .onChange(of: deepLinks.pending, initial: true) { _, link in

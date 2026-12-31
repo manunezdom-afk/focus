@@ -6,16 +6,12 @@ struct LeaveTimeRow: View {
     let now: Date
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
-    @Environment(\.openURL) private var openURL
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var asking = false
 
     var body: some View {
         if let trip = store.trip(to: event), event.startTime > now {
-            Button {
-                HapticManager.shared.tap()
-                if let url = TravelTimes.route(to: trip.place, mode: trip.mode) { openURL(url) }
-            } label: {
+            RouteButton(place: store.destination(of: event) ?? Destination(trip.place), mode: trip.mode) {
                 HStack(spacing: 6) {
                     Image(systemName: trip.mode.symbol).accessibilityHidden(true)
                     Text(LeaveTime.line(trip, now: now)).multilineTextAlignment(.leading)
@@ -27,8 +23,6 @@ struct LeaveTimeRow: View {
                 .frame(minHeight: 44, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityHint("Abre la ruta en Mapas")
         } else if asking || store.offersLeaveAlert(for: event, now: now) {
             offer
         }
@@ -80,6 +74,7 @@ struct DayCompanionSettings: View {
     @Environment(\.openURL) private var openURL
     @State private var working = false
     @State private var denied = false
+    private var routes: [RouteApp] { OutsideApps.shared.routes }
 
     var body: some View {
         Section {
@@ -99,12 +94,18 @@ struct DayCompanionSettings: View {
             }
             .disabled(working)
             .accessibilityIdentifier("settings.leave")
-            if store.settings.leaveAlertsOn {
-                ChoiceRow("Cómo te mueves", TravelMode.allCases, selection: Binding(
-                    get: { store.settings.travelMode ?? .driving },
-                    set: { mode in store.updateSettings { $0.travelMode = mode } }
-                )) { $0.label }
-                .accessibilityIdentifier("settings.leave.mode")
+            ChoiceRow("Cómo te mueves", TravelMode.allCases, selection: Binding(
+                get: { store.settings.travelMode ?? .driving },
+                set: { mode in store.updateSettings { $0.travelMode = mode } }
+            )) { $0.label }
+            .accessibilityIdentifier("settings.leave.mode")
+            // Con Mapas sola no hay nada que elegir.
+            if routes.count > 1 {
+                ChoiceRow("Abrir el camino en", [nil] + routes.map(Optional.some), selection: Binding(
+                    get: { store.routeApp },
+                    set: { app in store.updateSettings { $0.routeApp = app } }
+                )) { $0?.name ?? "Preguntarme" }
+                .accessibilityIdentifier("settings.route")
             }
             if denied {
                 Button("Permitir la ubicación en Ajustes del iPhone") {

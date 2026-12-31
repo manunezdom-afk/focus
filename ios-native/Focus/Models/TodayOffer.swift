@@ -7,6 +7,9 @@ enum TodayOffer: String, CaseIterable {
     case lateDay
     /// Dos cosas de hoy se cruzan.
     case clash
+    /// Empiezan hoy unas vacaciones o unas pruebas, o volvió de vacaciones. Antes que el día armado: cambia la semana entera, y a quien
+    /// parte de vacaciones no se le ordena el día.
+    case mode
     /// Lo que falta de hoy, armado entero.
     case plan
     /// Un mensaje que Focus le escribió.
@@ -14,8 +17,6 @@ enum TodayOffer: String, CaseIterable {
     /// Algo para decidir hoy.
     case decision
     case firstSteps
-    /// Empiezan hoy unas vacaciones o unas pruebas, o volvió de vacaciones.
-    case mode
     /// Preguntas que se hacen una sola vez.
     case calendarUse, dayNotes
     case idea

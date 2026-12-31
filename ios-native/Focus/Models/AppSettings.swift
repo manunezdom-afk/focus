@@ -214,6 +214,8 @@ struct AppSettings: Codable, Hashable {
     var leaveAlertsOn: Bool { leaveAlertsEnabled == true }
     /// nil: en auto.
     var travelMode: TravelMode?
+    /// Con qué app abre el camino a un lugar. nil: se le pregunta la primera vez.
+    var routeApp: RouteApp?
     /// Lo de ahora en la pantalla de bloqueo y en la Dynamic Island. nil: encendido.
     var liveActivityEnabled: Bool?
     var liveActivityOn: Bool { liveActivityEnabled != false }

@@ -67,7 +67,7 @@ final class DayPlanTests: XCTestCase {
         let said: [(String, Int?)] = [
             ("Leer 20 minutos", 20), ("Repasar química 2 horas", 120), ("Caminar media hora", 30), ("Ensayar una hora y media", 90), ("Natación 1 h 30 min", 90), ("Ordenar 45 min", 45),
             ("Leer una hora", 60), ("Leer dos horas", 120), ("Leer veinte minutos", 20), ("Ordenar cuarenta y cinco minutos", 45), ("Ensayar dos horas y media", 150),
-            ("Leer una hora y quince minutos", 75), ("Caminar tres cuartos de hora", 45), ("Caminar un cuarto de hora", 15), ("Leer una hora y cuarto", 75),
+            ("Leer una hora y quince minutos", 75), ("Caminar tres cuartos de hora", 45), ("Caminar 3/4 de hora", 45), ("Caminar un cuarto de hora", 15), ("Caminar 1/2 hora", 30), ("Leer una hora y cuarto", 75),
             ("Leer treinta y cinco minutos", 35), ("Leer treinta y dos minutos", nil), ("Pedir una hora con el dentista", nil), ("Salir en una hora", nil), ("Tomar agua cada una hora", nil), ("Tomar agua cada dos horas", nil), ("Salir en veinte minutos", nil), ("Llamar a las dos", nil),
             ("Comprar dos entradas", nil), ("Reunión a las 3 hrs", nil), ("Tomar agua cada 2 horas", nil), ("Comprar 3 panes", nil), ("Salir en 20 minutos", nil), ("Leer 10 horas", nil),
         ]

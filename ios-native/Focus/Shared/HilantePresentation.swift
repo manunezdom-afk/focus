@@ -768,6 +768,8 @@ struct HilanteThinkingMark: View {
 
 #if DEBUG
 struct HilanteQABadge: View {
+    @ObservedObject private var outside = OutsideApps.shared
+
     var body: some View {
         if CommandLine.arguments.contains("--ui-testing"),
            CommandLine.arguments.contains(where: { $0.contains("-preview") }) {
@@ -776,6 +778,8 @@ struct HilanteQABadge: View {
                 .padding(.horizontal, 7).padding(.vertical, 3)
                 .background(Theme.Colors.background, in: Capsule())
                 .accessibilityIdentifier("hilante.qa")
+                // Lo que habría abierto en otra app: en el simulador no están.
+                .accessibilityValue(outside.opened ?? "")
         }
     }
 }

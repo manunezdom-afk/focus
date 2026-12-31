@@ -458,7 +458,8 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: FocusAlerts.doneAction))
         XCTAssertNil(FocusAlerts.snoozeMinutes(for: UNNotificationDefaultActionIdentifier))
         for action in FocusAlerts.categories().flatMap(\.actions) {
-            XCTAssertEqual(action.options.contains(.foreground), action.identifier == FocusAlerts.yesAction, "Solo el «sí» a lo que ofrece abre Focus, donde se lee la respuesta")
+            XCTAssertEqual(action.options.contains(.foreground), [FocusAlerts.yesAction, FocusAlerts.routeAction].contains(action.identifier),
+                           "Abren Focus solo el «sí» a lo que ofrece, donde se lee la respuesta, y «Cómo llegar»")
         }
     }
 

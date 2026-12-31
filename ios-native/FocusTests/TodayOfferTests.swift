@@ -34,7 +34,8 @@ final class TodayOfferTests: XCTestCase {
         func next(_ waiting: Set<TodayOffer>, stepsLead: Bool = false) -> TodayOffer? { TodayOffer.next(stepsLead: stepsLead) { waiting.contains($0) } }
         XCTAssertNil(next([]))
         XCTAssertEqual(next(Set(TodayOffer.allCases)), .lateDay, "Primero lo que sirve ahora o no sirve")
-        XCTAssertEqual(next([.idea, .mode, .decision, .note]), .note)
+        XCTAssertEqual(next([.idea, .decision, .note]), .note)
+        XCTAssertEqual(next([.plan, .mode, .note]), .mode, "Al volver de vacaciones, primero lo que esperó")
         XCTAssertEqual(next([.firstSteps, .decision]), .decision)
         XCTAssertEqual(next([.note, .decision, .firstSteps], stepsLead: true), .firstSteps, "A quien recién empieza no se le van de la vista")
         XCTAssertEqual(next([.clash, .firstSteps], stepsLead: true), .clash)

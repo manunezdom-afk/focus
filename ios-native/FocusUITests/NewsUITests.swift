@@ -486,6 +486,23 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'partes en hoy'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// El camino se dibuja solo la primera vez, y de nuevo con cada app que se toca.
+    func testTheRoutesExample() {
+        launch(["--whats-new=133", "--whats-new-until=134"])
+        XCTAssertTrue(element("news.routes").waitForExistence(timeout: 30), app.debugDescription)
+        let map = element("scene.routes.map"), choices = app.buttons.matching(identifier: "scene.routes")
+        for (index, name) in ["Waze", "Google Maps", "Uber"].enumerated() {
+            if index != 0 { choices.element(boundBy: index).tap() }
+            let drawn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value ENDSWITH %@", name), object: map)
+            XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(choices.element(boundBy: index).isSelected)
+            Thread.sleep(forTimeInterval: 1.4)
+            shot("Cómo llegar: \(name)")
+        }
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Al volver de vacaciones'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     /// El primer aviso llega solo con lo que hay que llevar; los otros, al tocarlos.
     func testTheNotedExample() {
         launch(["--whats-new=124", "--whats-new-until=125"])

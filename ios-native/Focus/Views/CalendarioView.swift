@@ -377,11 +377,12 @@ struct CalendarioView: View {
     }
 
     private func row(_ event: FocusEvent) -> some View {
+        let way = store.destination(of: event)
         // Los del calendario del iPhone se abren, cambian y
         // eliminan aquí mismo; en el Calendario siguen intactos.
-        VStack(spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 0) {
-                Button { editingEvent = event } label: { CalendarEventCard(event: event).contentShape(Rectangle()) }
+                Button { editingEvent = event } label: { CalendarEventCard(event: event, placeFollows: way != nil).contentShape(Rectangle()) }
                     .buttonStyle(.focusPress)
                     .accessibilityIdentifier("event.edit.\(event.id.uuidString)")
 
@@ -400,6 +401,10 @@ struct CalendarioView: View {
                 .accessibilityIdentifier("event.options.\(event.id.uuidString)")
             }
             .padding(.trailing, 4)
+            if let way {
+                PlaceLine(event: event, place: way)
+                    .padding(.leading, typeSize.isAccessibilitySize ? 18 : CalendarEventCard.name).padding(.trailing, 14).padding(.bottom, 14)
+            }
             if let link = event.link {
                 EventLinkButton(link: link)
                     .padding(.leading, typeSize.isAccessibilitySize ? 14 : CalendarEventCard.name).padding(.trailing, 14).padding(.bottom, 14)
@@ -532,6 +537,8 @@ private struct CalendarEventCard: View {
     /// Dónde empieza el nombre: a la misma distancia del borde que en Hoy y en Tareas.
     static let name: CGFloat = 60
     let event: FocusEvent
+    /// El lugar va debajo de la tarjeta, con su propio toque.
+    var placeFollows = false
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
@@ -574,7 +581,7 @@ private struct CalendarEventCard: View {
                 if let subtitle = event.subtitle, !subtitle.isEmpty {
                     Text(subtitle).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                 }
-                if let place = event.shownPlace { ActivityNote(place, "mappin") }
+                if !placeFollows, let place = event.shownPlace { ActivityNote(place, "mappin") }
                 if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }
                 if event.status == .done { ActivityNote("Completado", "checkmark.circle") }
                 AlertNotes(event: event)
@@ -587,7 +594,8 @@ private struct CalendarEventCard: View {
         }
         .foregroundStyle(Theme.Colors.textPrimary)
         .multilineTextAlignment(.leading)
-        .padding(.horizontal, 18).padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 16 : 12)
+        .padding(.horizontal, 18).padding(.top, dynamicTypeSize.isAccessibilitySize ? 16 : 12)
+        .padding(.bottom, placeFollows ? 5 : dynamicTypeSize.isAccessibilitySize ? 16 : 12)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Abre el evento para verlo o editarlo")
@@ -772,6 +780,13 @@ struct NuevoEventoSheet: View {
                     }
                     TextField("Ubicación o link (opcional)", text: $location)
                         .accessibilityIdentifier("event.location")
+                    if let original, original.location == location, let place = store.destination(of: original) {
+                        RouteButton(place: place) {
+                            Label("Cómo llegar", systemImage: "arrow.triangle.turn.up.right.diamond").foregroundStyle(Theme.Colors.focusAccent)
+                                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        }
+                        .accessibilityIdentifier("event.location.route")
+                    }
                     TextField("Notas (opcional)", text: $notes, axis: .vertical)
                         .lineLimit(2...6)
                         .accessibilityIdentifier("event.notes")

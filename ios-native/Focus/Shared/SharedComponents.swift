@@ -653,41 +653,6 @@ struct SwipeToDelete<Content: View>: View {
     }
 }
 
-// MARK: - LocationLabel (tap → abrir en Apple Maps)
-
-/// Etiqueta de ubicación tappable: abre la ubicación como búsqueda en
-/// Apple Maps. Antes mostraba un `ComingSoonSheet` ("próximamente Maps");
-/// abrir Maps con query es trivial y convierte la promesa en feature.
-struct LocationLabel: View {
-    let location: String
-
-    @Environment(\.openURL) private var openURL
-
-    var body: some View {
-        Button {
-            HapticManager.shared.tick()
-            let query = location.addingPercentEncoding(
-                withAllowedCharacters: .urlQueryAllowed
-            ) ?? location
-            if let url = URL(string: "https://maps.apple.com/?q=\(query)") {
-                openURL(url)
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "mappin")
-                    .font(.system(size: 10))
-                    .foregroundStyle(Theme.Colors.textTertiary)
-                Text(location)
-                    .font(Theme.Typography.caption)
-                    .foregroundStyle(Theme.Colors.textTertiary)
-                    .lineLimit(1)
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-    }
-}
-
 // MARK: - "Próximamente" sheet reutilizable
 
 /// Sheet informativo para features que todavía no están implementadas.

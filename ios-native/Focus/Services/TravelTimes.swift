@@ -63,11 +63,13 @@ final class TravelTimes {
 
     /// El lugar en el mapa, cerca de donde está. Si lo que aparece no se parece a lo que se buscó,
     /// es mejor no decir nada que mandar a la persona a otra parte.
-    private func find(_ place: String, near here: CLLocation) async -> MKMapItem? {
+    private func find(_ place: String, near here: CLLocation?, city: String? = nil) async -> MKMapItem? {
         if let found = places[place] { return found }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = place
-        request.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 60_000, longitudinalMeters: 60_000)
+        if let here { request.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 60_000, longitudinalMeters: 60_000) }
+        // Sin saber dónde está, la ciudad en que vive evita el mismo nombre en otro país.
+        else if let city { request.naturalLanguageQuery = "\(place), \(city)" }
         guard let items = try? await MKLocalSearch(request: request).start().mapItems else { return nil }
         let found = items.first { item in
             let mark = item.placemark
@@ -77,12 +79,15 @@ final class TravelTimes {
         return found
     }
 
-    /// Abre Apple Maps con la ruta. Un lugar dicho con palabras basta: Maps lo busca.
-    static func route(to place: String, mode: TravelMode) -> URL? {
-        var parts = URLComponents(string: "https://maps.apple.com/")
-        let way = switch mode { case .driving: "d"; case .transit: "r"; case .walking: "w" }
-        parts?.queryItems = [URLQueryItem(name: "daddr", value: place), URLQueryItem(name: "dirflg", value: way)]
-        return parts?.url
+    /// Dónde queda, para las apps que no buscan por el nombre. No pide la ubicación. `nil`: no aparece, o lo que aparece no se parece.
+    func locate(_ place: Destination, city: String?) async -> Destination? {
+        guard place.point == nil else { return place }
+        #if DEBUG
+        if OutsideApps.preview != nil { return place.name.contains("Perdid") ? nil : Destination(place.name, latitude: -33.0458, longitude: -71.6197) }
+        #endif
+        guard let found = await find(place.address ?? place.name, near: await HomeCity.shared.whereabouts(), city: city) else { return nil }
+        let point = found.placemark.coordinate
+        return Destination(place.name, address: found.placemark.title, latitude: point.latitude, longitude: point.longitude)
     }
 
     #if DEBUG

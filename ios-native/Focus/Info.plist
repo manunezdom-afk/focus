@@ -25,6 +25,16 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 
+	<!-- Para saber cuáles de estas apps están en el iPhone y ofrecer solo esas (RouteApp.scheme). -->
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+		<string>waze</string>
+		<string>uber</string>
+		<string>moovit</string>
+		<string>whatsapp</string>
+	</array>
+
 	<!-- Export compliance: solo HTTPS estándar (exempt). Evita el
 	     cuestionario manual de encriptación en cada upload a TestFlight. -->
 	<key>ITSAppUsesNonExemptEncryption</key>

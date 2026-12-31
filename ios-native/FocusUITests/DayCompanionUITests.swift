@@ -66,6 +66,47 @@ final class DayCompanionUITests: FocusUITestCase {
         XCTAssertFalse(leaveLine.exists)
     }
 
+    /// Lo que habría abierto en otra app: en el simulador no están.
+    private func opened(_ part: String, file: StaticString = #filePath, line: UInt = #line) {
+        let badge = app.staticTexts["hilante.qa"].firstMatch
+        let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", part), object: badge)
+        XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed, "\(badge.value ?? "nada")", file: file, line: line)
+    }
+
+    /// La primera vez pregunta con qué app; después, un toque basta. Con otra app, dejándolo apretado.
+    func testAPlaceOpensTheWayInTheChosenApp() {
+        launch(["--home-preview=place", "--outside-apps=waze,comgooglemaps,uber"])
+        let place = app.buttons["event.route"].firstMatch.waitForExistence(timeout: 30) ? app.buttons["event.route"].firstMatch : app.buttons["Cómo llegar a Clínica Santa María"].firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("El lugar se toca")
+        revealed(place).tap()
+        let waze = app.buttons["Waze"].firstMatch
+        XCTAssertTrue(waze.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Con qué app")
+        waze.tap()
+        opened("waze.com/ul?q=Cl%C3%ADnica%20Santa%20Mar%C3%ADa")
+        // Ya sabe cuál.
+        place.press(forDuration: 1.2)
+        let uber = app.buttons["Ir con Uber"].firstMatch
+        XCTAssertTrue(uber.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Todas las apps")
+        uber.tap()
+        opened("uber://?action=setPickup")
+        XCTAssertTrue(app.buttons["Ir con Uber"].firstMatch.waitForNonExistence(timeout: 10))
+        place.tap()
+        opened("waze.com/ul?q=")
+        XCTAssertFalse(app.buttons["Google Maps"].exists)
+        // En Agenda se toca igual, y en Ajustes se cambia.
+        openTab("Agenda", in: app)
+        XCTAssertTrue(app.buttons["event.route"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("El lugar en Agenda")
+        openTab("Hoy", in: app)
+        openSettings("settings.alerts", in: app)
+        XCTAssertTrue(reveal("settings.route").isHittable)
+        XCTAssertTrue(element("settings.route").label.contains("Waze") || (element("settings.route").value as? String)?.contains("Waze") == true, app.debugDescription)
+        screenshot("Con qué app, en Ajustes")
+    }
+
     func testGoalsAreChosenAndGetTheirTime() {
         launch(["--home-preview=quiet"])
         XCTAssertTrue(app.tabBars.buttons["Agenda"].waitForExistence(timeout: 30))

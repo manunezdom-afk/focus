@@ -25,6 +25,9 @@ enum FocusAlerts {
     static let sessionPrefix = "focus-session-"
 
     static let eventCategory = "focus.event"
+    /// La de algo que queda en otra parte: trae «Cómo llegar».
+    static let awayCategory = "focus.event.away"
+    static let leaveCategory = "focus.leave"
     static let reminderCategory = "focus.reminder"
     static let taskCategory = "focus.task"
     /// «Cada vez que llegue…»: marcarla hecha la apagaría para siempre, así que no lleva «Hecho».
@@ -51,6 +54,7 @@ enum FocusAlerts {
     static let moreLikeThisAction = "focus.action.more"
     static let lessLikeThisAction = "focus.action.less"
     static let yesAction = "focus.action.yes"
+    static let routeAction = "focus.action.route"
 
     static func snoozeMinutes(for action: String) -> Int? {
         switch action {
@@ -60,7 +64,8 @@ enum FocusAlerts {
         }
     }
 
-    /// Los botones de cada tipo de aviso. El único que abre Focus es el «sí» a lo que ofrece: ahí se lee lo que contesta.
+    /// Los botones de cada tipo de aviso. Abren Focus solo dos: el «sí» a lo que ofrece, porque ahí se lee lo que contesta, y «Cómo llegar»,
+    /// que pasa de largo a la app del camino.
     static func categories() -> Set<UNNotificationCategory> {
         func action(_ id: String, _ title: String, _ symbol: String) -> UNNotificationAction {
             UNNotificationAction(identifier: id, title: title, options: [],
@@ -70,8 +75,12 @@ enum FocusAlerts {
         let later = action(snoozeLongAction, "Posponer 1 hora", "clock.arrow.circlepath")
         let opinions = [action(moreLikeThisAction, "Más así", "hand.thumbsup"), action(lessLikeThisAction, "Menos así", "hand.thumbsdown")]
         let yes = UNNotificationAction(identifier: yesAction, title: DayNote.yes, options: .foreground, icon: UNNotificationActionIcon(systemImageName: "checkmark"))
+        let route = UNNotificationAction(identifier: routeAction, title: "Cómo llegar", options: .foreground,
+                                         icon: UNNotificationActionIcon(systemImageName: "arrow.triangle.turn.up.right.diamond"))
         return [
             UNNotificationCategory(identifier: eventCategory, actions: [soon], intentIdentifiers: []),
+            UNNotificationCategory(identifier: awayCategory, actions: [route, soon], intentIdentifiers: []),
+            UNNotificationCategory(identifier: leaveCategory, actions: [route], intentIdentifiers: []),
             // Quitar el aviso también la detiene: Focus tiene que enterarse.
             UNNotificationCategory(identifier: alarmCategory, actions: [action(stopAction, "Detener", "stop.circle"), soon],
                                    intentIdentifiers: [], options: .customDismissAction),
@@ -122,7 +131,7 @@ enum FocusAlerts {
         if payload.isAlarm { return alarmCategory }
         switch payload.kind {
         case .task: return taskCategory
-        case .event: return payload.isReminder ? reminderCategory : eventCategory
+        case .event: return payload.isReminder ? reminderCategory : payload.isAway ? awayCategory : eventCategory
         }
     }
 
@@ -149,7 +158,8 @@ enum FocusAlerts {
             kind: .event, id: event.id, owner: owner, title: event.title, moment: event.startTime,
             section: event.section, isReminder: event.isReminder == true, style: style,
             name: PersonalGreeting.preferred(name), note: note?.isEmpty == false ? note : nil,
-            location: place?.isEmpty == false ? place : nil, isAlarm: event.alarm == true
+            location: place?.isEmpty == false ? place : nil, isAlarm: event.alarm == true,
+            isAway: event.link?.service == nil && place.map(LeaveTime.isOnTheMap) == true
         )
     }
 
@@ -299,6 +309,7 @@ enum FocusAlerts {
         content.body = alert.body
         content.sound = .default
         content.userInfo = ["eventId": alert.eventID.uuidString, "owner": owner]
+        content.categoryIdentifier = leaveCategory
         return UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger(at: alert.fireDate))
     }
 
@@ -502,6 +513,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let eventID: UUID?
         let owner: String?
         var isBirthday = false
+        /// Tocó «Cómo llegar».
+        var wantsRoute = false
     }
     @Published var pendingEventTap: EventTap?
 
@@ -1006,6 +1019,12 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         }
         if let tap = NoteTap(action: response.actionIdentifier, info: info) {
             Task { @MainActor in self.pendingNoteTap = tap }
+            completionHandler()
+            return
+        }
+        if response.actionIdentifier == FocusAlerts.routeAction {
+            let tap = EventTap(eventID: (info["eventId"] as? String).flatMap(UUID.init(uuidString:)), owner: info["owner"] as? String, wantsRoute: true)
+            Task { @MainActor in self.pendingEventTap = tap }
             completionHandler()
             return
         }

@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 134, features: [.routes], note: "Al volver de vacaciones, Hoy te ofrece primero repartir lo que te esperó. Y en una tarea entiendo «tres cuartos de hora»."),
         Release(build: 133, note: "Te armo el día más rápido y calculo mejor: «Leer dos horas» ocupa dos horas, y «Tomar hora al dentista», un momento."),
         Release(build: 132, features: [.dayPlan], note: "Si te propongo varias cosas en la conversación, toca la que no quieras y aplico el resto."),
         Release(build: 131, note: "Si dictas «entre una y dos», queda de 1 a 2. Antes se podía anotar a la 1:02. También si escribes con el micrófono del teclado."),
@@ -96,11 +97,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .routes: return "Llega con tu app favorita"
             case .dayPlan: return "Te armo el día completo"
             case .notice: return "Te lo digo y me hago a un lado"
             case .noted: return "Avisos que dicen qué llevar"
@@ -136,6 +138,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .routes: return "Toca el lugar de una actividad y se abre el camino, con el destino ya puesto, en Waze, Google Maps, Uber, Moovit o Mapas. También desde el aviso."
             case .dayPlan: return "Junto todo lo que tienes por hacer y le pongo su hora, según lo que toma y lo que ya tienes. Lo ves en Hoy o en la pestaña Focus, cambias lo que quieras y lo dejas así de un toque. También mañana y la semana: dime «organízame la semana»."
             case .notice: return "Cuando agendo, anoto o cambio algo, el aviso se queda un par de segundos y se va deslizándose. Si trae algo que tienes que leer, como que no podré avisarte, se queda. Y todo sigue en la conversación."
             case .noted: return "Pídeme «avísame media hora antes que lleve la toalla» y ese aviso te lo recuerda. Lo ves en Hoy y en Agenda, y lo cambias al abrir la actividad."
@@ -179,6 +182,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .routes: return "arrow.triangle.turn.up.right.diamond"
             case .dayPlan: return "calendar.day.timeline.left"
             case .notice: return "wind"
             case .noted: return "text.bubble"
@@ -215,6 +219,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .routes: return "Elige una app"
             case .dayPlan: return "Toca una para sacarla"
             case .together: return "Toca otra respuesta"
             case .notice, .noted, .overnight, .done: return "Toca otra"
@@ -255,7 +260,7 @@ enum WhatsNew {
             case .late: return .lateDay
             case .dayPlan: return .dayPlan
             case .settings: return .settings
-            case .notice, .noted, .together, .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
+            case .routes, .notice, .noted, .together, .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }

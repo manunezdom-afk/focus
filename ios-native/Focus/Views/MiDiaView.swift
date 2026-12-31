@@ -1007,7 +1007,7 @@ struct MiDiaView: View {
             // Con el aviso, su texto o el lugar encima, queda separada igual que ellos.
             if let countdown {
                 EventCountdownView(countdown: countdown).padding(.leading, inList || featured || huge ? 0 : 42)
-                    .padding(.top, event.alertLabel == nil && event.shownPlace == nil ? 0 : 5)
+                    .padding(.top, event.alertLabel == nil && event.placeLabel == nil ? 0 : 5)
             }
             if featured { reminderCheck(event).padding(.leading, -10) }
         }.fixedSize(horizontal: false, vertical: true)
@@ -1049,6 +1049,8 @@ struct MiDiaView: View {
         // Con letra grande, la hora al lado le quitaba el espacio al título y en un
         // iPhone chico partía las palabras: va arriba.
         let layout = inList ? AnyLayout(HStackLayout(alignment: .top, spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: featured ? 12 : 2))
+        // Si ya dice a qué hora salir, esa línea es la que abre el camino.
+        let way = store.trip(to: event) != nil && event.startTime > homeNow ? nil : store.destination(of: event)
         return layout {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .leading) {
@@ -1065,20 +1067,25 @@ struct MiDiaView: View {
             }.frame(minWidth: inList ? 62 : nil, minHeight: inList ? 44 : nil, alignment: .leading)
             if inList { ActivityArtView(art: event.art, tint: event.artColor).frame(height: 44) }
             VStack(alignment: .leading, spacing: 10) {
-                Button { editingEvent = event } label: {
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                        if let subtitle = event.subtitle, !subtitle.isEmpty {
-                            Text(subtitle).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Button { editingEvent = event } label: {
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                            if let subtitle = event.subtitle, !subtitle.isEmpty {
+                                Text(subtitle).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                            }
+                            if way == nil, let place = event.shownPlace { ActivityNote(place, "mappin") }
+                            if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }
+                            if event.alertLabel != nil { alerts(of: event) }
                         }
-                        if let place = event.shownPlace { ActivityNote(place, "mappin") }
-                        if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }
-                        if event.alertLabel != nil { alerts(of: event) }
-                    }
-                    // El de la fila no alcanza: el lugar y el aviso ya vienen enteros, y al repartir el alto el que cedía era el nombre.
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                }.buttonStyle(.plain)
+                        // El de la fila no alcanza: el lugar y el aviso ya vienen enteros, y al repartir el alto el que cedía era el nombre.
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, minHeight: way == nil ? 44 : nil, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }.buttonStyle(.plain)
+                    if let way { PlaceLine(event: event, place: way) }
+                }
+                .frame(minHeight: 44)
                 LeaveTimeRow(event: event, now: homeNow)
                 if offersSession(event) {
                     Button { nav.openSession(SessionDraft(title: event.title, source: .event(event.id))) } label: {

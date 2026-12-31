@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .routes: RouteScene(isActive: isActive, onTouch: touch)
         case .dayPlan: DayPlanScene(isActive: isActive, onTouch: touch)
         case .notice: NoticeScene(isActive: isActive, onTouch: touch)
         case .noted: NotedScene(isActive: isActive, onTouch: touch)
@@ -1749,6 +1750,8 @@ private struct PlaceScene: View {
     @State private var way: CGFloat = 0
     @State private var arrived = false
     @State private var trip = 0
+    /// Hasta quedar en la puerta.
+    private static let stops: [(CGFloat, CGFloat)] = [(0.08, 0.435), (0.31, 0.415), (0.35, 0.86), (0.61, 0.835), (0.62, 0.74)]
 
     var body: some View {
         Button {
@@ -1795,8 +1798,8 @@ private struct PlaceScene: View {
         GeometryReader { frame in
             let size = frame.size, home = CGPoint(x: size.width * 0.66, y: size.height * 0.66)
             ZStack {
-                Streets().stroke(Theme.Colors.textTertiary.opacity(0.28), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
-                Route().trim(from: 0, to: way).stroke(Theme.Colors.focusAccent.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                MapStreets().stroke(Theme.Colors.textTertiary.opacity(0.28), style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round))
+                MapRoute(stops: Self.stops).trim(from: 0, to: way).stroke(Theme.Colors.focusAccent.opacity(0.55), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
                 Circle().fill(Theme.Colors.focusAccent.opacity(arrived ? 0.22 : 0.1))
                     .overlay(Circle().strokeBorder(Theme.Colors.focusAccent.opacity(arrived ? 0.8 : 0.4), lineWidth: 1.5))
                     .frame(width: 112, height: 112)
@@ -1805,7 +1808,7 @@ private struct PlaceScene: View {
                 Image(systemName: "house.fill").font(.system(size: 26, weight: .medium)).foregroundStyle(Theme.Colors.focusAccent).position(home)
                 Circle().fill(Theme.Colors.actionFill).overlay(Circle().strokeBorder(.white, lineWidth: 3)).frame(width: 20, height: 20)
                     .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
-                    .modifier(Along(way: way, size: size))
+                    .modifier(AlongTheRoute(way: way, stops: Self.stops, size: size))
             }
         }
     }
@@ -1825,58 +1828,161 @@ private struct PlaceScene: View {
         .offset(y: arrived || reduceMotion ? 0 : -34)
         .opacity(arrived ? 1 : 0)
     }
+}
 
-    /// Las calles de los alrededores.
-    private struct Streets: Shape {
-        func path(in box: CGRect) -> Path {
-            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + box.width * x, y: box.minY + box.height * y) }
-            var path = Path()
-            for (from, to) in [((0.02, 0.44), (0.98, 0.36)), ((0.0, 0.93), (0.98, 0.84)), ((0.3, 0.3), (0.36, 0.98)), ((0.86, 0.3), (0.92, 0.98))] {
-                path.move(to: point(from.0, from.1))
-                path.addLine(to: point(to.0, to.1))
-            }
-            return path
-        }
-    }
+// MARK: - Cómo llegar
 
-    /// Por dónde viene, hasta quedar en la puerta.
-    private struct Route: Shape {
-        static let stops: [(CGFloat, CGFloat)] = [(0.08, 0.435), (0.31, 0.415), (0.35, 0.86), (0.61, 0.835), (0.62, 0.74)]
+/// Se toca el lugar de una actividad y el camino se dibuja, con la app que se elija.
+private struct RouteScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var app = RouteApp.waze
+    /// Cuánto del camino está dibujado.
+    @State private var way: CGFloat = 0
+    /// El lugar se hunde apenas, como cuando se toca.
+    @State private var pressed = false
+    @State private var turn = 0
 
-        func path(in box: CGRect) -> Path {
-            var path = Path()
-            for (index, stop) in Self.stops.enumerated() {
-                let point = CGPoint(x: box.minX + box.width * stop.0, y: box.minY + box.height * stop.1)
-                if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
-            }
-            return path
-        }
+    private static let apps: [RouteApp] = [.waze, .google, .uber]
+    private static let event = FocusEvent(title: "Dentista", startTime: Calendar.current.startOfDay(for: Date()).addingTimeInterval(16 * 3600), section: .personal, location: "Clínica del Parque")
+    private static let stops: [(CGFloat, CGFloat)] = [(0.12, 0.905), (0.345, 0.888), (0.315, 0.418), (0.8, 0.375)]
 
-        static func point(at way: CGFloat, in size: CGSize) -> CGPoint {
-            let points = stops.map { CGPoint(x: size.width * $0.0, y: size.height * $0.1) }
-            let lengths = zip(points, points.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
-            var left = min(max(way, 0), 1) * lengths.reduce(0, +)
-            for (index, length) in lengths.enumerated() {
-                if left <= length || index == lengths.count - 1 {
-                    let part = length > 0 ? min(left / length, 1) : 0
-                    return CGPoint(x: points[index].x + (points[index + 1].x - points[index].x) * part, y: points[index].y + (points[index + 1].y - points[index].y) * part)
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 24)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(Self.event.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                            Spacer(minLength: 8)
+                            HourText(Self.event.startTime, half: .caption2.weight(.medium)).font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        (Text("\(Image(systemName: "mappin")) Clínica del Parque ") + Text(Image(systemName: "arrow.up.right")).font(.caption2.weight(.semibold)))
+                            .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(Theme.Colors.focusAccent.opacity(pressed ? 0.16 : 0), in: Capsule())
+                            .scaleEffect(pressed && !reduceMotion ? 0.95 : 1)
+                            .padding(.leading, -7)
+                    }
                 }
-                left -= length
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                map.frame(height: 118).clipped()
             }
-            return points[0]
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Dentista en Clínica del Parque")
+            .accessibilityValue(way == 1 ? "El camino, en \(app.name)" : "Sin abrir")
+            .accessibilityIdentifier("scene.routes.map")
+            HStack(spacing: 8) {
+                ForEach(Self.apps) { one in
+                    SceneChoice(name: one.name, isOn: app == one) {
+                        onTouch()
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { app = one }
+                        turn += 1
+                    }
+                    .accessibilityIdentifier("scene.routes")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
         }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) { await go() }
     }
 
-    /// El punto sigue la calle, no la línea recta entre una esquina y otra.
-    private struct Along: ViewModifier, Animatable {
-        var way: CGFloat
-        let size: CGSize
-        var animatableData: CGFloat {
-            get { way }
-            set { way = newValue }
-        }
-        func body(content: Content) -> some View { content.position(Route.point(at: way, in: size)) }
+    private func go() async {
+        guard isActive else { return }
+        let isFirst = !isHere
+        isHere = true
+        guard !reduceMotion else { way = 1; return }
+        if way > 0 { withAnimation(.easeOut(duration: 0.25)) { way = 0 } }
+        try? await Task.sleep(for: .seconds(isFirst ? 1 : 0.25))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.16)) { pressed = true }
+        try? await Task.sleep(for: .seconds(0.2))
+        guard !Task.isCancelled else { pressed = false; return }
+        withAnimation(.easeOut(duration: 0.3)) { pressed = false }
+        withAnimation(.easeInOut(duration: 1.15)) { way = 1 }
     }
+
+    private var map: some View {
+        GeometryReader { frame in
+            let size = frame.size, place = CGPoint(x: size.width * Self.stops[3].0, y: size.height * Self.stops[3].1)
+            ZStack {
+                MapStreets().stroke(Theme.Colors.textTertiary.opacity(0.24), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+                MapRoute(stops: Self.stops).trim(from: 0, to: way).stroke(Theme.Colors.focusAccent.opacity(0.75), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                Image(systemName: "mappin.circle.fill").font(.system(size: 24)).foregroundStyle(.white, Theme.Colors.actionFill)
+                    .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+                    .scaleEffect(way == 1 || reduceMotion ? 1 : 0.8)
+                    .position(place)
+                Circle().fill(Theme.Colors.actionFill).overlay(Circle().strokeBorder(.white, lineWidth: 3)).frame(width: 18, height: 18)
+                    .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                    .position(MapRoute.point(at: 0, of: Self.stops, in: size))
+                TurningText(app.name).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Theme.Colors.surface, in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(12)
+            }
+        }
+    }
+}
+
+/// Las calles de los alrededores.
+private struct MapStreets: Shape {
+    func path(in box: CGRect) -> Path {
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + box.width * x, y: box.minY + box.height * y) }
+        var path = Path()
+        for (from, to) in [((0.02, 0.44), (0.98, 0.36)), ((0.0, 0.93), (0.98, 0.84)), ((0.3, 0.3), (0.36, 0.98)), ((0.86, 0.3), (0.92, 0.98))] {
+            path.move(to: point(from.0, from.1))
+            path.addLine(to: point(to.0, to.1))
+        }
+        return path
+    }
+}
+
+/// Por dónde viene, de esquina en esquina.
+private struct MapRoute: Shape {
+    let stops: [(CGFloat, CGFloat)]
+
+    func path(in box: CGRect) -> Path {
+        var path = Path()
+        for (index, stop) in stops.enumerated() {
+            let point = CGPoint(x: box.minX + box.width * stop.0, y: box.minY + box.height * stop.1)
+            if index == 0 { path.move(to: point) } else { path.addLine(to: point) }
+        }
+        return path
+    }
+
+    static func point(at way: CGFloat, of stops: [(CGFloat, CGFloat)], in size: CGSize) -> CGPoint {
+        let points = stops.map { CGPoint(x: size.width * $0.0, y: size.height * $0.1) }
+        let lengths = zip(points, points.dropFirst()).map { hypot($1.x - $0.x, $1.y - $0.y) }
+        var left = min(max(way, 0), 1) * lengths.reduce(0, +)
+        for (index, length) in lengths.enumerated() {
+            if left <= length || index == lengths.count - 1 {
+                let part = length > 0 ? min(left / length, 1) : 0
+                return CGPoint(x: points[index].x + (points[index + 1].x - points[index].x) * part, y: points[index].y + (points[index + 1].y - points[index].y) * part)
+            }
+            left -= length
+        }
+        return points[0]
+    }
+}
+
+/// El punto sigue la calle, no la línea recta entre una esquina y otra.
+private struct AlongTheRoute: ViewModifier, Animatable {
+    var way: CGFloat
+    let stops: [(CGFloat, CGFloat)], size: CGSize
+    var animatableData: CGFloat {
+        get { way }
+        set { way = newValue }
+    }
+    func body(content: Content) -> some View { content.position(MapRoute.point(at: way, of: stops, in: size)) }
 }
 
 // MARK: - Lo que se repite
