@@ -10692,7 +10692,7 @@ final class FocusDataStore: ObservableObject {
 
     /// Envía ahora o, si Focus está respondiendo, apenas termine.
     func sendNovaMessageWhenFree(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = SaidPairs.apart(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard isNovaTyping else { return sendNovaMessage(trimmed) }
         novaWaitingTextSent = nil
         novaWaitingText = trimmed.isEmpty ? nil : trimmed
@@ -10842,15 +10842,16 @@ final class FocusDataStore: ObservableObject {
 
     private func forgetDraft(_ text: String) {
         let drafts = unsentDrafts ?? FocusLocalStore.load([String: String].self, forKey: .unsentDrafts) ?? [:]
-        for (field, draft) in drafts where draft == text { keepDraft("", in: field) }
+        for (field, draft) in drafts where SaidPairs.apart(draft) == text { keepDraft("", in: field) }
     }
 
     func unsentDraft(in field: String) -> String? {
         if unsentDrafts == nil { unsentDrafts = FocusLocalStore.load([String: String].self, forKey: .unsentDrafts) ?? [:] }
         guard let draft = unsentDrafts?[field] else { return nil }
         // Lo que ya salió no vuelve al campo; lo que falló o se canceló, sí.
-        if !isNovaTyping, draft == unansweredMessage { return draft }
-        return novaMessages.suffix(10).contains { $0.role == .user && $0.content == draft } ? nil : draft
+        let said = SaidPairs.apart(draft)
+        if !isNovaTyping, said == unansweredMessage { return draft }
+        return novaMessages.suffix(10).contains { $0.role == .user && $0.content == said } ? nil : draft
     }
 
     func resumeNovaMessageAfterConsent() {
@@ -10958,10 +10959,11 @@ final class FocusDataStore: ObservableObject {
     /// Both capture surfaces use this single execution boundary. A reply is
     /// a plan until its mode, arguments and account snapshot have been checked.
     func sendNovaMessage(_ text: String) {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // «Entre una y dos», que el dictado escribe «entre 1:02», sale como se dijo venga de donde venga.
+        let trimmed = SaidPairs.apart(text).trimmingCharacters(in: .whitespacesAndNewlines)
         // Mandar otra vez lo que quedó sin respuesta, con la flecha del campo, es
         // reintentarlo: no se repite en la conversación.
-        guard !trimmed.isEmpty, !isNovaTyping, trimmed == unansweredMessage else { return sendNovaMessage(text, retrying: false) }
+        guard !trimmed.isEmpty, !isNovaTyping, trimmed == unansweredMessage else { return sendNovaMessage(trimmed, retrying: false) }
         sendNovaMessage(trimmed, retrying: true)
         novaRetriedText = isNovaTyping ? trimmed : nil
     }

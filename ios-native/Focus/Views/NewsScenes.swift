@@ -2625,20 +2625,23 @@ private struct BarScene: View {
     private func write() async {
         guard isActive else { return }
         guard !reduceMotion else { return (typed, landed) = (0, true) }
-        let ask = Self.tabs[tab].ask
+        let ask = Self.tabs[tab].ask, mine = turn
+        // Al tocar otra pestaña, SwiftUI detiene esto recién al dibujar de nuevo: si justo le tocaba seguir, pasaba a la
+        // que viene después de la última y la app se cerraba.
+        func isStillMine() -> Bool { !Task.isCancelled && turn == mine }
         (typed, landed) = (0, false)
         try? await Task.sleep(for: .milliseconds(turn == 0 ? 800 : 420))
         for count in 1...ask.count {
-            guard !Task.isCancelled else { return }
+            guard isStillMine() else { return }
             typed = count
             try? await Task.sleep(for: .milliseconds(30))
         }
         try? await Task.sleep(for: .milliseconds(360))
-        guard !Task.isCancelled else { return }
+        guard isStillMine() else { return }
         withAnimation(.answer) { (typed, landed) = (0, true) }
-        guard !isTouched, turn < Self.tabs.count - 1 else { return }
+        guard !isTouched, tab < Self.tabs.count - 1 else { return }
         try? await Task.sleep(for: .seconds(1.4))
-        guard !Task.isCancelled else { return }
+        guard isStillMine() else { return }
         show(tab + 1)
     }
 

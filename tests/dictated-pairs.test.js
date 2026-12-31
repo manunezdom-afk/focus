@@ -2,6 +2,7 @@
 // a las 10:11. Aunque la IA lo entendiera, quien la revisa leía una hora exacta y la contradecía.
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { ask, days } from './helpers/novaPerfect.js'
 import { wireAction, wirePlan } from './helpers/novaFixtures.js'
 import { asSaid } from '../api/_lib/dictated.js'
@@ -84,4 +85,12 @@ test('«¿A qué hora exacta?» no se pregunta cuando ya dijo entre qué horas',
     const sent = JSON.stringify((await ask(message, call('10:00'), { iosBuild: 124 })).sent)
     assert.deepEqual(['ya trae la hora', 'ya es una hora: usa la primera'].filter(text => sent.includes(text)), told ? [told] : [], message)
   }
+})
+
+test('la app separa los números igual que el servidor', () => {
+  const swift = readFileSync(new URL('../ios-native/FocusTests/SaidPairsTests.swift', import.meta.url), 'utf8')
+  const [, joined, whole] = swift.split(/\/\/ (?:tabla: se separa|tabla: queda igual|fin de las tablas)\n/), pairs = [...joined.matchAll(/\("([^"]+)", "([^"]+)"\)/g)], same = [...whole.matchAll(/"([^"]+)"/g)]
+  assert.ok(pairs.length >= 25 && same.length >= 25)
+  for (const [, written, said] of pairs) assert.equal(asSaid(written), said)
+  for (const [, text] of same) assert.equal(asSaid(text), text)
 })

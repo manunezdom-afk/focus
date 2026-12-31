@@ -647,6 +647,25 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         shot("los dos mensajes enviados")
     }
 
+    /// El micrófono del teclado escribe «entre una y dos» como «entre 1:02»: sale lo que se dijo, también si espera su turno.
+    func testWhatTheKeyboardHeardIsSentAsItWasSaid() {
+        launch(["--nova-preview-delay=12"])
+        let input = app.textViews["capture.input"]
+        input.tap(); input.typeText("QA · ver a Ana entre 1:02")
+        app.buttons["capture.send"].tap()
+        XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
+        input.tap(); input.typeText("QA · mañana ensayo entre 4:05")
+        app.buttons["capture.send"].tap()
+        waitForWords("ensayo entre 4 y 5", in: input)
+        shot("espera como se dijo")
+        app.tabBars.buttons["Focus"].tap()
+        XCTAssertTrue(sent("ver a Ana entre 1 y 2").waitForExistence(timeout: 30))
+        XCTAssertTrue(sent("ensayo entre 4 y 5").waitForExistence(timeout: 60))
+        let empty = XCTNSPredicateExpectation(predicate: NSPredicate(format: "NOT (value CONTAINS 'ensayo')"), object: app.textViews["capture.input"].firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [empty], timeout: 15), .completed, "Lo que salió ya no queda en el campo")
+        shot("los dos como se dijeron")
+    }
+
     private func waitForWholeDictation() {
         let whole = NSPredicate(format: "value CONTAINS 'dentista' AND value CONTAINS 'cumpleaños de la Vale'")
         let heard = XCTNSPredicateExpectation(predicate: whole, object: app.textViews["capture.input"])

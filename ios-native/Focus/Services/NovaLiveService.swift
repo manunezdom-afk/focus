@@ -902,7 +902,8 @@ struct VoiceTranscript: Equatable {
 
     /// `closes`: el reconocedor terminó esta frase; lo siguiente será otra. `isFinal`: no viene otra.
     mutating func receive(_ text: String, closes: Bool, isFinal: Bool = false, at now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
-        let phrase = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // El iPhone escribe «entre una y dos» como «entre 1:02»: en el campo se ve lo que la persona dijo.
+        let phrase = SaidPairs.apart(text.trimmingCharacters(in: .whitespacesAndNewlines), isTalking: true)
         if !phrase.isEmpty {
             if Self.startsOver(from: live, to: phrase) { close(at: now) }
             let isFirst = live.isEmpty

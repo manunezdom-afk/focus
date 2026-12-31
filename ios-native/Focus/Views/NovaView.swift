@@ -1056,18 +1056,17 @@ struct NovaCaptureField: View {
     }
 
     private func submit(_ text: String, keepsDraft: Bool = false) {
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // El micrófono del teclado también junta dos números («entre 1:02»): se manda lo que se dijo.
+        let value = SaidPairs.apart(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.utf16.count <= maxLength, store.novaWaitingText != value else { return }
-        guard !store.isNovaTyping else {
-            focused = false
-            store.sendNovaMessageWhenFree(value)
-            return
-        }
+        focused = false
+        // Y el campo queda igual, por si tiene que esperar o no se puede enviar.
+        if !keepsDraft, value != trimmed { self.text = value }
+        guard !store.isNovaTyping else { return store.sendNovaMessageWhenFree(value) }
         send(value, keepsDraft: keepsDraft)
     }
 
     private func send(_ value: String, keepsDraft: Bool) {
-        focused = false
         sentHere = value
         dictation.dismissMessage()
         onSend()
