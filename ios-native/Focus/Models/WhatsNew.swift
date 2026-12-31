@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 130, note: "Los avisos se van hacia el lado de forma fluida, sin saltos, aunque Focus esté guardando algo en ese momento."),
         Release(build: 129, note: "Las respuestas cortas se van solas a los 4 segundos. Y en Cumpleaños eliges a cualquier contacto: si no tiene fecha, se la pones."),
         Release(build: 128, note: "Se ve más ordenado: Agenda es una sola lista, las horas se leen mejor y los íconos quedaron más finos."),
         Release(build: 127, note: "Al volver a Agenda la ves desde arriba, aunque antes hubieras bajado en la lista."),

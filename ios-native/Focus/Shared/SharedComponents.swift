@@ -1,3 +1,4 @@
+import Accelerate
 import SwiftUI
 import UIKit
 
@@ -168,23 +169,117 @@ struct Toast: Identifiable, Equatable {
 }
 
 /// Un aviso que ya se leyó se va hacia el lado (pedidos del dueño, 30 y 31-12-2026): parte despacio, y en el camino se ablanda y se
-/// apaga, así que no se ve cortado en el borde. Con Reducir movimiento se desvanece.
+/// apaga, así que no se ve cortado en el borde. Se mueve una foto suya (`LeavingPhoto`). Con Reducir movimiento se desvanece.
 struct SlidesAway: ViewModifier {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let isLeaving: Bool
+    /// La esquina de la tarjeta, y su sombra si flota.
+    var corner = FocusPanel.radius
+    var shadow: LeavingPhoto.Shadow?
 
     /// Lo que tarda en dejar de verse. Ahí mismo lo de abajo ocupa su lugar.
     static let time = 0.58
 
     func body(content: Content) -> some View {
-        let slides = isLeaving && !reduceMotion
         content
-            .blur(radius: slides ? 8 : 0)
             .opacity(isLeaving ? 0 : 1)
-            .animation(reduceMotion ? .easeOut(duration: 0.25) : .easeIn(duration: 0.42).delay(0.18), value: isLeaving)
-            .scaleEffect(slides ? 0.94 : 1, anchor: .trailing)
-            .visualEffect { card, proxy in card.offset(x: slides ? proxy.size.width * 0.75 : 0) }
-            .animation(reduceMotion ? nil : .timingCurve(0.5, 0, 0.2, 1, duration: 0.7), value: isLeaving)
+            .animation(reduceMotion ? .easeOut(duration: 0.25) : nil, value: isLeaving)
+            .overlay { LeavingPhoto(isLeaving: isLeaving && !reduceMotion, corner: corner, shadow: shadow).allowsHitTesting(false).accessibilityHidden(true) }
+    }
+}
+
+/// La foto de una tarjeta que se va. La mueve Core Animation, fuera de la app: justo ahí Focus puede estar guardando, sincronizando o
+/// poniendo avisos, y movida cuadro a cuadro se veía a saltos.
+struct LeavingPhoto: UIViewRepresentable {
+    struct Shadow { let opacity: Float, radius: CGFloat, y: CGFloat }
+    let isLeaving: Bool
+    let corner: CGFloat
+    let shadow: Shadow?
+
+    func makeUIView(context: Context) -> Stage { Stage() }
+    func updateUIView(_ stage: Stage, context: Context) {
+        guard stage.isLeaving != isLeaving else { return }
+        stage.isLeaving = isLeaving
+        if isLeaving { stage.leave(corner: corner, shadow: shadow) } else { stage.clear() }
+    }
+
+    final class Stage: UIView {
+        var isLeaving = false
+        private let card = CALayer()
+        /// Lo que se extiende más allá del borde al ablandarse.
+        private static let bleed: CGFloat = 16
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        func clear() { card.removeFromSuperlayer() }
+
+        func leave(corner: CGFloat, shadow: Shadow?) {
+            let shape = RoundedRectangle(cornerRadius: corner, style: .continuous).path(in: bounds).cgPath
+            guard let photo = photo(shape) else { return }
+            let sharp = CALayer(), soft = CALayer()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            (sharp.frame, sharp.contents) = (bounds, photo.cgImage)
+            (soft.frame, soft.contents) = (bounds.insetBy(dx: -Self.bleed, dy: -Self.bleed), softened(photo))
+            card.sublayers = [sharp, soft]
+            // Se achica hacia el lado por donde sale.
+            (card.anchorPoint, card.bounds, card.position) = (CGPoint(x: 1, y: 0.5), bounds, CGPoint(x: bounds.maxX, y: bounds.midY))
+            if let shadow { (card.shadowPath, card.shadowOpacity, card.shadowRadius, card.shadowOffset) = (shape, shadow.opacity, shadow.radius, CGSize(width: 0, height: shadow.y)) }
+            // Queda como termina: si la pantalla cambia a medio camino, no reaparece.
+            (card.opacity, sharp.opacity) = (0, 0)
+            layer.addSublayer(card)
+            let glide = CAMediaTimingFunction(controlPoints: 0.5, 0, 0.2, 1)
+            run(card, [("transform.translation.x", 0, bounds.width * 0.75, 0, 0.7, glide), ("transform.scale", 1, 0.94, 0, 0.7, glide), ("opacity", 1, 0, 0.18, 0.42, .init(name: .easeIn))])
+            run(soft, [("opacity", 0, 1, 0.18, 0.22, .init(name: .easeInEaseOut))])
+            run(sharp, [("opacity", 1, 0, 0.28, 0.2, .init(name: .easeInEaseOut))])
+            CATransaction.commit()
+        }
+
+        /// Parten juntas, cuando la foto llega a la pantalla.
+        private func run(_ layer: CALayer, _ moves: [(key: String, from: CGFloat, to: CGFloat, delay: Double, time: Double, curve: CAMediaTimingFunction)]) {
+            let all = CAAnimationGroup()
+            all.animations = moves.map { move in
+                let one = CABasicAnimation(keyPath: move.key)
+                (one.fromValue, one.toValue, one.beginTime, one.duration, one.timingFunction, one.fillMode) = (move.from, move.to, move.delay, move.time, move.curve, .both)
+                return one
+            }
+            (all.duration, all.fillMode) = (0.7, .both)
+            layer.add(all, forKey: "leaving")
+        }
+
+        /// La tarjeta tal como se ve ahora. Se toma de su fila o de lo que la contiene: así no sale lo que pueda tener encima.
+        private func photo(_ shape: CGPath) -> UIImage? {
+            guard bounds.width > 0, bounds.height > 0, let window else { return nil }
+            let home = sequence(first: self as UIView, next: \.superview).first { $0 is UICollectionViewCell || $0 is UIScrollView } ?? window
+            let place = convert(bounds, to: home), format = UIGraphicsImageRendererFormat(for: traitCollection)
+            (format.opaque, format.preferredRange) = (false, .standard)
+            return UIGraphicsImageRenderer(size: bounds.size, format: format).image { context in
+                context.cgContext.addPath(shape)
+                context.cgContext.clip()
+                home.drawHierarchy(in: CGRect(origin: CGPoint(x: home.bounds.minX - place.minX, y: home.bounds.minY - place.minY), size: home.bounds.size), afterScreenUpdates: false)
+            }
+        }
+
+        /// La misma, desenfocada: en baja resolución, que no se nota y sale al instante.
+        private func softened(_ photo: UIImage) -> CGImage? {
+            let format = UIGraphicsImageRendererFormat()
+            (format.scale, format.opaque, format.preferredRange) = (1, false, .standard)
+            let size = CGSize(width: photo.size.width + Self.bleed * 2, height: photo.size.height + Self.bleed * 2)
+            let small = UIGraphicsImageRenderer(size: size, format: format).image { _ in photo.draw(at: CGPoint(x: Self.bleed, y: Self.bleed)) }
+            guard let image = small.cgImage, let kind = vImage_CGImageFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorSpace: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedFirst.rawValue)),
+                  var from = try? vImage_Buffer(cgImage: image, format: kind) else { return small.cgImage }
+            defer { from.free() }
+            guard var to = try? vImage_Buffer(width: Int(from.width), height: Int(from.height), bitsPerPixel: 32) else { return image }
+            defer { to.free() }
+            let side: UInt32 = 13
+            guard vImageTentConvolve_ARGB8888(&from, &to, nil, 0, 0, side, side, nil, vImage_Flags(kvImageEdgeExtend)) == kvImageNoError else { return image }
+            return try? to.createCGImage(format: kind)
+        }
     }
 }
 
@@ -283,6 +378,7 @@ struct UndoBanner: View {
 
 struct ToastBanner: View {
     let toast: Toast
+    let isLeaving: Bool
 
     var body: some View {
         HStack(spacing: Theme.Spacing.sm) {
@@ -300,13 +396,16 @@ struct ToastBanner: View {
         .padding(.vertical, 12)
         // Del ancho de lo que dice.
         .background {
-            let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: Self.corner, style: .continuous)
             shape.fill(Theme.Colors.surface)
                 .overlay { shape.strokeBorder(Theme.Colors.border.opacity(0.65), lineWidth: 0.5) }
                 .shadow(color: Color.black.opacity(0.1), radius: 18, y: 6)
         }
+        .modifier(SlidesAway(isLeaving: isLeaving, corner: Self.corner, shadow: .init(opacity: 0.1, radius: 18, y: 6)))
         .padding(.horizontal, Theme.Spacing.xl)
     }
+
+    private static let corner: CGFloat = 23
 }
 
 // MARK: - InlineNovaResponse — respuesta corta de Nova en Mi Día

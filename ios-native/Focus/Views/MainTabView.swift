@@ -523,9 +523,8 @@ struct MainTabView: View {
         .overlay(alignment: .top) {
             ZStack(alignment: .top) {
                 if let current = toast.current {
-                    ToastBanner(toast: current)
+                    ToastBanner(toast: current, isLeaving: toast.isLeaving)
                         .padding(.top, 8)
-                        .modifier(SlidesAway(isLeaving: toast.isLeaving))
                         .accessibilityElement(children: .combine)
                         .accessibilityIdentifier("feedback.toast")
                         .id(current.id)

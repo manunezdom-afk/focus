@@ -133,7 +133,7 @@ private struct NoticeScene: View {
             ZStack {
                 if let told {
                     notice(Self.plans[told])
-                        .modifier(SlidesAway(isLeaving: isLeaving))
+                        .modifier(SlidesAway(isLeaving: isLeaving, corner: 20, shadow: .init(opacity: 0.12, radius: 12, y: 5)))
                         .id(turn)
                         .transition(.page(from: .offset(y: 14).combined(with: .scale(scale: 0.96))))
                 }
