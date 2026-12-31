@@ -31,6 +31,13 @@ final class SchoolUITests: FocusUITestCase {
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch.waitForExistence(timeout: 20), part + "\n" + app.debugDescription, line: line)
     }
 
+    /// En un iPhone chico la hoja se abre hasta la mitad, y los avisos quedan más abajo de lo que se ve.
+    private func reachText(_ part: String, _ line: UInt = #line) {
+        let text = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
+        for _ in 0..<6 where !text.waitForExistence(timeout: 2) { app.swipeUp(velocity: .slow) }
+        XCTAssertTrue(text.exists, part + "\n" + app.debugDescription, line: line)
+    }
+
     /// Lo busca bajando, y no lo toca mientras se mueve.
     private func reach(_ element: XCUIElement, _ line: UInt = #line) -> XCUIElement {
         for _ in 0..<8 where !(element.exists && element.isHittable) { app.swipeUp(velocity: .slow) }
@@ -87,9 +94,9 @@ final class SchoolUITests: FocusUITestCase {
         XCTAssertTrue(essay.waitForExistence(timeout: 20), app.debugDescription)
         shot("En Agenda")
         essay.tap()
-        waitForText("El día antes")
+        XCTAssertTrue(wait("event.fromIPhone").label.contains("Canvas"), app.debugDescription)
+        reachText("El día antes")
         shot("La entrega")
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Canvas'")).firstMatch.exists, app.debugDescription)
         wait("event.cancel").tap()
 
         openTab("Hoy", in: app)
