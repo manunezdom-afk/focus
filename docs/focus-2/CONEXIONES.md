@@ -131,4 +131,5 @@ Cabify no publica un enlace así. En el simulador no están estas apps: se prueb
 - **Google Classroom** directo: pide que Google verifique la app. Sus fechas entran con el enlace de Google Calendar.
 - **Poner música desde Focus:** [Spotify no permite](https://developer.spotify.com/policy) que otra app la controle con la voz ni que una IA use su catálogo. Focus solo abre la lista.
 - **Leer WhatsApp, Telegram, Slack, Spotify o Strava**: no permiten este uso o no dejan leer lo personal. WhatsApp solo se abre con algo escrito.
-- **Salud**: sus datos no se envían a la IA.
+
+**Salud** no es una conexión: sus datos se leen y se usan solo en el iPhone, y no se envían a la IA. Ver [sueño y ejercicio](SALUD.md).
