@@ -31,6 +31,24 @@ enum NovaActionNormalizer {
         return (title, detail?.isEmpty == false && !duplicate ? detail : nil)
     }
 
+    /// El título de una tarea que ya decidió el asistente: se guarda entero, como se lo mostró a la persona. `cleanTitle` es para lo que se
+    /// escribe a mano y sin IA, donde lo que sigue a otro verbo es un detalle: con esto cortaba «Llamar a Ana para pedir la receta» en
+    /// «Llamar a Ana para». Aquí solo sobran la muletilla del principio y, si la tarea ya tiene su día, el día dicho al final.
+    static func keptTitle(_ raw: String, hasDay: Bool = false) -> String {
+        var title = raw.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
+        for opening in [#"^recordatorio\s*:\s*"#, #"^(?:tengo|hay)\s+que\s+"#] {
+            title = title.replacingOccurrences(of: opening, with: "", options: [.regularExpression, .caseInsensitive])
+        }
+        if hasDay, let day = title.range(of: #"[\s,]+(?:(?:para|pa)\s+)?(?:(?:el|este)\s+)?(?:(?:pasado\s+)?ma[ñn]ana|hoy|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)(?:\s+\d{1,2}(?:\s+de\s+\p{L}+)?)?[.\s]*$"#,
+                                          options: [.regularExpression, .caseInsensitive]) {
+            let rest = String(title[..<day.lowerBound])
+            // «Leer el diario de hoy», «ver el partido del domingo»: ahí el día es parte del nombre.
+            if !rest.isEmpty, rest.range(of: #"(?:^|\s)(?:de|del|al?|con|en|por|y|o|la|las|los|un|una|desde|hasta|entre|es|no|sobre)$"#, options: [.regularExpression, .caseInsensitive]) == nil { title = rest }
+        }
+        guard let first = title.first else { return "" }
+        return first.isLowercase ? first.uppercased() + title.dropFirst() : title
+    }
+
     // MARK: - Triggers explícitos de recordatorio
 
     /// Triggers que, si aparecen en el `userText` original, fuerzan a que

@@ -10530,14 +10530,13 @@ final class FocusDataStore: ObservableObject {
     /// producto prefiere clasificarlo como pendiente del día.
     ///
     /// Mapea:
-    ///   - `title` → limpiado vía normalizer
+    ///   - `title` → entero, sin la muletilla ni el día
     ///   - `dateString` → `dueDate` (solo fecha, sin hora; `dueTime = nil`)
     ///   - sin fecha → `dueDate = nil`, `category = .algunDia`
     ///   - hoy → `category = .hoy`; mañana o más → `.semana` (default)
     ///   - prioridad → `.media`
     private func makeTaskFromTimelessEventPayload(_ payload: BackendEventCreate) -> FocusTask? {
-        let rawTitle = payload.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanedTitle = NovaActionNormalizer.cleanTitle(rawTitle)
+        let cleanedTitle = NovaActionNormalizer.keptTitle(payload.title, hasDay: payload.dateString != nil)
         guard !cleanedTitle.isEmpty else { return nil }
 
         let cal = Calendar.current
@@ -10563,10 +10562,7 @@ final class FocusDataStore: ObservableObject {
 
     /// Crea un `FocusTask` desde el payload del backend.
     private func makeTask(from payload: BackendTaskCreate) -> FocusTask? {
-        // Limpiar el label via normalizer — backend puede devolver
-        // "tengo que estudiar cálculo" sin strip de "tengo que".
-        let rawLabel = payload.label.trimmingCharacters(in: .whitespacesAndNewlines)
-        let cleanedTitle = NovaActionNormalizer.cleanTitle(rawLabel)
+        let cleanedTitle = NovaActionNormalizer.keptTitle(payload.label, hasDay: payload.dateString != nil)
         guard !cleanedTitle.isEmpty else { return nil }
         let priority = TaskPriority.fromBackendLabel(payload.priority)
         let dueDate = payload.dateString.flatMap { NovaTimeFormatter.parseISODate($0) }.map { Calendar.current.startOfDay(for: $0) }

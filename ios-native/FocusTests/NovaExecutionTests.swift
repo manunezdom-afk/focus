@@ -3326,6 +3326,27 @@ final class FocusExperienceRefinementTests: XCTestCase {
         _ = fresh.applyBackendActions([task("Comprar velas", "6:00 PM")], userText: "devuélvela")
         XCTAssertEqual(fresh.tasks.first { $0.title == "Comprar velas" }?.dueAt(), try hour(18))
     }
+    /// Una tarea se guarda con el nombre que el asistente mostró: «Llamar a Ana para pedir la receta» quedaba en «Llamar a Ana para».
+    func testATaskKeepsItsWholeName() throws {
+        for name in ["Llamar a Ana para pedir la receta", "Ir al supermercado a comprar pan", "Terminar de preparar la presentación", "Llevar el auto a revisar los frenos", "Informe de química: hacer la introducción",
+                     "Imprimir y firmar el contrato", "Leer: Cómo hacer pan en casa", "Mandar el informe a Ana antes de Navidad", "Ordenar la pieza para estar tranquilo", "Buscar a la abuela", "Pagar la luz de la mañana",
+                     "Ver el capítulo 10:30 de la serie", "Leer «Hoy no es mañana»", "Comprar 2 kilos de pan", "Avisar a Diego que hay que entregar el informe", "Ver el partido del domingo", "Leer el diario de hoy"] {
+            XCTAssertEqual(NovaActionNormalizer.keptTitle(name), name); XCTAssertEqual(NovaActionNormalizer.keptTitle(name, hasDay: true), name)
+        }
+        for (written, kept) in [("tengo que estudiar historia", "Estudiar historia"), ("Hay que llamar al banco", "Llamar al banco"), ("Recordatorio: comprar pan", "Comprar pan"), ("Comprar pan mañana", "Comprar pan"),
+                                ("Comprar pan para mañana.", "Comprar pan"), ("Entregar el informe el viernes 15 de enero", "Entregar el informe"), ("Regar las plantas este sábado", "Regar las plantas"), ("Llamar a Leo pasado mañana", "Llamar a Leo"),
+                                ("  Pagar   la luz ", "Pagar la luz"), ("", "")] {
+            XCTAssertEqual(NovaActionNormalizer.keptTitle(written, hasDay: true), kept)
+        }
+        XCTAssertEqual(NovaActionNormalizer.keptTitle("Preparar lo de mañana"), "Preparar lo de mañana"); XCTAssertEqual(NovaActionNormalizer.keptTitle("Decidir qué hacer mañana"), "Decidir qué hacer mañana", "Sin día, no hay nada repetido que sacar")
+        let store = FocusDataStore()
+        let saved = store.applyBackendActions([.addTask(BackendTaskCreate(label: "Llamar a Ana para pedir la receta", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil))], userText: "tengo que llamar a Ana para pedir la receta")
+        XCTAssertEqual(store.tasks.map(\.title), ["Llamar a Ana para pedir la receta"]); XCTAssertTrue(saved.summary?.contains("«Llamar a Ana para pedir la receta»") == true, saved.summary ?? "")
+        // Una actividad que llegó sin hora queda como tarea, también con su nombre entero.
+        _ = store.applyBackendActions([.addEvent(BackendEventCreate(title: "Pasar a la imprenta a retirar los afiches", timeString: nil, endTimeString: nil, dateString: NovaTimeFormatter.formatISODate(from: Date()), section: nil, icon: nil,
+                                                                    reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))], userText: "hoy paso a la imprenta a retirar los afiches")
+        XCTAssertTrue(store.tasks.contains { $0.title == "Pasar a la imprenta a retirar los afiches" }, store.tasks.map(\.title).joined(separator: " | "))
+    }
     /// «Llevar la toalla» sigue en su aviso aunque se cambien los avisos, y se suma lo que diga otro.
     func testWhatAnAlertRemindsStaysWithIt() throws {
         let store = FocusDataStore(), calendar = Calendar.current

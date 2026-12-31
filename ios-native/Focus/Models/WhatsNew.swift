@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 137, note: "Las tareas que me pides quedan con su nombre completo. Antes, «llamar a Ana para pedir la receta» se podía cortar."),
         Release(build: 136, features: [.school, .music], note: "El enlace de tu calendario de Google, Outlook o Blackboard también sirve. Se pega en Ajustes › Conexiones."),
         Release(build: 135, features: [.reach], note: "También me lo puedes pedir: «llama a mi mamá», «avísale a Paula que no voy» o «llévame al dentista»."),
         Release(build: 134, features: [.routes], note: "Al volver de vacaciones, Hoy te ofrece primero repartir lo que te esperó. Y en una tarea entiendo «tres cuartos de hora»."),

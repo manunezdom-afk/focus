@@ -1239,7 +1239,7 @@ final class FocusTabUITests: FocusUITestCase {
     private var asking: XCUIElement { app.buttons["nova.starter.prepare"] }
 
     func testOneTapAsksAndTheAnswerStaysInView() {
-        launch("history", extra: Self.withAgenda)
+        launch("history", extra: Self.withABirthday)
         open("Focus")
         assertNewestIsVisible("al abrir")
         let first = asking
@@ -1254,7 +1254,7 @@ final class FocusTabUITests: FocusUITestCase {
     }
 
     func testANewDayOffersCardsAndKeepsTheDraft() {
-        launch("yesterday", extra: Self.withAgenda)
+        launch("yesterday", extra: Self.withABirthday)
         open("Focus")
         XCTAssertTrue(app.staticTexts["Hoy"].waitForExistence(timeout: 20))
         XCTAssertTrue(starters.firstMatch.waitForExistence(timeout: 20))
@@ -1280,6 +1280,8 @@ final class FocusTabUITests: FocusUITestCase {
         }
     }
     private static let withAgenda = ["--nova-preview-flow", "--nova-preview-delay=0.3", "--home-preview=activities"]
+    /// Con algo que preparar antes: el cumpleaños de Tomás, en tres días.
+    private static let withABirthday = ["--nova-preview-flow", "--nova-preview-delay=0.3", "--home-preview=free"]
     /// El plan y lo que se ofrece, legibles en claro y en oscuro.
     func testThePlanAndTheCardsHaveEnoughContrastInBothAppearances() throws {
         var issues: [String] = []

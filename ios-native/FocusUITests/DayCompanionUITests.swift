@@ -111,7 +111,7 @@ final class DayCompanionUITests: FocusUITestCase {
 
     /// El número se elige una vez, y desde ahí un toque llama o abre WhatsApp. También pidiéndolo.
     func testACallIsOneTapAway() {
-        launch(["--home-preview=people", "--outside-apps=whatsapp"])
+        launch(["--home-preview=people", "--outside-apps=whatsapp", "--notices-stay"])
         let call = app.buttons["Llamar a Ana"].firstMatch
         XCTAssertTrue(call.waitForExistence(timeout: 30), app.debugDescription)
         screenshot("Llamar y escribir en Hoy")
