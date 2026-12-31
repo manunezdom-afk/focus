@@ -142,7 +142,8 @@ jobs:
           }
           # El simulador no llegó a arrancar las pruebas: no corrió ninguna (visto en iOS 26.2, 26-12-2026). Si no respondió ni la
           # pantalla de inicio, Xcode termina diciendo «SUCCEEDED» con cero pruebas (iOS 17.5, 30-12-2026): eso no es pasar.
-          sin_empezar() { ! grep -q "^Test Case" pasos.txt && grep -qE "failed to initialize for UI testing|Executed 0 tests" pasos.txt; }
+          # Y si Focus se quedó esperando que el simulador le dijera qué pantalla tiene, hubo que cortarla (31-12-2026).
+          sin_empezar() { ! grep -q "^Test Case" pasos.txt && { [ -f cortada ] || grep -qE "failed to initialize for UI testing|Executed 0 tests" pasos.txt; }; }
           # Falló por algo que no es de Focus: este Mac no alcanzó a abrirla, o se cayó la pieza que
           # Xcode mete en la app para probarla (visto en iOS 17.5, 23-12-2026), o la que dibuja por el simulador (30-12-2026). En
           # un iPhone no existen.
