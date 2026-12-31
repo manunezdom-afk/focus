@@ -66,7 +66,10 @@ final class DayPlanTests: XCTestCase {
     func testWhatTheTitleSaysIsWhatItTakes() {
         let said: [(String, Int?)] = [
             ("Leer 20 minutos", 20), ("Repasar química 2 horas", 120), ("Caminar media hora", 30), ("Ensayar una hora y media", 90), ("Natación 1 h 30 min", 90), ("Ordenar 45 min", 45),
-            ("Leer una hora", 60), ("Reunión a las 3 hrs", nil), ("Tomar agua cada 2 horas", nil), ("Comprar 3 panes", nil), ("Salir en 20 minutos", nil), ("Leer 10 horas", nil),
+            ("Leer una hora", 60), ("Leer dos horas", 120), ("Leer veinte minutos", 20), ("Ordenar cuarenta y cinco minutos", 45), ("Ensayar dos horas y media", 150),
+            ("Leer una hora y quince minutos", 75), ("Caminar tres cuartos de hora", 45), ("Caminar un cuarto de hora", 15), ("Leer una hora y cuarto", 75),
+            ("Leer treinta y cinco minutos", 35), ("Leer treinta y dos minutos", nil), ("Pedir una hora con el dentista", nil), ("Salir en una hora", nil), ("Tomar agua cada una hora", nil), ("Tomar agua cada dos horas", nil), ("Salir en veinte minutos", nil), ("Llamar a las dos", nil),
+            ("Comprar dos entradas", nil), ("Reunión a las 3 hrs", nil), ("Tomar agua cada 2 horas", nil), ("Comprar 3 panes", nil), ("Salir en 20 minutos", nil), ("Leer 10 horas", nil),
         ]
         for (title, minutes) in said { XCTAssertEqual(DayPlanner.said(in: title), minutes, title) }
         XCTAssertEqual(plan([task("Leer 20 minutos")]).added.first?.minutes, 20)
@@ -143,6 +146,8 @@ final class DayPlanTests: XCTestCase {
             ("Sacar la licencia", .paperwork), ("Permiso de circulación", .paperwork), ("Arreglar la llave", .chore), ("Armar el mueble", .chore), ("Cortar el pasto", .chore), ("Hacer la cama", .chore),
             ("Preparar la mochila", .luggage), ("Hacer la torta", .cooking), ("Hablar con el jefe", .talkWith), ("Imprimir la guía", .send), ("Ir al correo", .package), ("Felicitar a Pía", .message),
             ("Editar el video", .work), ("Diseño del folleto", .work), ("Hacer la lista del súper", .send), ("Publicar las fotos", .send), ("Pintar la pieza", .moving), ("Ver el departamento", .visit),
+            ("Pedir hora al dentista", .arrange), ("Pedir una hora con el dentista", .arrange), ("Tomar hora con el oculista", .arrange), ("Sacar hora médica", .arrange), ("Buscar una hora para la peluquería", .arrange),
+            ("Cambiar la hora del dentista", .arrange), ("Tomar la vitamina a la hora de almuerzo", AlertTheme(title: "Tomar la vitamina", section: .personal)),
             // Lo que ya se leía bien sigue igual.
             ("Trabajo de 9 a 18", .shift), ("Trabajo de noche", .shift), ("Clase de inglés", .lesson), ("Practicar inglés", .language), ("Comprar torta", .buy), ("Comprar pan", .buy), ("Llamar al banco", .call), ("Dentista", .dentist),
         ]

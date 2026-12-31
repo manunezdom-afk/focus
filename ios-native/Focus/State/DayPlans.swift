@@ -142,12 +142,12 @@ extension FocusDataStore {
     func offeredDayPlan(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> DayPlan? {
         guard hilanteInitiativeEnabled, novaPendingProposal == nil, mode(on: now, calendar: calendar)?.silences(.dayPlan) != true else { return nil }
         let scopes: [DayPlan.Scope] = DayPlanner.isEvening(now, calendar) ? [.today, .tomorrow] : [.today]
-        return scopes.lazy.compactMap { scope -> DayPlan? in
+        return scopes.firstFound { scope in
             guard let day = scope == .today ? now : calendar.date(byAdding: .day, value: 1, to: now), self.mode(on: day, calendar: calendar)?.silences(.dayPlan) != true,
                   !self.aboutMe.keepsFree(day, calendar: calendar) else { return nil }
             let plan = self.dayPlan(scope, isAsked: false, now: now, calendar: calendar)
             return plan.added.count >= DayPlan.worthIt ? plan : nil
-        }.first
+        }
     }
 
     /// La respuesta a su tarjeta. `false` si ya no había nada que guardar.

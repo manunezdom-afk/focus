@@ -109,10 +109,10 @@ extension FocusDataStore {
 
     /// La meta que avanza con esta sesión, y cuántas veces lleva contándola.
     func sessionGoal(_ session: FocusSession, now: Date = Date()) -> (progress: Goals.Progress, count: Int)? {
-        goalProgress(now: now).lazy.compactMap { item in
+        goalProgress(now: now).firstFound { item in
             if item.done.contains(where: { $0.id == session.eventID }) { return (item, item.done.count) }
             return item.planned.contains { $0.id == session.eventID } ? (item, item.done.count + 1) : nil
-        }.first
+        }
     }
 
     private func sessionProgress(_ session: FocusSession, now: Date) -> String? {

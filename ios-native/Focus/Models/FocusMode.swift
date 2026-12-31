@@ -422,7 +422,7 @@ enum StudyPlan {
                     return end > gap.start ? FreeTime.Gap(start: gap.start, end: end) : nil
                 } }
                 let only = FreeTime.Day(date: day.date, gaps: gaps, isKeptFree: false, isWide: day.isWide)
-                guard let slot = [minutes, 45].lazy.compactMap({ Goals.slot(of: $0, in: [only], best: best, now: now, calendar: calendar) }).first else { continue }
+                guard let slot = [minutes, 45].firstFound({ Goals.slot(of: $0, in: [only], best: best, now: now, calendar: calendar) }) else { continue }
                 result.append(Block(examID: exam.id, title: title(for: exam.title), slot: slot))
                 load[day.date, default: 0] += 1
                 free[index].gaps = day.gaps.flatMap { without(slot, in: $0) }

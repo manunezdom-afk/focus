@@ -21,10 +21,10 @@ struct TodayBoard: Equatable {
             .filter { $0.kind != .dayPlan && plan.map($0.isPart) != true }
         guard !found.isEmpty else { return }
         let agenda = store.events + store.systemEvents, goals = store.goalProgress()
-        choice = found.lazy.compactMap { initiative in
+        choice = found.firstFound { initiative in
             FocusDesk.decision(initiative, tasks: store.tasks, events: agenda, goals: goals, standardAlerts: store.settings.eventAlerts.offsets, onlyToday: true, now: now)
                 .map { FocusDeskView.Choice(initiative: initiative, decision: $0) }
-        }.first
+        }
     }
 }
 

@@ -17,6 +17,8 @@ struct DayPlanner {
     private let isEvening: Bool
     /// Las tareas breves con hora ya tienen la suya: se ven en el día, y ahí no va otra cosa.
     private let timed: [FocusEvent]
+    /// Cuánto le tomó cada cosa en los últimos meses, por su nombre. Se cuenta una vez: con la agenda llena, hacerlo por cada tarea se notaba.
+    private let took: [String: [Int]]
 
     static let evening = 19
     static func isEvening(_ now: Date, _ calendar: Calendar) -> Bool { calendar.component(.hour, from: now) >= evening }
@@ -31,11 +33,16 @@ struct DayPlanner {
         case .tomorrow: range = 1..<2
         case .week: range = isEvening ? 1..<8 : 0..<7
         }
+        let since = now.addingTimeInterval(-120 * 86_400)
+        took = Dictionary(grouping: sources.events.filter { $0.startTime > since && $0.startTime < now && $0.status != .cancelled && $0.isReminder != true && $0.knownEnd != nil }) { PersonalHabits.normalized($0.title) }
+            .mapValues { events in
+                events.compactMap { event in event.knownEnd.map { Int($0.timeIntervalSince(event.startTime) / 60) } }.filter { (10...240).contains($0) }.sorted()
+            }
         let taken = Set(sources.events.filter { $0.status != .cancelled }.flatMap(\.linkedTaskIds)), last = calendar.date(byAdding: .day, value: range.upperBound, to: today) ?? today
         timed = sources.tasks.compactMap { task in
             guard !task.done, task.parentTaskId == nil, !taken.contains(task.id), task.lastDay(calendar: calendar) == nil, let due = task.dueDate, let time = task.dueTime,
                   due >= calendar.startOfDay(for: now), due < last else { return nil }
-            let parts = calendar.dateComponents([.hour, .minute], from: time), theme = AlertTheme(task: task.title), fit = AlertTheme.fit(task: task.title)
+            let parts = calendar.dateComponents([.hour, .minute], from: time), theme = AlertTheme(task: task.title), fit = theme.fit(for: task.title)
             guard let at = calendar.date(bySettingHour: parts.hour ?? 0, minute: parts.minute ?? 0, second: 0, of: due), at > now else { return nil }
             let minutes = Self.said(in: task.title) ?? fit?.minutes ?? 60
             // Lo más largo, o lo que hay que entregar, con hora tiene un plazo: se hace antes.
@@ -407,11 +414,11 @@ struct DayPlanner {
             }
             if rank == 7, undated >= (isWeek ? 5 : 2) { continue }
             // Lo que depende de otros solo se nombra si es para esos días o quedó atrasado.
-            let theme = AlertTheme(task: task.title), usual = AlertTheme.fit(task: task.title)
+            let theme = AlertTheme(task: task.title), usual = theme.fit(for: task.title)
             guard !theme.isNoErrand, usual != nil || isOwed else { continue }
             let fit = usual ?? AlertTheme.Fit(minutes: 60, hours: 8 * 60...22 * 60), exact = Self.said(in: task.title), length = exact ?? minutes(for: task, fit)
-            let key = PersonalHabits.normalized(task.title), isSame = [.study, .practice, .prepare, .review].contains(theme) ? StudyPlan.sameStudy(as: task.title) : { PersonalHabits.normalized($0) == key }
-            let known = dated.filter { $0.name == key || isSame($0.title) }.map(\.index)
+            let key = PersonalHabits.normalized(task.title), isSame = [.study, .practice, .prepare, .review].contains(theme) ? StudyPlan.sameStudy(as: task.title) : nil
+            let known = dated.filter { $0.name == key || isSame?($0.title) == true }.map(\.index)
             guard !known.contains(where: { $0 > 0 && range.contains($0) }) else { continue }
             days.subtract(known)
             guard !days.isEmpty else { continue }
@@ -488,29 +495,37 @@ struct DayPlanner {
 
     /// Lo que le tomó las otras veces, sus pasos o, si no, lo que suele tomar algo así.
     private func minutes(for task: FocusTask, _ fit: AlertTheme.Fit) -> Int {
-        let name = PersonalHabits.normalized(task.title), since = now.addingTimeInterval(-120 * 86_400)
-        let past = sources.events.filter { $0.startTime > since && $0.startTime < now && $0.status != .cancelled && $0.isReminder != true && PersonalHabits.normalized($0.title) == name }
-            .compactMap { event in event.knownEnd.map { Int($0.timeIntervalSince(event.startTime) / 60) } }.filter { (10...240).contains($0) }.sorted()
-        if !past.isEmpty { return max(15, Int((Double(past[past.count / 2]) / 15).rounded()) * 15) }
+        if let past = took[PersonalHabits.normalized(task.title)], !past.isEmpty { return max(15, Int((Double(past[past.count / 2]) / 15).rounded()) * 15) }
         let steps = task.subtasks.filter { !$0.isCompleted }.count + sources.tasks.filter { $0.parentTaskId == task.id && !$0.done }.count
         return max(fit.minutes, min(steps * 15, 120))
     }
 
-    /// «Leer 20 minutos», «Repasar 2 horas», «Caminar media hora». `nil` si no lo dice.
+    /// Al dictar, «dos horas» y «veinte minutos» suelen quedar con letras.
+    private static let spelled = [("treinta y cinco", 35), ("cuarenta y cinco", 45), ("cincuenta y cinco", 55), ("diez", 10), ("quince", 15), ("veinte", 20), ("veinticinco", 25),
+                                  ("treinta", 30), ("cuarenta", 40), ("cincuenta", 50), ("sesenta", 60), ("noventa", 90), ("una", 1), ("dos", 2), ("tres", 3), ("cuatro", 4), ("cinco", 5)]
+
+    /// «Leer 20 minutos», «Repasar dos horas», «Caminar media hora». `nil` si no lo dice.
     static func said(in title: String) -> Int? {
-        let text = AboutMe.fold(title)
+        var text = AboutMe.fold(title)
+        guard text.contains("hora") || text.contains("minuto") || text.contains(where: \.isNumber) else { return nil }
         func has(_ pattern: String) -> Bool { text.range(of: pattern, options: .regularExpression) != nil }
+        // «Pedir una hora con el dentista» es sacar una cita, no lo que toma.
+        if has(#"\b(?:pedir|pide|tomar|toma|sacar|saca|agendar|reservar|reserva|solicitar|conseguir|buscar|cambiar|confirmar|anular|cancelar|ver) (?:una|1) hora\b"#) { return nil }
+        for (word, value) in Self.spelled where text.contains(word) {
+            text = text.replacingOccurrences(of: #"\b(?<!nta y )\#(word) (?=horas?\b|minutos?\b)"#, with: "\(value) ", options: .regularExpression)
+        }
         func number(_ pattern: String) -> Int? {
             guard let regex = try? NSRegularExpression(pattern: pattern), let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
                   let range = Range(match.range(at: 1), in: text) else { return nil }
             return Int(text[range])
         }
-        if has(#"\b(?:una )?hora y media\b"#) { return 90 }
+        if has(#"\bhora y media\b"#) { return 90 }
         if has(#"\bmedia hora\b"#) { return 30 }
+        if has(#"\bcuartos? de hora\b"#) { return has(#"\btres cuartos\b"#) ? 45 : 15 }
         // «A las 3 hrs» es una hora del día, y «cada 4 horas», cada cuánto.
         let hours = number(#"(?<!las )(?<!la )(?<!cada )(?<!en )\b([1-4]) ?(?:h|hr|hrs|horas?)\b"#), rest = number(#"(?<!cada )(?<!en )\b(\d{1,3}) ?(?:min|mins|minutos?)\b"#)
-        guard hours != nil || rest != nil else { return has(#"\b(?<!cada )una hora\b"#) ? 60 : nil }
-        let total = (hours ?? 0) * 60 + (rest ?? 0)
+        guard hours != nil || rest != nil else { return nil }
+        let total = (hours ?? 0) * 60 + (rest ?? 0) + (has(#"\bhoras y media\b"#) ? 30 : has(#"\bhoras? y cuarto\b"#) ? 15 : 0)
         return total <= 240 ? max(total, 10) : nil
     }
 }

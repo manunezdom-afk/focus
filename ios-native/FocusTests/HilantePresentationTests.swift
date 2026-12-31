@@ -864,7 +864,8 @@ final class HilantePresentationTests: XCTestCase {
         await screen.wait("Escucha mientras se aprieta") { dictation.phase == .listening }
         XCTAssertEqual(starts, 2)
         screen.speaker.say("Hola de nuevo")
-        try await Task.sleep(for: .milliseconds(800))
+        // El rato apretado se cuenta de a poco: en un equipo ocupado toma más que por el reloj.
+        await screen.wait("Se mantiene apretado") { dictation.isHolding }
         dictation.pressed(false, start: start); dictation.tapped(start: start)
         XCTAssertEqual(dictation.phase, .finishing)
         screen.speaker.say("Hola de nuevo", final: true)

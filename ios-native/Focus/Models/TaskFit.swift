@@ -101,14 +101,17 @@ extension AlertTheme {
 
 extension AlertTheme {
     /// Cuánto toma algo por hacer y cuándo se puede, según cómo se escribió. `nil` si tiene su propia hora.
-    static func fit(task title: String) -> Fit? {
-        let theme = AlertTheme(task: title), words = AboutMe.fold(title).split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        guard var fit = theme.fit else { return nil }
+    static func fit(task title: String) -> Fit? { AlertTheme(task: title).fit(for: title) }
+
+    /// Lo mismo, si ya se sabe de qué se trata.
+    func fit(for title: String) -> Fit? {
+        guard var fit else { return nil }
+        let words = AboutMe.fold(title).split { !$0.isLetter && !$0.isNumber }.map(String.init)
         // «Ir al banco» es salir, y se aprovecha para lo demás de afuera.
         if fit.group == .desk, ["ir", "pasar"].contains(words.first ?? "") { fit.group = .out }
         // Un trámite sin ventanilla se hace desde la casa, a cualquier hora: «Postular a la beca».
-        if theme == .paperwork, fit.group == .desk, Set(words).isDisjoint(with: ["carnet", "cedula", "pasaporte", "licencia", "visa", "notaria", "registro", "municipalidad", "consulado", "embajada", "banco", "oficina"]) {
-            (fit.hours, fit.onWeekends, fit.isFlexible) = (between(9, 21), true, true)
+        if self == .paperwork, fit.group == .desk, Set(words).isDisjoint(with: ["carnet", "cedula", "pasaporte", "licencia", "visa", "notaria", "registro", "municipalidad", "consulado", "embajada", "banco", "oficina"]) {
+            (fit.hours, fit.onWeekends, fit.isFlexible) = (Self.between(9, 21), true, true)
         }
         return fit
     }

@@ -880,6 +880,9 @@ extension AlertTheme {
         guard let first = words.first else { return nil }
         let verb = bare(first), rest = Said(words.dropFirst().joined(separator: " "))
         let toSomeone = rest.someone || first != verb
+        // «Tomar hora con el dentista» y «buscar una hora para el corte» es dejar la cita hecha, no ir.
+        if ["tomar", "buscar", "conseguir", "obtener", "ver"].contains(verb), let next = rest.words.first(where: { !["una", "otra", "mi", "la"].contains($0) }), ["hora", "cita"].contains(next),
+           !rest.has(["sol", "libre"]) { return .arrange }
         switch verb {
         // Hablar con alguien
         case "avisar", "preguntar", "decir", "contar", "escribir", "responder", "contestar", "invitar", "agradecer":

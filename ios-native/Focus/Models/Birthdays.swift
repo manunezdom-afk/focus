@@ -228,7 +228,7 @@ enum Birthdays {
               let month = months.firstIndex(of: named == "setiembre" ? "septiembre" : named).map({ $0 + 1 }), isValid(month: month, day: day) else { return nil }
         // «Tu mamá» es mamá; «Ana, tu hermana» es Ana.
         let pieces = said.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        let relation = pieces.lazy.compactMap(relative).first
+        let relation = pieces.firstFound(relative)
         guard let first = pieces.first, !first.isEmpty else { return nil }
         let name = relative(first).map { NovaMemoryStore.tidy($0) } ?? NovaMemoryStore.tidy(first)
         return Birthday(name: name, month: month, day: day, year: part(4).flatMap(Int.init), relation: relation)

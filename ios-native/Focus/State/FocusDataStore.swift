@@ -8673,11 +8673,11 @@ final class FocusDataStore: ObservableObject {
         let declined = Set(hilanteInitiatives.filter { $0.kind == .study && $0.status == .dismissed }.map(\.id))
         // Sin la semana de pruebas puesta no se insiste en la que ya tiene un rato.
         let isExamWeek = mode(on: now, calendar: calendar)?.kind == .exams
-        return found.blocks.lazy.filter { $0.slot.start < soon && !declined.contains(StudyPlan.proposalID($0, calendar: calendar)) }.compactMap { block in
-            guard let exam = found.exams.first(where: { $0.id == block.examID }),
+        return found.blocks.firstFound { block in
+            guard block.slot.start < soon, !declined.contains(StudyPlan.proposalID(block, calendar: calendar)), let exam = found.exams.first(where: { $0.id == block.examID }),
                   isExamWeek || StudyPlan.blocks(for: exam, in: self.agendaWithSystemEvents, calendar: calendar).isEmpty else { return nil }
             return StudyPlan.Step(block: block, exam: exam)
-        }.first
+        }
     }
 
     /// Lo pone, o cambia el que había. Con `study` agenda esos ratos, y si lo pidió quita los despertadores de esos

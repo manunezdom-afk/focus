@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 133, note: "Te armo el día más rápido y calculo mejor: «Leer dos horas» ocupa dos horas, y «Tomar hora al dentista», un momento."),
         Release(build: 132, features: [.dayPlan], note: "Si te propongo varias cosas en la conversación, toca la que no quieras y aplico el resto."),
         Release(build: 131, note: "Si dictas «entre una y dos», queda de 1 a 2. Antes se podía anotar a la 1:02. También si escribes con el micrófono del teclado."),
         Release(build: 130, note: "Los avisos se van hacia el lado de forma fluida, sin saltos, aunque Focus esté guardando algo en ese momento."),

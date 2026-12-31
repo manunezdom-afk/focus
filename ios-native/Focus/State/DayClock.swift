@@ -107,3 +107,11 @@ extension Calendar {
         Int((startOfDay(for: end).timeIntervalSince(startOfDay(for: start)) / 86_400).rounded())
     }
 }
+
+extension Sequence {
+    /// Lo primero que da con algo. `lazy.compactMap { … }.first` hace la cuenta dos veces: una para encontrarlo y otra para entregarlo.
+    func firstFound<Found>(_ find: (Element) -> Found?) -> Found? {
+        for one in self { if let found = find(one) { return found } }
+        return nil
+    }
+}

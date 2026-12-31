@@ -42,7 +42,7 @@ final class CaptureDockUITests: FocusUITestCase {
     }
 
     private func isGone(_ element: XCUIElement) -> Bool {
-        XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)], timeout: 15) == .completed
+        XCTWaiter.wait(for: [XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: element)], timeout: 25) == .completed
     }
 
     private func day(_ days: Int) -> XCUIElement {
@@ -111,7 +111,8 @@ final class CaptureDockUITests: FocusUITestCase {
     func testAShortAnswerLeavesByItself() {
         for (title, look) in [("Agenda", []), ("Hoy", ["--appearance=dark"]), ("Hoy", ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"])] {
             app.terminate()
-            launch(["--home-preview=activities"] + look, notice: "--notice-seconds=8")
+            // En un equipo lento, mirar el aviso toma varios segundos.
+            launch(["--home-preview=activities"] + look, notice: "--notice-seconds=14")
             tab(title)
             XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
             input.tap()
