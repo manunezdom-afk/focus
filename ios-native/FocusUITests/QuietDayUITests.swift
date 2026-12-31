@@ -371,7 +371,6 @@ final class QuietDayUITests: FocusUITestCase {
     }
 
     /// Quien bajó en Agenda y se fue la encuentra desde arriba al volver, en Semana y en Mes. Tareas queda como la dejó.
-    /// En iOS 17 la agenda seguía a media lista: el día era hoy, pero no se veía.
     func testComingBackToAgendaStartsOnTop() {
         app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=three",
                                "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXL"]

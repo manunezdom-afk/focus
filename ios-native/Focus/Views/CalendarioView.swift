@@ -95,7 +95,7 @@ struct CalendarioView: View {
                     }
                 }
                 // Al irse, la lista se arma de nuevo: desde arriba, con la tira y el mes en hoy. Subirla con `scrollTo` no
-                // servía en iOS 17: pedido al irse, se quedaba donde estaba, y tampoco partía arriba al día siguiente.
+                // bastaba en iOS 17: si antes de volver cambiaba el día, seguía a media lista (`startsNewDays`).
                 .id(visit)
             }
             .scrollDismissesKeyboard(.interactively)

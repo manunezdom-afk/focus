@@ -126,7 +126,7 @@ final class SessionUITests: FocusUITestCase {
     }
 
     func testAskForItInTheBar() {
-        launch(["--home-preview=one", "--nova-preview-flow", "--nova-preview-delay=0.3"])
+        launch(["--home-preview=one", "--nova-preview-flow", "--nova-preview-delay=0.3", "--notices-stay"])
         let input = app.textViews["capture.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 30))
         func say(_ text: String) {
