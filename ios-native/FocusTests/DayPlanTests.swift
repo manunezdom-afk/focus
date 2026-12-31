@@ -418,9 +418,7 @@ final class DayPlanTests: XCTestCase {
     func testItIsQuickEvenWithALot() {
         let tasks = (0..<120).map { task(["Llamar al banco", "Comprar pan", "Escribir el informe", "Ordenar la pieza"][$0 % 4] + " \($0)", [nil, -2, 0, 1, 3][$0 % 5]) }
         let events = (0..<400).map { event("Reunión \($0)", 9 + Double($0 % 20) / 2, 9.5 + Double($0 % 20) / 2, .reunion, days: $0 % 60 - 45) }
-        let from = Date()
-        _ = plan(tasks, events, .week)
-        XCTAssertLessThan(Date().timeIntervalSince(from), 1.5)
+        XCTAssertLessThan(Stopwatch.times { _ = plan(tasks, events, .week) }, 30, "Hoy son unas 6 veces")
     }
 
     // MARK: Lo que se dice
@@ -622,5 +620,35 @@ final class DayPlanTests: XCTestCase {
         XCTAssertNotNil(store.pendingHilanteInitiative)
         XCTAssertTrue(store.applyDayPlan(try XCTUnwrap(store.offeredDayPlan())))
         XCTAssertNil(store.pendingHilanteInitiative)
+    }
+}
+
+// MARK: - Medir sin depender del Mac
+
+/// Las pruebas de velocidad corren aquí y en un Mac prestado que puede ir diez veces más lento: con un tope en segundos, el mismo código pasa en uno y falla en el otro.
+/// Por eso se compara con un trabajo fijo, medido ahí mismo.
+enum Stopwatch {
+    /// Cuántas veces ese trabajo fijo toma esto, en su mejor intento.
+    static func times(_ work: () throws -> Void) rethrows -> Double { try best(work) / best(fixedWork) }
+
+    private static func best(_ work: () throws -> Void) rethrows -> TimeInterval {
+        var best = TimeInterval.infinity
+        for _ in 0..<3 {
+            let start = ProcessInfo.processInfo.systemUptime
+            try work()
+            best = min(best, ProcessInfo.processInfo.systemUptime - start)
+        }
+        return best
+    }
+
+    /// Fechas y textos, como lo que hace la app.
+    private static func fixedWork() {
+        let calendar = Calendar.current, start = Date(timeIntervalSinceReferenceDate: 0)
+        var seen: [String: Int] = [:]
+        for index in 0..<4_000 {
+            let day = calendar.date(byAdding: .day, value: index % 400, to: start) ?? start
+            seen["Reunión \(calendar.component(.weekday, from: day)) \(index % 90)".folding(options: .diacriticInsensitive, locale: nil), default: 0] += 1
+        }
+        precondition(!seen.isEmpty)
     }
 }

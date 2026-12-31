@@ -122,8 +122,8 @@ final class PastSearchTests: XCTestCase {
         var many: [PastEvent] = []
         for index in 0..<9_000 { many.append(PastEvent(title: "Evento \(index % 700)", start: back(Double(index + 1) * 13_000), source: .google)) }
         for index in 0..<300 { many.append(PastEvent(title: "Gimnasio", start: back(Double(index + 1) * 86_400), source: .google)) }
-        let started = Date(), gym = try context("¿Cuántas veces he ido al gimnasio?", many)
-        XCTAssertLessThan(Date().timeIntervalSince(started), 2)
+        let gym = try context("¿Cuántas veces he ido al gimnasio?", many)
+        XCTAssertLessThan(try Stopwatch.times { _ = try context("¿Cuántas veces he ido al gimnasio?", many) }, 30, "Hoy son unas 5 veces")
         XCTAssertEqual(gym.groups.first?.total, 300)
         XCTAssertEqual(gym.groups.first?.times.count, 12)
         XCTAssertLessThanOrEqual(try context("¿Cuándo fui a la peluquería?", many).groups.count, PastContext.maximumGroups)
