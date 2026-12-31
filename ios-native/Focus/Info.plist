@@ -55,6 +55,11 @@
 	<string>Focus lee tus recordatorios para que el asistente los tenga en cuenta y te ayude a organizarlos. No crea, cambia ni borra ninguno.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>Focus busca en tus contactos los cumpleaños que ya tienen guardados, para avisarte con tiempo. Lo hace en tu iPhone, lee solo el nombre y la fecha, y guarda solo a quienes agregues.</string>
+	<!-- Focus solo lee. Apple pide los dos textos a toda app que usa HealthKit; el segundo no llega a mostrarse. -->
+	<key>NSHealthShareUsageDescription</key>
+	<string>Focus mira cuánto dormiste y qué entrenaste. Si dormiste poco, te propone un día más liviano, y tus entrenamientos cuentan para tus metas. Se lee en tu iPhone: no se guarda ni se envía.</string>
+	<key>NSHealthUpdateUsageDescription</key>
+	<string>Focus no agrega ni cambia nada en Salud: solo lee tu sueño y tus entrenamientos.</string>
 	<key>NSAlarmKitUsageDescription</key>
 	<string>Focus pone una alarma cuando se la pides, para despertarte o avisarte aunque el iPhone esté en silencio.</string>
 

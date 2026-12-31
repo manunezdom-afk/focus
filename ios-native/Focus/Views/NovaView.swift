@@ -257,6 +257,7 @@ struct NovaView: View {
     }
 
     private func pick(_ starter: FocusStarter) {
+        UIApplication.closeKeyboard()
         if starter.id == FocusStarterPlanner.knowID { showQuestions = true }
         else if let scope = store.planScope(for: starter) { nav.openDayPlan(scope) }
         else { quickSend = starter.request }
@@ -1095,6 +1096,8 @@ struct NovaCaptureField: View {
         let value = SaidPairs.apart(text).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty, value.utf16.count <= maxLength, store.novaWaitingText != value else { return }
         focused = false
+        // Lo enviado puede abrir una hoja («organízame el día»), y al cerrarla iOS repone el teclado que encontró abierto.
+        if !keepsDraft { dictation.input?.leave() }
         // Y el campo queda igual, por si tiene que esperar o no se puede enviar.
         if !keepsDraft, value != trimmed { self.text = value }
         guard !store.isNovaTyping else { return store.sendNovaMessageWhenFree(value) }

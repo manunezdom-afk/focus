@@ -102,7 +102,7 @@ final class SchoolUITests: FocusUITestCase {
         openTab("Hoy", in: app)
         openCalendars()
         reach(element("links.row.Canvas")).tap()
-        reach(wait("link.remove")).tap()
+        reach(element("link.remove")).tap()
         app.alerts.buttons["Quitar"].firstMatch.tap()
         wait("links.field")
         XCTAssertFalse(element("links.row.Canvas").exists)

@@ -520,6 +520,26 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'llama a mi mamá'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// Una mala noche pasa a mañana lo que puede esperar; con una como las suyas no se mueve nada. «Probar» lleva a encenderlo.
+    func testTheRestExample() {
+        launch(["--whats-new=137", "--whats-new-until=138", "--health-preview=usual"])
+        XCTAssertTrue(element("news.rest").waitForExistence(timeout: 30), app.debugDescription)
+        let card = element("scene.rest.card"), nights = app.buttons.matching(identifier: "scene.rest")
+        for (index, label, value) in [(0, "Dormiste cinco horas", "Dos tareas pasan a mañana"), (2, "Dormiste siete horas y media", "Tu día queda igual"), (1, "Dormiste seis horas", "Dos tareas pasan a mañana")] {
+            if index != 0 { nights.element(boundBy: index).tap() }
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label == %@ AND value == %@", label, value), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(nights.element(boundBy: index).isSelected)
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("Dormir poco: \(label)")
+        }
+        element("news.try").tap()
+        XCTAssertTrue(app.switches["health.toggle"].waitForExistence(timeout: 20), app.debugDescription)
+        tapSwitch(app.switches["health.toggle"])
+        XCTAssertTrue(element("health.summary").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Sueño y ejercicio, encendido desde Novedades")
+    }
+
     /// Se pega el enlace y caen las pruebas; después, la música de la sesión.
     func testTheSchoolAndMusicExamples() {
         launch(["--whats-new=135", "--whats-new-until=136"])

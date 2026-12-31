@@ -160,6 +160,7 @@ final class DayPlanUITests: FocusUITestCase {
         element("plan.close").tap()
         waitUntilGone("plan.close")
         XCTAssertFalse(element("today.undo").exists, "Cerrarla no cambia nada")
+        XCTAssertNotEqual(input.value(forKey: "hasKeyboardFocus") as? Bool, true, "Ya había enviado lo que escribía: el teclado no vuelve solo")
 
         element("today.new").tap()
         let option = app.buttons["Armar mi día"].firstMatch

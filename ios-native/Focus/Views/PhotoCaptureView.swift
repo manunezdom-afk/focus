@@ -19,7 +19,10 @@ struct PhotoButton: View {
     var body: some View {
         Menu {
             if hasCamera {
-                Button { showCamera = true } label: { Label("Tomar una foto", systemImage: "camera") }
+                Button {
+                    UIApplication.closeKeyboard()
+                    showCamera = true
+                } label: { Label("Tomar una foto", systemImage: "camera") }
             }
             Button(action: choose) { Label("Elegir una foto", systemImage: "photo.on.rectangle") }
         } label: {
@@ -54,6 +57,7 @@ struct PhotoButton: View {
     }
 
     private func choose() {
+        UIApplication.closeKeyboard()
         #if DEBUG
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--photo-preview") }) {
             photo = CapturedPhoto { PhotoReader.sample() }

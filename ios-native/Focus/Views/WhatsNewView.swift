@@ -97,6 +97,7 @@ struct WhatsNewView: View {
                 case .feature(.places): PlacesView()
                 case .feature(.copies): ConnectorView(connector: .calendar)
                 case .feature(.school): LinkedCalendarsView()
+                case .feature(.rest): HealthView()
                 case .feature: AssistantStyleView()
                 }
             }

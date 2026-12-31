@@ -96,14 +96,10 @@ struct MiDiaView: View {
         if written.isEmpty { replacedDraft = nil }
         else if !FocusExamples.prompts.contains(written) { replacedDraft = (draft, example) }
         else { replacedDraft?.example = example }
-        closeKeyboard()
+        // Con el teclado abierto, el campo no muestra un texto que la persona no escribió: se
+        // enviaba uno distinto del que se veía.
+        UIApplication.closeKeyboard()
         draft = example
-    }
-
-    /// Con el teclado abierto, el campo no muestra un texto que la persona no escribió: se
-    /// enviaba uno distinto del que se veía.
-    private func closeKeyboard() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
     private var agendaLeads: Bool {
@@ -498,7 +494,7 @@ struct MiDiaView: View {
                     }
                     if let replaced = replacedDraft, draft == replaced.example {
                         UndoBanner(text: "Cambié tu texto por el ejemplo.", action: "Recuperar", identifier: "today.recoverDraft") {
-                            closeKeyboard()
+                            UIApplication.closeKeyboard()
                             draft = replaced.text
                             replacedDraft = nil
                         }

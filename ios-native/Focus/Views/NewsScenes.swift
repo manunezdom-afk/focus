@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .rest: RestScene(isActive: isActive, onTouch: touch)
         case .school: SchoolScene(isActive: isActive, onTouch: touch)
         case .music: MusicScene(isActive: isActive, onTouch: touch)
         case .reach: ReachScene(isActive: isActive, onTouch: touch)
@@ -1933,6 +1934,109 @@ private struct RouteScene: View {
                     .padding(12)
             }
         }
+    }
+}
+
+// MARK: - Dormir poco
+
+/// La noche se cuenta sola. Si fue corta, lo que puede esperar pasa a mañana y queda lo importante; con una noche como las suyas no se
+/// mueve nada. Decide lo mismo que decide Focus de verdad (`RestedDay`). Cada noche se toca.
+private struct RestScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var shown = 0
+    /// La línea ya llegó a lo que durmió.
+    @State private var isCounted = false
+    /// Lo que puede esperar ya pasó a mañana.
+    @State private var isLighter = false
+    @State private var turn = 0
+
+    private static let usual = 7.5
+    private static let nights: [(name: String, hours: Double)] = [("5 horas", 5), ("6 horas", 6), ("7 y media", usual)]
+    private static let tasks: [(title: String, waits: Bool)] = [("Escribir el informe", false), ("Ordenar el escritorio", true), ("Comprar pan", true)]
+
+    private var hours: Double { Self.nights[shown].hours }
+    private var isShort: Bool { RestedDay(slept: hours, usual: Self.usual).isShort }
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "moon.zzz").font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                        TurningText("Dormiste \(RestedDay.said(hours))").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    }
+                    GeometryReader { space in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(Theme.Colors.border.opacity(0.55))
+                            Capsule().fill(Theme.Colors.focusAccent.opacity(0.8)).frame(width: isCounted ? space.size.width * hours / Self.usual : 6)
+                        }
+                    }
+                    .frame(height: 6)
+                }
+                .padding(.horizontal, 16).padding(.top, 14).padding(.bottom, 12)
+                Rectangle().fill(Theme.Colors.border.opacity(0.6)).frame(height: 0.5).padding(.horizontal, 16)
+                ForEach(Array(Self.tasks.enumerated()), id: \.offset) { index, task in
+                    row(task.title, goes: isLighter && task.waits)
+                        .animation(reduceMotion ? nil : .spring(duration: 0.55, bounce: 0.2).delay(Double(index) * 0.09), value: isLighter)
+                }
+            }
+            .padding(.bottom, 6)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Dormiste \(RestedDay.said(hours))")
+            .accessibilityValue(!isCounted ? "Contando" : isLighter ? "Dos tareas pasan a mañana" : "Tu día queda igual")
+            .accessibilityIdentifier("scene.rest.card")
+            HStack(spacing: 8) {
+                ForEach(Array(Self.nights.enumerated()), id: \.offset) { index, night in
+                    SceneChoice(name: night.name, isOn: shown == index) {
+                        onTouch()
+                        guard shown != index else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { shown = index; isCounted = false; isLighter = false }
+                        turn += 1
+                    }
+                    .accessibilityIdentifier("scene.rest")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) { await go() }
+    }
+
+    private func row(_ title: String, goes: Bool) -> some View {
+        HStack(spacing: 12) {
+            Circle().strokeBorder(Theme.Colors.textTertiary, lineWidth: 1.2).frame(width: 16, height: 16)
+            Text(title).font(.subheadline).foregroundStyle(goes ? Theme.Colors.textSecondary : Theme.Colors.textPrimary)
+            Spacer(minLength: 8)
+            ZStack(alignment: .trailing) {
+                Text("Hoy").foregroundStyle(Theme.Colors.textTertiary).opacity(goes ? 0 : 1).offset(x: goes && !reduceMotion ? -14 : 0)
+                Text("Mañana").fontWeight(.semibold).foregroundStyle(Theme.Colors.focusAccent).opacity(goes ? 1 : 0).offset(x: goes || reduceMotion ? 0 : 14)
+            }
+            .font(.footnote)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 40)
+    }
+
+    private func go() async {
+        guard isActive else { return }
+        let isFirst = !isHere
+        isHere = true
+        guard !reduceMotion else { isCounted = true; isLighter = isShort; return }
+        if !isCounted {
+            try? await Task.sleep(for: .seconds(isFirst ? 1 : 0.3))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(response: 0.9, dampingFraction: 0.9)) { isCounted = true }
+        }
+        guard isShort, !isLighter else { return }
+        try? await Task.sleep(for: .seconds(0.9))
+        guard !Task.isCancelled else { return }
+        isLighter = true
     }
 }
 

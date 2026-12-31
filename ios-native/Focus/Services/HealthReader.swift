@@ -1,6 +1,6 @@
 import Foundation
-// `FOCUS_HEALTH` se define junto con el permiso de HealthKit en la cuenta de Apple Developer. Sin él, esta parte
-// no se compila, no se muestra ni se anuncia.
+// `FOCUS_HEALTH` va junto con el permiso de HealthKit de la cuenta de Apple Developer (encendidos en la build 138). Sin esa
+// condición, esta parte no se compila ni se muestra.
 #if FOCUS_HEALTH
 import HealthKit
 #endif

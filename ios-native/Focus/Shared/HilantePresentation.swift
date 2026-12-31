@@ -203,6 +203,14 @@ enum LiveReplyPace {
     }
 }
 
+extension UIApplication {
+    /// Quien elige una sugerencia o una foto dejó de escribir. Una hoja recuerda el teclado que encontró
+    /// abierto y lo vuelve a abrir al cerrarse: se cierra antes.
+    static func closeKeyboard() {
+        shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+    }
+}
+
 /// One UIKit text system owns glyphs, placeholder, selection and caret scrolling.
 /// Only the outer height animates; editing never cross-fades text snapshots.
 struct HilanteTextInput: UIViewRepresentable {
@@ -386,6 +394,14 @@ struct HilanteTextInput: UIViewRepresentable {
             isClosing = true
             defer { isClosing = false }
             return super.resignFirstResponder()
+        }
+
+        /// Se envía lo que se ve: el teclado se cierra en ese momento, sin corregir la última palabra.
+        func leave() {
+            guard isFirstResponder else { return }
+            isWriting = true
+            defer { isWriting = false }
+            resignFirstResponder()
         }
 
         /// Lo escrito se envió: se va en ese mismo cuadro, no cuando termina de cerrarse el teclado.
