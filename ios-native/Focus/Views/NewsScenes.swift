@@ -36,6 +36,8 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .school: SchoolScene(isActive: isActive, onTouch: touch)
+        case .music: MusicScene(isActive: isActive, onTouch: touch)
         case .reach: ReachScene(isActive: isActive, onTouch: touch)
         case .routes: RouteScene(isActive: isActive, onTouch: touch)
         case .dayPlan: DayPlanScene(isActive: isActive, onTouch: touch)
@@ -1933,6 +1935,222 @@ private struct RouteScene: View {
         }
     }
 }
+
+// MARK: - Pruebas y entregas
+
+/// El enlace se pega una vez y lo que trae cae en la agenda, de a uno. Cada calendario trae lo suyo.
+private struct SchoolScene: View {
+    private struct Item: Identifiable {
+        let day: String, title: String, detail: String
+        var isDelivery = false
+        var id: String { day + title }
+    }
+    private enum Source: String, CaseIterable {
+        case canvas = "Canvas", moodle = "Moodle", google = "Google"
+
+        var items: [Item] {
+            switch self {
+            case .canvas: return [Item(day: "Lun", title: "Ensayo 2", detail: "Historia, se entrega", isDelivery: true), Item(day: "Mié", title: "Control 3", detail: "Química"),
+                                  Item(day: "Vie", title: "Informe", detail: "Biología, se entrega", isDelivery: true)]
+            case .moodle: return [Item(day: "Mar", title: "Cuestionario 1", detail: "Estadística"), Item(day: "Jue", title: "Tarea 4", detail: "Dibujo, se entrega", isDelivery: true),
+                                  Item(day: "Vie", title: "Certamen 1", detail: "Física")]
+            case .google: return [Item(day: "Lun", title: "Reunión de equipo", detail: "A las 9:00"), Item(day: "Mié", title: "Clase de yoga", detail: "A las 19:00"),
+                                  Item(day: "Sáb", title: "Almuerzo con Ana", detail: "A las 13:30")]
+            }
+        }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var source = Source.canvas
+    @State private var pressed = false
+    /// Cuántas de las tres ya cayeron.
+    @State private var landed = 0
+    @State private var turn = 0
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Image(systemName: "link").font(.footnote.weight(.medium))
+                    TurningText("Calendario de \(source.rawValue)").font(.footnote.weight(.medium))
+                    Spacer(minLength: 8)
+                    Text("Pegar").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                        .padding(.horizontal, 12).padding(.vertical, 5)
+                        .background(Theme.Colors.focusAccent.opacity(pressed ? 0.26 : 0.12), in: Capsule())
+                        .scaleEffect(pressed && !reduceMotion ? 0.93 : 1)
+                }
+                .foregroundStyle(Theme.Colors.textSecondary)
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 10)
+                ForEach(Array(source.items.enumerated()), id: \.element.id) { index, item in
+                    row(item)
+                        .opacity(index < landed ? 1 : 0)
+                        .offset(y: index < landed || reduceMotion ? 0 : -16)
+                        .scaleEffect(index < landed || reduceMotion ? 1 : 0.96, anchor: .top)
+                }
+            }
+            .padding(.bottom, 8)
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Calendario de \(source.rawValue)")
+            .accessibilityValue(landed == 0 ? "Sin pegar" : source.items.map { "\($0.day), \($0.title)" }.joined(separator: ". "))
+            .accessibilityIdentifier("scene.school.card")
+            HStack(spacing: 8) {
+                ForEach(Source.allCases, id: \.self) { one in
+                    SceneChoice(name: one.rawValue, isOn: source == one) {
+                        onTouch()
+                        landed = 0
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { source = one }
+                        turn += 1
+                    }
+                    .accessibilityIdentifier("scene.school")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) { await go() }
+    }
+
+    private func row(_ item: Item) -> some View {
+        HStack(spacing: 12) {
+            Text(item.day).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent).frame(width: 30, alignment: .leading)
+            RoundedRectangle(cornerRadius: 1.5).fill(Theme.Colors.focusAccent.opacity(0.35)).frame(width: 3, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(item.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(item.detail).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+            }
+            Spacer(minLength: 0)
+            Image(systemName: item.isDelivery ? "tray.and.arrow.up" : "bell").font(.caption.weight(.light)).foregroundStyle(Theme.Colors.textTertiary)
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 46)
+    }
+
+    private func go() async {
+        guard isActive else { return }
+        let isFirst = !isHere
+        isHere = true
+        guard !reduceMotion else { landed = 3; return }
+        // Volver a la página no lo vacía: ya cayó todo.
+        guard landed == 0 else { return landed = 3 }
+        try? await Task.sleep(for: .seconds(isFirst ? 1 : 0.25))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.16)) { pressed = true }
+        try? await Task.sleep(for: .seconds(0.2))
+        guard !Task.isCancelled else { pressed = false; return }
+        withAnimation(.easeOut(duration: 0.3)) { pressed = false }
+        for count in 1...3 {
+            withAnimation(.spring(duration: 0.5, bounce: 0.24)) { landed = count }
+            try? await Task.sleep(for: .seconds(0.16))
+            guard !Task.isCancelled else { return }
+        }
+    }
+}
+
+// MARK: - Tu música
+
+/// Empieza la sesión y la lista suena en su app. Cada app se toca.
+private struct MusicScene: View {
+    private enum Place: String, CaseIterable {
+        case spotify = "Spotify", apple = "Apple Music", youtube = "YouTube"
+        var list: String { self == .youtube ? "Lista de YouTube Music" : "Lista de \(rawValue)" }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var place = Place.spotify
+    /// Desde cuándo suena.
+    @State private var since: Date?
+    @State private var isOpen = false
+    @State private var turn = 0
+    private static let beats: [(speed: Double, phase: Double)] = [(4.1, 0), (5.3, 1.1), (3.7, 2.3), (4.7, 0.6), (3.3, 1.7)]
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                TimelineView(.animation(minimumInterval: 1 / 30, paused: since == nil || !isActive)) { timeline in
+                    let seconds = max(since.map { timeline.date.timeIntervalSince($0) } ?? 0, 0)
+                    HStack(spacing: 16) {
+                        ZStack {
+                            SessionRing(parts: FocusSession.split(45, rests: false), fractions: [min(seconds / 45, 1)], size: 74, width: 6)
+                            Text("45").font(.title2.weight(.light)).monospacedDigit().foregroundStyle(Theme.Colors.textPrimary)
+                        }
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Escribir el informe").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                            Text("45 minutos").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(16)
+                    Rectangle().fill(Theme.Colors.border.opacity(0.6)).frame(height: 0.5).padding(.horizontal, 16)
+                    HStack(spacing: 12) {
+                        Image(systemName: "music.note").font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                            .frame(width: 34, height: 34).background(Theme.Colors.focusAccentSoft, in: Circle())
+                        TurningText(place.list).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 3) {
+                            ForEach(0..<Self.beats.count, id: \.self) { bar in
+                                Capsule().fill(Theme.Colors.focusAccent.opacity(0.8)).frame(width: 3, height: height(bar, seconds))
+                            }
+                        }
+                        .frame(height: 22)
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                    .opacity(isOpen ? 1 : 0)
+                    .offset(y: isOpen || reduceMotion ? 0 : 14)
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Sesión de foco de 45 minutos")
+            .accessibilityValue(isOpen ? "Se abrió tu l\(place.list.dropFirst())" : "Sin música")
+            .accessibilityIdentifier("scene.music.card")
+            HStack(spacing: 8) {
+                ForEach(Place.allCases, id: \.self) { one in
+                    SceneChoice(name: one.rawValue, isOn: place == one) {
+                        onTouch()
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.18)) { isOpen = false }
+                        place = one
+                        turn += 1
+                    }
+                    .accessibilityIdentifier("scene.music")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) { await go() }
+    }
+
+    /// Cada barra a su ritmo. Quietas con Reducir movimiento, a media altura.
+    private func height(_ bar: Int, _ seconds: TimeInterval) -> CGFloat {
+        guard !reduceMotion else { return [9, 15, 20, 13, 8][bar] }
+        let beat = Self.beats[bar], rise = min(max(seconds - 0.4, 0) / 0.5, 1)
+        return 4 + 16 * rise * abs(sin(seconds * beat.speed + beat.phase))
+    }
+
+    private func go() async {
+        guard isActive else { return }
+        let isFirst = !isHere
+        isHere = true
+        guard !reduceMotion else { isOpen = true; return }
+        try? await Task.sleep(for: .seconds(isFirst ? 1 : 0.25))
+        guard !Task.isCancelled else { return }
+        if since == nil { since = Date() }
+        withAnimation(.spring(duration: 0.5, bounce: 0.2)) { isOpen = true }
+    }
+}
+
+// MARK: - Llamar y escribir
 
 /// Con alguien: el teléfono suena, o el mensaje queda escrito. Cada forma se toca.
 private struct ReachScene: View {

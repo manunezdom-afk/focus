@@ -38,6 +38,8 @@ enum FocusLocalStore {
         case phones = "focus.v2.phones"
         case alertClosings = "focus.v2.alertClosings"
         case calendarCopies = "focus.v2.calendarCopies"
+        case linkedCalendars = "focus.v2.linkedCalendars"
+        case linkedEvents = "focus.v2.linkedEvents"
     }
 
     #if DEBUG

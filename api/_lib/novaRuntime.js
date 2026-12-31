@@ -248,7 +248,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   const ids = shortIds(body), startOf = item => clockMinutes(String(item.time || '').split(/\s+-\s+/)[0]) ?? 0
   const inOrder = list => [...list].sort((a, b) => String(a.date || '9').localeCompare(String(b.date || '9')) || startOf(a) - startOf(b))
   while (true) {
-    const reminder = withShortIds(base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead }) : '') + pastNote(past), ids)
+    const reminder = withShortIds(base + (linked && !(linked.items.length && !links.length) ? connectedNote(body.message, linked, { items: links, planning: planningNow, ahead, build: body.iosBuild }) : '') + pastNote(past), ids)
     const systemPrompt = withShortIds(buildOpenAISystemPrompt({ ...dateContext, ...context, events: inOrder(context.events), ...around, weather, connected: connectedContext(links, dateContext), past: pastContext(past, dateContext), temporalHints, severalActivities, alarms: body.alarms, freeSlots: slots, earlierConversation, discussedEventIds: body.discussedEventIds,
       pendingProposal: body.pendingProposal, pendingReview: sanitizePendingReview(body.pendingReview), repairing: route.repairing === true,
       // El tono por defecto ya es el del prompt: solo se agrega el que la persona cambió en Ajustes.

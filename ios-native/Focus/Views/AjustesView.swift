@@ -68,6 +68,7 @@ struct AjustesView: View {
     @ObservedObject private var look = FocusLook.shared
     @ObservedObject private var memory = NovaMemoryStore.shared
     @ObservedObject private var connections = ConnectionsStore.shared
+    @ObservedObject private var links = LinkedCalendars.shared
     /// El color con que se dibujó esta página.
     @State private var painted = FocusLook.shared.redraw
     @State private var path: [SettingsPage]
@@ -333,7 +334,8 @@ struct AjustesView: View {
     private var connected: Now {
         if let expired = Connector.available.first(where: connections.needsReconnect) { return ("Hay que conectar \(expired.name) de nuevo", true) }
         if store.calendarCopies.target != nil, store.calendarCopyProblem != nil { return ("No se pudo copiar en tu calendario", true) }
-        let names = Connector.available.filter { $0 == .calendar ? store.showsPhoneCalendar : connections.isConnected($0) }.map(\.name)
+        if let gone = links.calendars.first(where: { links.problems[$0.id] == .gone }) { return ("El enlace de \(gone.name) ya no sirve", true) }
+        let names = Connector.available.filter { $0 == .calendar ? store.showsPhoneCalendar : connections.isConnected($0) }.map(\.name) + links.calendars.map(\.name)
         return (names.isEmpty ? "Trae tu calendario y otras apps" : Self.list(names), false)
     }
 

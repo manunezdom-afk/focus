@@ -388,7 +388,7 @@ struct CalendarioView: View {
 
                 Menu {
                     Button("Editar", systemImage: "pencil") { editingEvent = event }
-                    if event.effectiveSource == .local {
+                    if event.effectiveSource == .local || event.isDelivery {
                         if event.status == .done { Button("Volver a pendiente", systemImage: "arrow.uturn.backward") { mark(event, done: false) } }
                         else { Button("Completar", systemImage: "checkmark.circle") { mark(event, done: true) } }
                     }
@@ -863,19 +863,20 @@ struct NuevoEventoSheet: View {
     /// Mientras no se cambie nada más, el evento sigue siendo del otro calendario y Focus no lo
     /// avisa. Decir «10 minutos antes» era prometer un aviso que no llegaba.
     private var staysInIPhoneCalendar: Bool {
-        original?.outsideName != nil && !alarm && draft == original
+        // Lo que llegó con un enlace no está en otra app: lo avisa Focus.
+        original?.outsideName != nil && original?.effectiveSource != .ics && !alarm && draft == original
     }
 
     private var reminderChoices: [Int] {
         (staysInIPhoneCalendar ? [Self.calendarAlert] : []) + [Self.noAlert, 0] + Self.leads
-            + (savedReminder == Self.ownAlerts && original?.alertLabel != nil ? [Self.ownAlerts] : [])
+            + (savedReminder == Self.ownAlerts && (original?.alertLabel ?? original?.dueAlertLabel()) != nil ? [Self.ownAlerts] : [])
     }
 
     private func reminderLabel(_ choice: Int) -> String {
         switch choice {
         case Self.calendarAlert: return "El de tu calendario"
         case Self.noAlert: return "Sin aviso"
-        case Self.ownAlerts: return original?.alertLabel ?? ""
+        case Self.ownAlerts: return original?.alertLabel ?? original?.dueAlertLabel() ?? ""
         case 0: return "A la hora"
         default: return "\(FocusEvent.leadLabel(choice)) antes y a la hora"
         }

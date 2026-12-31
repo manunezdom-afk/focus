@@ -196,6 +196,7 @@ struct FocusApp: App {
                     dataStore.refreshSystemEvents()
                     // Con algo propuesto desde otra app se lee siempre: quizás viene de hacerlo allá.
                     ConnectionsStore.shared.refresh(force: dataStore.pendingHilanteInitiative?.kind == .connected)
+                    LinkedCalendars.shared.refresh()
                     dataStore.bootstrapLocalNotifications()
                     // Push remotas: si el permiso de notificaciones ya está
                     // concedido, pedir/renovar el device token de APNs.
@@ -211,6 +212,7 @@ struct FocusApp: App {
             .task {
                 dataStore.bootstrapLocalNotifications()
                 ConnectionsStore.shared.refresh()
+                LinkedCalendars.shared.refresh()
                 #if DEBUG
                 if AccountLab.requested { await AccountLab.shared.run(dataStore) } else { await AccountLab.shared.tidy(dataStore) }
                 // QA: `--alert-preview` deja ver los avisos reales en unos segundos.

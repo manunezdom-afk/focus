@@ -397,7 +397,7 @@ final class ConnectionsStore: ObservableObject {
         let connected = Connector.allCases.filter(isConnected)
         let question = ConnectedQuestion(message, previous: previous)
         guard !connected.isEmpty else {
-            if calendarShared {
+            if calendarShared || !allDay.isEmpty {
                 context.sources = [Connector.calendar.rawValue]
                 context.items = ConnectedContext.describe(ConnectedContext.pick(allDay, for: question, now: clock(), calendar: calendar), calendar: calendar)
             }
@@ -413,7 +413,7 @@ final class ConnectionsStore: ObservableObject {
         if isReady(.notion), question.mentions.contains(.notion) { pages = await searchNotion(question, patience: patience + 4) }
         guard owner == started else { return ConnectedContext(available: context.available) }
 
-        var pool = calendarShared ? allDay : []
+        var pool = allDay
         for connector in connected where isConnected(connector) {
             if connector == .notion {
                 if !needsReconnect(.notion), question.mentions.contains(.notion), pages == nil { context.unavailable.append(connector.rawValue) }
@@ -429,7 +429,7 @@ final class ConnectionsStore: ObservableObject {
             if needsReconnect(connector) { context.expired.append(connector.rawValue) }
             context.sources.append(connector.rawValue)
         }
-        if calendarShared { context.sources.insert(Connector.calendar.rawValue, at: 0) }
+        if calendarShared || !allDay.isEmpty { context.sources.insert(Connector.calendar.rawValue, at: 0) }
         // Lo que Notion encontró ya responde a la pregunta: va primero y entero.
         let picked = Array(((pages ?? []) + ConnectedContext.pick(pool, for: question, now: clock(), calendar: calendar)).prefix(ConnectedContext.maximumItems))
         context.items = ConnectedContext.describe(picked, calendar: calendar)

@@ -1032,7 +1032,7 @@ struct MiDiaView: View {
         }
         // Lo que ya hizo sale de Hoy y deja de avisar, sin tener que borrarlo.
         .swipeActions(edge: .leading, allowsFullSwipe: true) {
-            if event.effectiveSource == .local {
+            if event.effectiveSource == .local || event.isDelivery {
                 Button { complete(event) } label: { Label("Completar", systemImage: "checkmark") }
                     .buttonStyle(.automatic).labelStyle(.automatic).tint(Theme.Colors.actionFill)
             }
@@ -1102,11 +1102,11 @@ struct MiDiaView: View {
     }
 
     @ViewBuilder private func reminderCheck(_ event: FocusEvent) -> some View {
-        if event.isReminder == true && event.effectiveSource == .local {
+        if event.isReminder == true && event.effectiveSource == .local || event.isDelivery {
             Button { complete(event) } label: {
                 Image(systemName: "checkmark.circle").font(.title2.weight(.light)).frame(width: 44, height: 44).contentShape(Rectangle())
             }
-            .accessibilityLabel("Completar recordatorio \(event.title)")
+            .accessibilityLabel(event.isDelivery ? "Completar \(event.title)" : "Completar recordatorio \(event.title)")
         }
     }
 

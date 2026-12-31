@@ -5141,6 +5141,7 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var hilanteInitiatives: [HilanteInitiative] = []
     /// Las otras apps que la persona conectó. Las pruebas ponen las suyas.
     var connections = ConnectionsStore.shared { didSet { followGoogle() } }
+    var links = LinkedCalendars.shared { didSet { followLinks() } }
     /// Lo que Focus le escribe durante el día: ver «Mensajes del día».
     @Published private(set) var dayNotes = DayNoteBook()
     /// Cuánto se demora en llegar a lo que viene. Se calcula con la app abierta.
@@ -5463,6 +5464,8 @@ final class FocusDataStore: ObservableObject {
         NovaMemoryStore.shared.reloadForCurrentAccount()
         connections.reloadForCurrentAccount()
         followGoogle()
+        links.reloadForCurrentAccount()
+        followLinks()
         refreshGuestOffer()
         // Hasta que el iPhone conteste vale lo último que se supo.
         if self.schedulesNotifications { notificationsDenied = UserDefaults.standard.bool(forKey: Self.notificationsDeniedKey) }
@@ -5481,19 +5484,16 @@ final class FocusDataStore: ObservableObject {
         #if DEBUG
         if let systemEventsFixture {
             systemEvents = visibleSystemEvents(joined(connections.googleEvents, systemEventsFixture))
-            allDayEvents = visibleSystemEvents(allDayFixture)
+            allDayEvents = visibleSystemEvents(links.wholeDays + allDayFixture.filter { !links.isTwin($0) })
             return
         }
         #endif
         let codes = calendarCopies.codes(events), usesPhone = showsPhoneCalendar
         let google = connections.googleEvents.filter { CalendarCopies.code(in: $0.notes).map(codes.contains) != true }
         copyToCalendar()
-        guard usesPhone || !google.isEmpty else {
+        guard usesPhone || !google.isEmpty || !links.calendars.isEmpty else {
             allDayEvents = []
-            if !systemEvents.isEmpty {
-                systemEvents = []
-                if notificationsFollowAgenda { resyncAllLocalNotifications() }
-            }
+            if !systemEvents.isEmpty { showSystemEvents([]) }
             syncWidgetSnapshot()
             return
         }
@@ -5509,25 +5509,37 @@ final class FocusDataStore: ObservableObject {
             FocusLocalStore.save(remembered, forKey: .hiddenSystemEvents)
         }
         let phone = usesPhone ? SystemCalendarService.shared.events(from: windowStart, to: windowEnd, owner: activeAccountID, hiding: codes) : (timed: [], allDay: [])
-        let wholeDays = visibleSystemEvents(phone.allDay)
+        let wholeDays = visibleSystemEvents(links.wholeDays + phone.allDay.filter { !links.isTwin($0) })
         if wholeDays != allDayEvents { allDayEvents = wholeDays }
         let refreshed = visibleSystemEvents(joined(google.filter { $0.startTime >= windowStart && $0.startTime < windowEnd }, phone.timed))
-        if refreshed != systemEvents {
-            systemEvents = refreshed
-            if notificationsFollowAgenda { resyncAllLocalNotifications() }
-        }
+        if refreshed != systemEvents { showSystemEvents(refreshed) }
         syncWidgetSnapshot()
+    }
+
+    /// Rearma los avisos si alguno depende de lo que cambió: lo que llegó con un enlace lo avisa Focus.
+    private func showSystemEvents(_ next: [FocusEvent]) {
+        let alerts = settings.remindersEnabled && (systemEvents + next).contains { $0.effectiveSource == .ics }
+        systemEvents = next
+        if alerts || notificationsFollowAgenda { resyncAllLocalNotifications() }
     }
 
     private func followGoogle() {
         connections.onGoogleEvents = { [weak self] in self?.refreshSystemEvents() }
     }
 
-    /// La misma cuenta de Google puede estar conectada y también en el iPhone: cada evento sale una vez.
+    private func followLinks() {
+        links.onChange = { [weak self] in self?.refreshSystemEvents() }
+    }
+
+    /// El mismo calendario puede estar conectado, agregado con su enlace y también en el iPhone: cada evento sale una vez.
     private func joined(_ google: [FocusEvent], _ phone: [FocusEvent]) -> [FocusEvent] {
-        guard !google.isEmpty else { return phone }
-        let known = Set(google.map(\.calendarDuplicateKey))
-        return google + phone.filter { !known.contains($0.calendarDuplicateKey) }
+        let linked = links.events
+        guard !google.isEmpty || !linked.isEmpty else { return phone }
+        var known = Set<String>()
+        // Dos cursos con la misma entrega a la misma hora son dos: lo que trae un solo calendario no se junta.
+        let first = google.filter { !links.isTwin($0) }
+        known.formUnion((linked + first).map(\.calendarDuplicateKey))
+        return linked + first + phone.filter { !known.contains($0.calendarDuplicateKey) && !links.isTwin($0) }
     }
 
     /// Lo que Focus muestra del calendario del iPhone y de Google: todo menos lo que la
@@ -5550,9 +5562,9 @@ final class FocusDataStore: ObservableObject {
 
     /// Para el asistente: el resto de su calendario ya va con los eventos, y esto no tiene hora.
     func allDayItems(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [ConnectedItem] {
-        guard settings.assistantUsesCalendar == true else { return [] }
         let today = calendar.startOfDay(for: now)
-        return allDayEvents.compactMap { event in
+        // El del iPhone, solo si la persona lo permitió. El que agregó con un enlace, siempre: ahí se lo dice antes.
+        return allDayEvents.filter { $0.effectiveSource == .ics || settings.assistantUsesCalendar == true }.compactMap { event in
             let last = calendar.startOfDay(for: (event.endTime ?? event.startTime).addingTimeInterval(-1)), first = max(event.startTime, today)
             guard last >= today || calendar.isDate(event.startTime, inSameDayAs: today) else { return nil }
             // Hasta qué día, y no cuántos: al planear la semana, la IA ponía cosas en el segundo.
@@ -5718,8 +5730,8 @@ final class FocusDataStore: ObservableObject {
         let hidden = HiddenSystemEvent(id: event.id, key: event.calendarDuplicateKey,
                                        endsAt: event.endTime ?? event.startTime)
         guard commitHiddenSystemEvents(hiddenSystemEvents + [hidden]) else { return false }
-        (systemEvents, allDayEvents) = (visibleSystemEvents(systemEvents), visibleSystemEvents(allDayEvents))
-        if notificationsFollowAgenda { resyncAllLocalNotifications() }
+        allDayEvents = visibleSystemEvents(allDayEvents)
+        showSystemEvents(visibleSystemEvents(systemEvents))
         syncWidgetSnapshot()
         return true
     }
@@ -6133,10 +6145,12 @@ final class FocusDataStore: ObservableObject {
             let birthdays = signedInNow ? birthdayBook : BirthdayBook()
             let places = signedInNow ? placeBook.places : []
             let phones = signedInNow ? phoneBook : PhoneBook()
+            let calendars = signedInNow ? links.takeForNewAccount() : []
             if !birthdays.people.isEmpty { FocusLocalStore.clear(.birthdays) }
             activeAccountID = nextAccount
             FocusLocalStore.activateAccount(nextAccount)
             connections.reloadForCurrentAccount()
+            links.reloadForCurrentAccount()
             loadCurrentAccount(guestChoices: choices)
             for (field, text) in drafts where unsentDraft(in: field) == nil { keepDraft(text, in: field) }
             NovaMemoryStore.shared.reloadForCurrentAccount()
@@ -6144,6 +6158,7 @@ final class FocusDataStore: ObservableObject {
             receiveBirthdays(birthdays)
             receivePlaces(places)
             receivePhones(phones)
+            links.receive(calendars)
             leaveSession()
             resyncAllLocalNotifications()
         }
@@ -6809,7 +6824,9 @@ final class FocusDataStore: ObservableObject {
     /// muestra uno solo, y al completarlo no puede aparecer el del día previo.
     @discardableResult
     func completeEvent(_ event: FocusEvent, calendar: Calendar = .current) -> Bool {
-        guard events.contains(where: { $0.id == event.id }), let before = mark(event, done: true, calendar: calendar) else { return false }
+        let isOwn = events.contains { $0.id == event.id }
+        // Algo que entregar llegó de otro calendario, pero hacerlo es de la persona.
+        guard isOwn || event.isDelivery, let before = mark(event, done: true, calendar: calendar) else { return false }
         keepUndo("Completaste «\(event.title)»", events: before.events, tasks: before.tasks)
         HapticManager.shared.tick()
         return true
@@ -6831,6 +6848,8 @@ final class FocusDataStore: ObservableObject {
             var own = event
             own.status = done ? .done : .scheduled
             guard updateEvent(own), var kept = events.first(where: { $0.id == event.id }) else { return nil }
+            // Al deshacer vuelve lo de allá, que se sigue poniendo al día, y no su copia.
+            if event.effectiveSource == .ics { return ([event], []) }
             kept.status = done ? .scheduled : .done
             return ([kept], [])
         }
@@ -7074,14 +7093,12 @@ final class FocusDataStore: ObservableObject {
             return false
         }
         switch receipt.event.effectiveSource {
-        case .apple, .google:
+        case .apple, .google, .ics:
             // Un evento externo nunca debe convertirse en un evento de Focus.
             guard restoreSystemEvent(receipt.event) else { return false }
         case .local:
             // El mismo ID y una revisión nueva reemplazan el borrado en cola.
             guard addEvent(receipt.event) else { return false }
-        default:
-            return false
         }
         pendingEventDeletion = nil
         return true
@@ -7364,8 +7381,12 @@ final class FocusDataStore: ObservableObject {
     /// Las actividades que avisan. Una alarma es un pedido aparte: avisa aunque
     /// los demás avisos estén apagados, y si el iPhone no puede ponerla queda la
     /// notificación.
+    ///
+    /// Lo del calendario del iPhone y de Google lo avisa su app. Lo que llegó con un enlace no está en ninguna otra: lo avisa Focus.
     var alertingEvents: [FocusEvent] {
-        settings.remindersEnabled ? events : events.filter { $0.alarm == true }
+        guard settings.remindersEnabled else { return events.filter { $0.alarm == true } }
+        let linked = systemEvents.filter { $0.effectiveSource == .ics }
+        return linked.isEmpty ? events : events + linked
     }
 
     /// Lo que falta para que la alarma de esta actividad suene de verdad en este iPhone.
@@ -7428,7 +7449,8 @@ final class FocusDataStore: ObservableObject {
         let going = events.filter { event in
             guard event.status != .done, event.status != .cancelled else { return false }
             let isOwn = event.effectiveSource == .local
-            if event.startTime >= today, event.startTime <= (isOwn ? ownHorizon : horizon) { return true }
+            // «¿Cuándo es mi próxima prueba?»: las del semestre también van.
+            if event.startTime >= today, event.startTime <= (isOwn || event.effectiveSource == .ics ? ownHorizon : horizon) { return true }
             return discussed.contains(event.id) || event.isStillOn(at: now, calendar: calendar) || (isOwn && event.isFromLastNight(at: now, calendar: calendar))
         }.sorted { $0.startTime < $1.startTime }
         // Si no caben todos, los del calendario nunca dejan fuera a los de Focus.
@@ -7643,7 +7665,11 @@ final class FocusDataStore: ObservableObject {
         }
         // Los del calendario del iPhone solo se habían dejado de mostrar.
         let hidden = receipt.events.filter { $0.effectiveSource != .local }
-        let shown = hidden.filter { restoreSystemEvent($0) }
+        let shown = hidden.filter { event in
+            // Al completarla quedó una copia en Focus: vuelve la de allá, que sigue cambiando sola.
+            if events.contains(where: { $0.id == event.id && $0.effectiveSource == .local }) { deleteEvent(event.id) }
+            return restoreSystemEvent(event)
+        }
         // El recibo de arriba dice que ya no está: sin esto, el asistente seguiría creyéndolo.
         // Y si está a la vista, se cambia por este.
         if receipt.fromAssistant { appendNovaReply("Listo, lo dejé como estaba.", isShownInHoy: homeReply != nil) }
@@ -8676,11 +8702,11 @@ final class FocusDataStore: ObservableObject {
         saveModes(book)
     }
 
-    /// Las pruebas que vienen hasta ese día y los ratos que faltan para estudiarlas.
-    func studyPlan(until day: Date, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> (exams: [FocusEvent], blocks: [StudyPlan.Block]) {
+    /// Las pruebas que vienen hasta ese día y los ratos que faltan para estudiarlas. `deliveries`: también lo que hay que entregar.
+    func studyPlan(until day: Date, deliveries: Bool = false, now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> (exams: [FocusEvent], blocks: [StudyPlan.Block]) {
         let agenda = agendaWithSystemEvents, about = aboutMe
         let ahead = max(calendar.days(from: now, to: day), 0)
-        let exams = StudyPlan.exams(in: agenda, now: now, days: ahead, calendar: calendar)
+        let exams = deliveries ? StudyPlan.due(in: agenda, now: now, days: ahead, calendar: calendar) : StudyPlan.exams(in: agenda, now: now, days: ahead, calendar: calendar)
         guard !exams.isEmpty else { return ([], []) }
         let days = FreeTime.days(events: agenda, tasks: [], about: about, now: now, calendar: calendar, count: min(ahead + 1, 15))
         return (exams, StudyPlan.plan(for: exams, events: agenda, days: days, best: about.bestPart?.hours, now: now, calendar: calendar))
@@ -8689,7 +8715,7 @@ final class FocusDataStore: ObservableObject {
     /// El próximo rato para estudiar, si es de hoy o de mañana: más allá todavía puede cambiar todo.
     private func nextStudyStep(about: AboutMe, now: Date, calendar: Calendar) -> StudyPlan.Step? {
         guard let week = calendar.date(byAdding: .day, value: 7, to: now), let soon = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) else { return nil }
-        let found = studyPlan(until: week, now: now, calendar: calendar)
+        let found = studyPlan(until: week, deliveries: true, now: now, calendar: calendar)
         let declined = Set(hilanteInitiatives.filter { $0.kind == .study && $0.status == .dismissed }.map(\.id))
         // Sin la semana de pruebas puesta no se insiste en la que ya tiene un rato.
         let isExamWeek = mode(on: now, calendar: calendar)?.kind == .exams
@@ -11106,6 +11132,27 @@ final class FocusDataStore: ObservableObject {
         if novaErrorMessage == nil { FocusLocalStore.clear(.novaPendingRequest) }
     }
 
+    private func addCalendar(_ address: CalendarAddress, said: String) {
+        novaErrorMessage = nil
+        novaLastFailedInput = nil
+        forgetDraft(said)
+        novaMessages.append(NovaMessage(role: .user, content: address.hidden(in: said)))
+        persistNovaMessages()
+        let requestID = UUID(), generation = accountGeneration
+        novaRequestID = requestID
+        isNovaTyping = true
+        novaRequestTask = Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.novaRequestID == requestID { (self.isNovaTyping, self.novaRequestTask, self.novaRequestID) = (false, nil, nil) }
+            }
+            let reply: String
+            do { reply = self.links.told(try await self.links.add(address)) } catch { reply = (error as? LinkedCalendars.Problem ?? .unavailable).text }
+            guard !Task.isCancelled, self.accountGeneration == generation else { return }
+            self.appendNovaReply(reply)
+        }
+    }
+
     func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil, isShownInHoy: Bool = true,
                          done: String? = nil, mustBeRead: Bool = false, letter: Letter? = nil) {
         // Lo demás terminó en una pregunta o en otra propuesta: antes va el recibo de lo que aplicó.
@@ -11180,6 +11227,8 @@ final class FocusDataStore: ObservableObject {
             appendNovaReply(reply, isShownInHoy: false)
             return
         }
+        // «Este es mi calendario: https://…»: el enlace es secreto. Lo lee el iPhone; ni la conversación ni la IA lo ven.
+        if let address = CalendarAddress.found(in: trimmed) { return addCalendar(address, said: trimmed) }
         // «Llama a mi mamá», «llévame al dentista»: es abrir otra app, y nada más.
         if !retrying, novaPendingProposal == nil, let door = AppDoor(trimmed) {
             let reply = takeDoor(door)
@@ -12940,6 +12989,7 @@ final class FocusDataStore: ObservableObject {
         retryTask = nil
         cancelNovaRequest()
         connections.disconnectAll()
+        links.removeAll()
         FocusLocalStore.clearAll()
         NovaMemoryStore.shared.clearAll()
         // Lo que ya está en el calendario queda ahí: borrar los datos de Focus no borra la agenda de la persona.

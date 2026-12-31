@@ -160,12 +160,13 @@ struct AccountSettings: View {
                 Button("Cerrar sesión", role: .destructive) {
                     nav.showSettings = false
                     ConnectionsStore.shared.disconnectAll()
+                    LinkedCalendars.shared.removeAll()
                     auth.signOut()
                 }
                 Button("Cancelar", role: .cancel) {}
             } message: {
                 Text("Tus datos seguirán en tu cuenta. En este iPhone, tus avisos y alarmas dejarán de sonar hasta que entres otra vez."
-                     + (ConnectionsStore.shared.records.isEmpty ? "" : " También se cerrarán tus conexiones con otras apps."))
+                     + (ConnectionsStore.shared.records.isEmpty && LinkedCalendars.shared.calendars.isEmpty ? "" : " También se cerrarán tus conexiones con otras apps."))
             }
             .alert("¿Recuperar datos anteriores?", isPresented: $showRecoveryConfirm) {
                 Button("Recuperar datos", action: performRecovery)
@@ -346,6 +347,7 @@ struct AccountSettings: View {
         do {
             try await auth.deleteAccount()
             ConnectionsStore.shared.disconnectAll()
+            LinkedCalendars.shared.removeAll()
             guard store.accountGeneration == generation else { return }
             store.clearAllLocalData()
             nav.showSettings = false
@@ -664,7 +666,7 @@ struct AlertSettings: View {
             Text("Actividades y tareas")
         } footer: {
             // De lo que está en el Calendario del iPhone ya avisa el Calendario.
-            let calendarAlerts = status == .denied || store.systemEvents.isEmpty ? "" : " De los eventos de tus otros calendarios te avisa cada app."
+            let calendarAlerts = status == .denied || !store.systemEvents.contains { $0.effectiveSource != .ics } ? "" : " De los eventos de tus otros calendarios te avisa cada app."
             Text(Self.alertsHint(for: store.settings, denied: status == .denied) + calendarAlerts + alarmHint)
         }
     }

@@ -31,10 +31,10 @@ final class DayCompanionTests: XCTestCase {
     // MARK: Hora de salir
 
     func testOnlyRealPlacesNeedATrip() {
-        for place in ["Costanera Center", "Clínica Santa María", "Clínica del Parque", "Avenida Providencia 1234", "Estadio Nacional"] {
+        for place in ["Costanera Center", "Clínica Santa María", "Clínica del Parque", "Avenida Providencia 1234", "Estadio Nacional", "Campus San Joaquín, sala B12", "5ta Avenida 100"] {
             XCTAssertTrue(LeaveTime.isOnTheMap(place), place)
         }
-        for place in ["casa", "la oficina", "Casa de Tomás", "sala 4", "gimnasio", "en mi casa", "la cancha del colegio", "Zoom"] {
+        for place in ["casa", "la oficina", "Casa de Tomás", "sala 4", "gimnasio", "en mi casa", "la cancha del colegio", "Zoom", "Sala B12", "Aula 204", "Lab C4", "Edificio C, piso 3", "Aula virtual", "Por confirmar"] {
             XCTAssertFalse(LeaveTime.isOnTheMap(place), place)
         }
     }

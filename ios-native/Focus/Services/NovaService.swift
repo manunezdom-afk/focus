@@ -999,7 +999,7 @@ private struct BackendEventDTO: Encodable {
     let alarm: Bool?
     /// Un recordatorio avisa justo a su hora, no diez minutos antes.
     let reminder: Bool?
-    /// Viene del calendario del iPhone: la avisa él, no Focus.
+    /// Viene del calendario del iPhone o de Google: la avisa él, no Focus.
     let outside: Bool?
     let location: String?
     /// «todos los días», y hasta cuándo si lo dijo.
@@ -1016,7 +1016,7 @@ private struct BackendEventDTO: Encodable {
         self.reminderNotes = event.alertNotes.isEmpty ? nil : event.reminderNotes
         self.alarm = event.alarm == true ? true : nil
         self.reminder = event.isReminder == true ? true : nil
-        self.outside = event.outsideName == nil ? nil : true
+        self.outside = event.outsideName == nil || event.effectiveSource == .ics ? nil : true
         self.location = event.placeLabel.map { String($0.prefix(160)) }
         self.date = NovaTimeFormatter.formatISODate(from: event.startTime)
         self.repeats = rule?.label

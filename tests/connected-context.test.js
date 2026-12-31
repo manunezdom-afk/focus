@@ -272,6 +272,12 @@ test('«¿qué puedo conectar?» se responde aunque todavía no haya nada conect
   assert.match(note, /Conectado: nada\. Se puede conectar en Ajustes → Conexiones: Calendario y Todoist/)
   assert.doesNotMatch(note, /Gmail/)
   assert.equal(connectedNote('¿qué puedo conectar?', null), '')
+  // Lo que Focus abre no se conecta en Ajustes, y cada versión dice lo suyo.
+  const empty = { available: ['calendar'], sources: [], unavailable: [], counts: {}, items: [] }, said = build => connectedNote('¿te conectas con Waze?', empty, { build })
+  assert.doesNotMatch(said(133), /Waze/)
+  assert.match(said(134), /Focus abre Waze, Google Maps, Uber, Moovit\. Otras apps, todavía no/)
+  assert.match(said(135), /WhatsApp, FaceTime\. Otras/); assert.doesNotMatch(said(135), /Canvas|Spotify/)
+  assert.match(said(136), /Canvas, Moodle, Blackboard, Google u Outlook.*su lista de Spotify o Apple Music\. Otras apps, todavía no/)
 })
 
 test('un permiso vencido pide conectar de nuevo; no se confunde con una falla pasajera', () => {

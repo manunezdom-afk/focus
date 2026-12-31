@@ -321,9 +321,17 @@ enum StudyPlan {
         }.sorted { $0.startTime < $1.startTime }
     }
 
+    /// Las pruebas, y lo que hay que entregar: a las dos se llega con un rato antes.
+    static func due(in events: [FocusEvent], now: Date, days: Int, calendar: Calendar = .current) -> [FocusEvent] {
+        guard let limit = calendar.date(byAdding: .day, value: days + 1, to: calendar.startOfDay(for: now)) else { return [] }
+        let deliveries = events.filter { $0.isDelivery && $0.status == .scheduled && $0.startTime > now && $0.startTime < limit }
+        return (exams(in: events, now: now, days: days, calendar: calendar) + deliveries).sorted { $0.startTime < $1.startTime }
+    }
+
     /// «Prueba de historia» → «Estudiar historia»; «Examen» → «Estudiar para el examen»; «Disertación de historia» →
-    /// «Preparar la disertación de historia».
+    /// «Preparar la disertación de historia»; «Entregar Ensayo 2» → «Avanzar en Ensayo 2».
     static func title(for exam: String) -> String {
+        if let work = handedIn(exam) { return "Avanzar en \(work)" }
         let clean = exam.replacingOccurrences(of: #"\s+(?:con|en|a las?|sala|\()\b.*$|\s*\(.*$"#, with: "", options: [.regularExpression, .caseInsensitive])
             .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: ".,;:")))
         let words = clean.split(separator: " ").map(String.init)
@@ -339,6 +347,18 @@ enum StudyPlan {
             : ["pruebas", "solemnes", "interrogaciones"].contains(folded) ? "las"
             : folded.hasSuffix("s") && !["simce"].contains(folded) ? "los" : "el"
         return "Estudiar para \(article) \(whole)"
+    }
+
+    /// Con su ramo: dos pueden tener un «Control 3» la misma semana. Solo lo que llegó de la universidad lo trae aparte.
+    static func name(of exam: FocusEvent) -> String {
+        guard exam.effectiveSource == .ics, let course = exam.subtitle, !course.isEmpty, !AboutMe.fold(exam.title).contains(AboutMe.fold(course)) else { return exam.title }
+        return "\(exam.title) de \(course)"
+    }
+
+    /// «Entregar Ensayo 2» → «Ensayo 2».
+    static func handedIn(_ title: String) -> String? {
+        let words = title.split(separator: " ", maxSplits: 1)
+        return words.count == 2 && words[0].lowercased() == "entregar" ? String(words[1]) : nil
     }
 
     /// «Control 2 de física» → «física»; «Examen final de cálculo» → «cálculo»; «Prueba matemáticas» → «matemáticas».
@@ -363,18 +383,31 @@ enum StudyPlan {
             return Set(bare.split { !$0.isLetter && !$0.isNumber }.filter { $0.count >= 4 }.map(String.init))
         }
         let name = PersonalHabits.normalized(title), about = topic(title)
-        return { other in PersonalHabits.normalized(other) == name || !about.isEmpty && !about.isDisjoint(with: topic(other)) }
+        // «Avanzar en Ensayo 2» es ese trabajo y no otro ensayo: se compara con su nombre entero.
+        let work = name.hasPrefix("avanzar en ") ? String(name.dropFirst("avanzar en ".count)) : nil
+        return { other in
+            let said = PersonalHabits.normalized(other)
+            if let work { return isAbout(work, said) }
+            return said == name || !about.isEmpty && !about.isDisjoint(with: topic(other))
+        }
     }
+
+    /// Los dos sin tildes ni signos: «ensayo 2» está en «terminar el ensayo 2», y no en «ensayo 20».
+    private static func isAbout(_ work: String, _ title: String) -> Bool { !work.isEmpty && " \(title) ".contains(" \(work) ") }
 
     /// Lo que ya tiene en su agenda para estudiar esa prueba, hecho o por hacer.
     static func blocks(for exam: FocusEvent, in events: [FocusEvent], calendar: Calendar = .current) -> [FocusEvent] {
-        let own = PersonalHabits.normalized(title(for: exam.title))
-        let words = subject(of: exam.title).map { Set(AboutMe.fold($0).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { $0.count >= 4 }) } ?? []
+        let named = name(of: exam), own = PersonalHabits.normalized(title(for: named))
+        // De una entrega, con o sin su ramo: «Terminar el ensayo 2».
+        let work = exam.isDelivery ? handedIn(exam.title).map(PersonalHabits.normalized) : nil
+        let words = subject(of: named).map { Set(AboutMe.fold($0).split(whereSeparator: { !$0.isLetter && !$0.isNumber }).filter { $0.count >= 4 }) } ?? []
         let since = exam.startTime.addingTimeInterval(-14 * 86_400)
         return events.filter { event in
             guard event.id != exam.id, event.status != .cancelled, event.startTime >= since, event.startTime < exam.startTime else { return false }
             let title = AboutMe.fold(event.title)
-            if PersonalHabits.normalized(event.title) == own { return true }
+            let said = PersonalHabits.normalized(event.title)
+            if said == own { return true }
+            if exam.isDelivery { return event.isReminder != true && work.map { isAbout($0, said) } == true }
             return title.range(of: studying, options: .regularExpression) != nil
                 && !words.isDisjoint(with: title.split(whereSeparator: { !$0.isLetter && !$0.isNumber }))
         }
@@ -407,7 +440,8 @@ enum StudyPlan {
             let ahead = calendar.days(from: now, to: examDay)
             // La del mismo día solo cuenta si queda un rato antes.
             let usable = free.indices.filter { free[$0].date < examDay || ahead == 0 && free[$0].date == examDay }
-            var missing = wanted(ahead) - done.count
+            // Una entrega parte con un rato: cuánto falta lo sabe la persona.
+            var missing = (exam.isDelivery ? 1 : wanted(ahead)) - done.count
             guard missing > 0, !usable.isEmpty else { continue }
             var order: [Int] = []
             func add(_ index: Int) { if !order.contains(index) { order.append(index) } }
@@ -423,7 +457,7 @@ enum StudyPlan {
                 } }
                 let only = FreeTime.Day(date: day.date, gaps: gaps, isKeptFree: false, isWide: day.isWide)
                 guard let slot = [minutes, 45].firstFound({ Goals.slot(of: $0, in: [only], best: best, now: now, calendar: calendar) }) else { continue }
-                result.append(Block(examID: exam.id, title: title(for: exam.title), slot: slot))
+                result.append(Block(examID: exam.id, title: title(for: name(of: exam)), slot: slot))
                 load[day.date, default: 0] += 1
                 free[index].gaps = day.gaps.flatMap { without(slot, in: $0) }
                 missing -= 1
@@ -449,7 +483,8 @@ enum StudyPlan {
     /// «Tienes «Prueba de historia» el viernes. Hoy a las 17:00 tienes libre: ¿agendo 1 h de «Estudiar historia»?»
     static func message(_ block: Block, exam: FocusEvent, now: Date, calendar: Calendar = .current) -> String {
         let day = FocusStarterPlanner.dayName(block.slot.start, now: now, calendar: calendar)
-        return "Tienes \(SpokenTitle(exam.title).cited) \(FocusStarterPlanner.dayName(exam.startTime, now: now, calendar: calendar)). "
+        let when = FocusStarterPlanner.dayName(exam.startTime, now: now, calendar: calendar)
+        return (exam.isDelivery ? "Tienes que entregar «\(handedIn(name(of: exam)) ?? name(of: exam))» \(when). " : "Tienes \(SpokenTitle(name(of: exam)).cited) \(when). ")
             + "\(day.prefix(1).uppercased() + day.dropFirst()) a las \(HilanteInitiativePlanner.clock(block.slot.start, calendar)) tienes libre: "
             + "¿agendo \(FreeTime.length(Int(block.slot.duration / 60))) de «\(block.title)»?"
     }

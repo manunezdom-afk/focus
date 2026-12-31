@@ -123,7 +123,8 @@ enum LeaveTime {
     trabajo pega oficina colegio escuela liceo universidad u uni facultad campus biblioteca gimnasio gym cancha estadio pileta piscina parque plaza \
     playa mall tienda supermercado super banco notaria hospital clinica consulta doctor doctora dentista restaurante restaurant cafe bar iglesia \
     centro sala piso torre edificio local taller calle esquina ciudad pueblo norte sur aca aqui alla ahi afuera online virtual zoom meet teams google \
-    microsoft whatsapp facetime telefono videollamada llamada internet linea lab laboratorio box oficinas
+    microsoft whatsapp facetime telefono videollamada llamada internet linea lab laboratorio box oficinas aula salon auditorio bloque pabellon \
+    modulo anexo remoto distancia presencial confirmar definir asignar pendiente
     """.split(whereSeparator: \.isWhitespace).map(String.init))
 
     static func words(_ text: String) -> [String] {
@@ -134,7 +135,8 @@ enum LeaveTime {
     static func isOnTheMap(_ place: String) -> Bool {
         let text = AboutMe.fold(place).trimmingCharacters(in: .whitespaces)
         guard text.range(of: #"^(?:(?:el|la|mi|su|tu) )?(?:casa|depto|departamento|oficina|pieza) del? "#, options: .regularExpression) == nil else { return false }
-        if words(place).contains(where: { !common.contains($0) && $0.count > 1 && $0.contains(where: \.isLetter) }) { return true }
+        // «Sala B12»: lo que lleva un número es un código, no un nombre.
+        if words(place).contains(where: { !common.contains($0) && $0.count > 1 && $0.allSatisfy(\.isLetter) }) { return true }
         // «Clínica del Parque» es un nombre; «la cancha del colegio», no.
         return place.split(whereSeparator: \.isWhitespace).filter { $0.count > 3 && $0.first?.isUppercase == true }.count > 1
     }

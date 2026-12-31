@@ -5,6 +5,7 @@ import UIKit
 struct ConnectionsView: View {
     @EnvironmentObject private var store: FocusDataStore
     @ObservedObject private var connections = ConnectionsStore.shared
+    @ObservedObject private var links = LinkedCalendars.shared
 
     var body: some View {
         FocusList {
@@ -22,33 +23,49 @@ struct ConnectionsView: View {
             }
             Section {
                 ForEach(Connector.available) { connector in
-                    NavigationLink { ConnectorView(connector: connector) } label: { row(connector) }
-                        .accessibilityIdentifier("connections.\(connector.rawValue)")
+                    NavigationLink { ConnectorView(connector: connector) } label: {
+                        row(connector.symbol, connector.name, status(connector) ?? connector.summary, isOn: isOn(connector) && !connections.needsReconnect(connector),
+                            isBroken: connections.needsReconnect(connector) || cannotCopy(connector))
+                    }
+                    .accessibilityIdentifier("connections.\(connector.rawValue)")
                 }
+                NavigationLink { LinkedCalendarsView() } label: {
+                    row("graduationcap", "Canvas, Moodle y otros", linked, isOn: !links.calendars.isEmpty && links.problems.isEmpty, isBroken: !links.problems.isEmpty)
+                }
+                .accessibilityIdentifier("connections.links")
             } footer: {
                 Text("Tú eliges cuáles, y puedes desconectarlas cuando quieras.")
             }
         }
         .navigationTitle("Conexiones")
         .navigationBarTitleDisplayMode(.inline)
-        .onAppear { connections.refresh() }
+        .onAppear {
+            connections.refresh()
+            links.refresh()
+        }
     }
 
-    private func row(_ connector: Connector) -> some View {
+    /// Los que agregó con su enlace, o para qué sirve.
+    private var linked: String {
+        if let broken = links.calendars.first(where: { links.problems[$0.id] != nil }) { return links.problems[broken.id] == .gone ? "El enlace de \(broken.name) ya no sirve" : "No se pudo leer \(broken.name)" }
+        return links.calendars.isEmpty ? "Tus pruebas y entregas, con el enlace de tu calendario" : ListFormatter.localizedString(byJoining: links.calendars.map(\.name))
+    }
+
+    private func row(_ symbol: String, _ name: String, _ detail: String, isOn: Bool, isBroken: Bool) -> some View {
         HStack(spacing: 14) {
-            IconBadge(symbol: connector.symbol, tint: Theme.Colors.focusAccent, size: 40)
+            IconBadge(symbol: symbol, tint: Theme.Colors.focusAccent, size: 40)
                 .accessibilityHidden(true)
                 // «Recordatorios» se partía en dos.
                 .leavesRoomForWords(from: .accessibility3)
             VStack(alignment: .leading, spacing: 2) {
-                Text(connector.name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                Text(status(connector) ?? connector.summary)
+                Text(name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                Text(detail)
                     .font(.footnote)
-                    .foregroundStyle(connections.needsReconnect(connector) || cannotCopy(connector) ? Theme.Colors.warning : Theme.Colors.textSecondary)
+                    .foregroundStyle(isBroken ? Theme.Colors.warning : Theme.Colors.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
-            if isOn(connector), !connections.needsReconnect(connector) {
+            if isOn {
                 Image(systemName: "checkmark.circle.fill")
                     .foregroundStyle(Theme.Colors.focusAccent)
                     .accessibilityHidden(true)

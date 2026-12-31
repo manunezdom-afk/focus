@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 135
+const BUILD = 136
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -94,6 +94,10 @@ const QUESTIONS = {
   '¿te conectas con Waze?': /Abrir el camino en/, '¿Focus funciona con Google Maps?': /Abrir el camino en/, '¿cómo llego a la clínica?': /tocar el lugar de la actividad/, '¿cómo cambio la app de mapas?': /«Abrir el camino en»/,
   '¿puedo pedir un Uber desde aquí?': /pídeme un Uber a la casa/,
   '¿te conectas con WhatsApp?': /con el botón «WhatsApp»/, '¿cómo llamo a alguien desde aquí?': /trae su botón/, '¿puedo mandar un WhatsApp desde la app?': /lo manda siempre la persona/, '¿se puede llamar desde Focus?': /Llamar y escribir/,
+  '¿te conectas con Canvas?': /«Canvas, Moodle y otros»/, '¿cómo agrego el calendario de Moodle?': /pegando el enlace de su calendario/, '¿puedo pegar el link de mi calendario?': /«Dónde encontrarlo»/,
+  '¿cómo meto las fechas de las pruebas de la universidad?': /no entrega trabajos ni ve notas/, '¿funciona con el aula virtual?': /Canvas, Moodle, Blackboard, Google y Outlook/,
+  '¿te conectas con Spotify?': /«Tu música»/, '¿cómo pongo música cuando estudio?': /«Abrir mi música»/, '¿se puede poner mi playlist en la sesión de foco?': /no la reproduce ni la pausa/,
+  '¿puedes poner mi lista de Spotify cuando estudio?': /«Tu música»/, 'pon música': /«Tu música»/, 'conecta mi Canvas': /«Canvas, Moodle y otros»/, '¿puedes conectarte con Moodle?': /«Canvas, Moodle y otros»/,
   '¿por qué la agenda siempre vuelve a hoy?': /parte en hoy/, 'estaba mirando el viernes en la agenda y se cambió a hoy, ¿por qué?': /parte en hoy/,
 }
 
@@ -111,6 +115,7 @@ test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la ap
     '¿cómo hago el resumen para mañana?', '¿dónde pongo la reunión con Ana, el martes o el jueves?', '¿cómo pongo límites en el trabajo?', '¿cuál es la fecha límite del informe?', '¿qué versión de la canción es mejor?',
     '¿es gratis el museo?', '¿cómo reporto un robo?', '¿cuántas reuniones tengo mañana?', '¿puedo imprimir el certificado en la casa?', 'no me escucha mi jefe en la reunión', '¿cómo empiezo el informe?',
     '¿puedo llamar a Ana a las 5?', '¿puedo llamar al banco mañana?', '¿cómo llego a fin de mes?', '¿cómo llego a tiempo a la reunión?', '¿cómo llego a un acuerdo con Diego?', '¿cómo hago un mapa conceptual?', 'pide un uber para las 8',
+    '¿cómo saco buenas notas en las pruebas de la universidad?', '¿dónde estudio música?', '¿cómo hago la entrega del informe?', '¿cuándo es la entrega del ensayo?', '¿qué música me recomiendas?', 'recuérdame poner música para la cena', 'mañana tengo que subir la tarea a Canvas', 'abre la reunión de mañana', 'tengo ensayo con la banda, llevar las canciones',
     'no alcancé a leer el capítulo, ¿cómo lo resumo?', 'mi agenda está llena, ¿qué muevo para mañana?', '¿por qué dura tanto la reunión?']) assert.equal(guideNote(message, BUILD), '', message)
 })
 test('los números del límite son los de la cuenta gratis', () => {
@@ -132,6 +137,7 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   // Creció dos veces: en la 134 se abre tocando el lugar, y desde la 135 también se pide.
   assert.match(about('¿puedo pedir un Uber desde aquí?', 134), /Tú no abres otras apps/)
   assert.match(about('¿te conectas con WhatsApp?', 134), /próxima actualización/)
+  for (const message of ['¿te conectas con Canvas?', '¿te conectas con Spotify?']) { assert.match(about(message, 135), /próxima actualización/); assert.doesNotMatch(about(message, 135), /«/) }
 })
 test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])

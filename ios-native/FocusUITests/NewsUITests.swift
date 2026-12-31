@@ -520,6 +520,32 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'llama a mi mamá'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// Se pega el enlace y caen las pruebas; después, la música de la sesión.
+    func testTheSchoolAndMusicExamples() {
+        launch(["--whats-new=135", "--whats-new-until=136"])
+        XCTAssertTrue(element("news.school").waitForExistence(timeout: 30), app.debugDescription)
+        let calendar = element("scene.school.card"), sources = app.buttons.matching(identifier: "scene.school")
+        for (index, value) in ["Lun, Ensayo 2", "Mar, Cuestionario 1", "Lun, Reunión de equipo"].enumerated() {
+            if index != 0 { sources.element(boundBy: index).tap() }
+            let landed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", value), object: calendar)
+            XCTAssertEqual(XCTWaiter.wait(for: [landed], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(sources.element(boundBy: index).isSelected)
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("Tus pruebas: \(index + 1)")
+        }
+        turnNews(to: "scene.music.card", in: app)
+        let session = element("scene.music.card"), places = app.buttons.matching(identifier: "scene.music")
+        for (index, value) in ["Se abrió tu lista de Spotify", "Se abrió tu lista de Apple Music", "Se abrió tu lista de YouTube Music"].enumerated() {
+            if index != 0 { places.element(boundBy: index).tap() }
+            let open = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", value), object: session)
+            XCTAssertEqual(XCTWaiter.wait(for: [open], timeout: 20), .completed, app.debugDescription)
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("Tu música: \(index + 1)")
+        }
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Outlook o Blackboard'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     /// El primer aviso llega solo con lo que hay que llevar; los otros, al tocarlos.
     func testTheNotedExample() {
         launch(["--whats-new=124", "--whats-new-until=125"])

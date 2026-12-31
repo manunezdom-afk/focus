@@ -56,13 +56,12 @@ enum EventStatus: String, Codable, Hashable {
     case cancelled
 }
 
-/// De dónde viene un evento. `local` = creado en Focus. El resto se reserva
-/// para cuando conectemos integraciones reales (Apple EventKit / Google
-/// Calendar OAuth / archivo .ics). Por ahora siempre es nil → tratar como local.
+/// De dónde viene un evento. `local` = creado en Focus; `nil` se trata igual.
 enum EventSource: String, Codable, Hashable {
     case local
     case google
     case apple
+    /// De un calendario que la persona agregó con su enlace (`LinkedCalendars`).
     case ics
 }
 
@@ -160,6 +159,8 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     /// como siempre: no hace falta repetirlo en cada tarjeta.
     var alertLabel: String? {
         let own = Set((reminderOffsets ?? []).filter { $0 >= 0 }).sorted(by: >)
+        // Los de lo que llegó con un enlace los puso Focus: se ven al abrirlo (`dueAlertLabel`).
+        guard effectiveSource != .ics else { return nil }
         let text = own.map { $0 == 0 ? "a la hora" : Self.leadLabel($0) + " antes" }.joined(separator: " y ")
         if alarm == true {
             // Un iPhone que no puede poner alarmas no muestra una que no va a sonar.
@@ -167,6 +168,19 @@ struct FocusEvent: Identifiable, Codable, Hashable {
             if own.isEmpty { return "A la hora" }
         }
         if own.isEmpty { return reminderOffsets != nil && isReminder != true && effectiveSource == .local ? "Sin aviso" : nil }
+        return text.prefix(1).uppercased() + text.dropFirst()
+    }
+
+    /// «El día antes a las 18:00 y 1 hora antes»: los avisos de una prueba o una entrega que llegó con un enlace.
+    func dueAlertLabel(calendar: Calendar = .current) -> String? {
+        let own = Set((reminderOffsets ?? []).filter { $0 >= 0 }).sorted(by: >)
+        guard effectiveSource == .ics, !own.isEmpty else { return nil }
+        let text = own.map { lead -> String in
+            let moment = startTime.addingTimeInterval(TimeInterval(-lead * 60)), days = calendar.days(from: moment, to: startTime)
+            if days == 0, lead < 180 { return Self.leadLabel(lead) + " antes" }
+            let hour = "a las \(moment.formatted(date: .omitted, time: .shortened))"
+            return days == 0 ? "ese día \(hour)" : days == 1 ? "el día antes \(hour)" : Self.leadLabel(lead) + " antes"
+        }.joined(separator: " y ")
         return text.prefix(1).uppercased() + text.dropFirst()
     }
 
@@ -181,15 +195,19 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     /// De dónde viene, si no es de Focus. Allá sigue igual aunque aquí se cambie o se elimine.
     var outsideName: String? {
         switch effectiveSource {
-        case .local, .ics: return nil
+        case .local: return nil
         case .google: return "Google Calendar"
         case .apple: return "el Calendario del iPhone"
+        // «id|Canvas»: el nombre que tiene ese calendario.
+        case .ics: return externalCalendarId?.split(separator: "|", maxSplits: 1).dropFirst().first.map(String.init) ?? "tu calendario"
         }
     }
 
-    var accentColor: Color {
-        guard effectiveSource != .local, let hex = externalCalendarColorHex,
-              hex.count == 6, let value = UInt32(hex, radix: 16) else { return section.color }
+    var accentColor: Color { effectiveSource == .local ? section.color : externalCalendarColorHex.flatMap(Self.color(ofCalendar:)) ?? section.color }
+
+    /// El color de un calendario, para verse bien en claro y en oscuro.
+    static func color(ofCalendar hex: String) -> Color? {
+        guard hex.count == 6, let value = UInt32(hex, radix: 16) else { return nil }
         // EventKit's color is an accent, never body text. Adapt its brightness
         // for the current surface while preserving hue and keeping a label/icon.
         return Color(uiColor: UIColor { traits in
@@ -228,6 +246,9 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     var displayAsPointInTime: Bool {
         isReminder == true || inferredDuration == true
     }
+
+    /// Algo que entregar, traído de la universidad: se marca hecho aunque la hora la ponga otro calendario.
+    var isDelivery: Bool { effectiveSource == .ics && isReminder == true }
 
     /// Hasta cuándo sigue siendo lo de ahora. Sin término conocido se cuenta una hora: los
     /// cinco minutos que se guardan son relleno para ordenar.

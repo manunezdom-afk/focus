@@ -794,8 +794,8 @@ enum HilantePresentationFixture {
         let args = CommandLine.arguments
         guard args.contains("--ui-testing"), args.contains("--nova-preview-flow") else { return false }
         // «Organízame el día» se arma en el iPhone: aquí también sigue su camino de verdad.
-        // Y «llama a Ana» lo abre el iPhone.
-        guard DayAsk(text) == nil, AppDoor(text) == nil else { return false }
+        // «Llama a Ana» lo abre el iPhone, y el enlace de un calendario lo lee el iPhone.
+        guard DayAsk(text) == nil, AppDoor(text) == nil, CalendarAddress.found(in: text) == nil else { return false }
         guard !store.isNovaTyping else { return true }
         let message = NovaMessage(role: .user, content: text)
         store.novaMessages.append(message)

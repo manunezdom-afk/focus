@@ -33,6 +33,13 @@ struct SessionSheet: View {
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.35), value: session == nil)
             .background { FocusAmbientBackground(intensity: 0.55) }
             .toolbar {
+                if let music = store.settings.focusMusic, let session, session.endedAt == nil {
+                    ToolbarItem(placement: .primaryAction) {
+                        Button { Task { await OutsideApps.shared.open(music.url) } } label: { Image(systemName: "music.note") }
+                            .accessibilityLabel("Abrir tu música")
+                            .accessibilityIdentifier("session.music.open")
+                    }
+                }
                 ToolbarItem(placement: .cancellationAction) {
                     Button { session?.endedAt == nil ? dismiss() : leave() } label: { Image(systemName: session == nil ? "xmark" : "chevron.down") }
                         .accessibilityLabel(session == nil ? "Cerrar" : "Ocultar")
@@ -65,6 +72,8 @@ private struct SessionStart: View {
     @State private var rests: Bool
     @State private var ideas: [SessionDraft] = []
     @State private var failed = false
+    /// Lo que pegó no era un enlace de música.
+    @State private var isNotMusic = false
     @FocusState private var isWriting: Bool
     private static let presets = [25, 45, 60, 90]
 
@@ -89,7 +98,10 @@ private struct SessionStart: View {
                     if !ideas.isEmpty { suggestions }
                 }
                 length
-                if minutes >= FocusSession.restsFrom { breaks }
+                VStack(spacing: 12) {
+                    if minutes >= FocusSession.restsFrom { breaks }
+                    music
+                }
             }
             .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
         }
@@ -224,6 +236,55 @@ private struct SessionStart: View {
         return "\(work.count) partes de unos \(work.map(\.minutes).max() ?? 0) min, con \(work.count - 1) descansos."
     }
 
+    // MARK: Música
+
+    /// Solo la abre en su app al empezar.
+    private var music: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let list = store.settings.focusMusic {
+                HStack(spacing: 4) {
+                    Toggle(isOn: Binding(get: { list.opensAtStart }, set: { opens in store.updateSettings { $0.focusMusic?.waits = opens ? nil : true } })) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Abrir mi música").foregroundStyle(Theme.Colors.textPrimary)
+                            Text(list.name).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .tapSwitches()
+                    .accessibilityIdentifier("session.music")
+                    Menu {
+                        Button("Abrirla ahora", systemImage: "arrow.up.right") { Task { await OutsideApps.shared.open(list.url) } }
+                        Button("Quitarla", systemImage: "trash", role: .destructive) { store.updateSettings { $0.focusMusic = nil } }
+                    } label: { MoreMark() }
+                        .accessibilityLabel("Opciones de tu música")
+                        .accessibilityIdentifier("session.music.more")
+                }
+            } else {
+                BesideOrAbove {
+                    Text("Tu música").foregroundStyle(Theme.Colors.textPrimary)
+                    PasteLinkButton(use: keepMusic)
+                }
+                .frame(minHeight: 44)
+                Text(isNotMusic ? "Ahí no hay un enlace de música. Cópialo desde Spotify, Apple Music o YouTube Music." : "Copia el enlace de tu lista y pégalo: se abre cuando empiezas.")
+                    .font(.footnote).foregroundStyle(isNotMusic ? Theme.Colors.warning : Theme.Colors.textSecondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("session.music.note")
+            }
+        }
+        .padding(.leading, 16).padding(.trailing, store.settings.focusMusic == nil ? 16 : 4).padding(.vertical, 12)
+        .focusPanel()
+    }
+
+    private func keepMusic(_ pasted: String?) {
+        guard let music = pasted.flatMap(FocusMusic.init) else {
+            isNotMusic = true
+            return HapticManager.shared.warning()
+        }
+        isNotMusic = false
+        store.updateSettings { $0.focusMusic = music }
+        HapticManager.shared.success()
+    }
+
     // MARK: Listo
 
     private var confirm: some View {
@@ -259,6 +320,12 @@ private struct SessionStart: View {
         failed = store.startSession(SessionDraft(title: title, source: source), minutes: minutes, rests: rests) == nil
         guard !failed else { return HapticManager.shared.warning() }
         SessionDraft.usual = (minutes, rests)
+        guard let music = store.settings.focusMusic, music.opensAtStart else { return }
+        Task {
+            // Alcanza a verse que empezó, y la pantalla de bloqueo a tener su cuenta.
+            try? await Task.sleep(for: .milliseconds(900))
+            await OutsideApps.shared.open(music.url)
+        }
     }
 
     private func chip(_ label: String, isOn: Bool, id: String, action: @escaping () -> Void) -> some View {

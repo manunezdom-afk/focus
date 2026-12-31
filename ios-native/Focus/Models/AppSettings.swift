@@ -216,6 +216,8 @@ struct AppSettings: Codable, Hashable {
     var travelMode: TravelMode?
     /// Con qué app abre el camino a un lugar. nil: se le pregunta la primera vez.
     var routeApp: RouteApp?
+    /// Lo que escucha para concentrarse. nil: nada.
+    var focusMusic: FocusMusic?
     /// Lo de ahora en la pantalla de bloqueo y en la Dynamic Island. nil: encendido.
     var liveActivityEnabled: Bool?
     var liveActivityOn: Bool { liveActivityEnabled != false }

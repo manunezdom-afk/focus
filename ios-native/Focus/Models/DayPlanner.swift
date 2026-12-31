@@ -432,7 +432,7 @@ struct DayPlanner {
     }
 
     private func study(besides tasks: [Want]) -> [Want] {
-        let span = max(range.upperBound, 7), exams = StudyPlan.exams(in: sources.events, now: now, days: span - 1, calendar: calendar)
+        let span = max(range.upperBound, 7), exams = StudyPlan.due(in: sources.events, now: now, days: span - 1, calendar: calendar)
         guard !exams.isEmpty else { return [] }
         let isExamWeek = sources.modes.current(at: now, calendar: calendar)?.kind == .exams
         // Sin la semana de pruebas puesta no se insiste en la que ya tiene un rato.
@@ -446,7 +446,7 @@ struct DayPlanner {
             let ahead = index(exam.startTime)
             return Want(id: "\(id)-\(count[id] ?? 1)", source: .study(exam: block.examID), title: block.title, section: .estudio,
                         fit: AlertTheme.Fit(minutes: StudyPlan.minutes, hours: 8 * 60...21 * 60, best: 17 * 60...21 * 60, needsFocus: true), minutes: Int(block.slot.duration / 60),
-                        rank: ahead - day <= 1 ? 0 : 2, why: "\(SpokenTitle(exam.title).cited) es \(name(ahead))", days: [day], isDue: ahead - day <= 1,
+                        rank: ahead - day <= 1 ? 0 : 2, why: exam.isDelivery ? "Se entrega \(name(ahead))" : "\(SpokenTitle(StudyPlan.name(of: exam)).cited) es \(name(ahead))", days: [day], isDue: ahead - day <= 1,
                         deadline: ahead == day ? exam.startTime.addingTimeInterval(-30 * 60) : nil)
         }
     }
