@@ -3,7 +3,7 @@ import { NOVA_DOUBTS, activeIntentText, relativeMotionMinutes } from './novaCont
 import { competingEvents } from './novaPlanGuards.js'
 import { hasExplicitEditIntent } from './calendarIntent.js'
 import { beforeOffsets, relativeOffsets } from './novaTemporalEvidence.js'
-import { bareRanges, clockMentions } from './novaCaptureEvidence.js'
+import { bareRanges, clockMentions, saysAround, saysBetween } from './novaCaptureEvidence.js'
 import { looseTokens, novaInputTokenLimit, novaOutputTokenLimit } from './novaSafety.js'
 import { activePendingProposal } from './novaPendingProposal.js'
 import { connectedRoom } from './novaConnected.js'
@@ -228,8 +228,8 @@ export function missedNote(body, result, dateContext) {
   if (!body?.pendingReview && result?.validation?.issues?.includes('unbacked_claim')) return ' Contestaste como si ya estuviera hecho y no devolviste ningún cambio: en su agenda no cambió nada. Devuélvelo como acción; si no se puede, di por qué, sin decir «listo».'
   // «Borra el yoga», y volvió «edita el yoga» sin nada que editar.
   if (!body?.pendingReview && result?.validation?.issues?.includes('empty_update') && saysWhat(body?.message)) return ' Señalaste lo que hay que cambiar, pero sin ningún dato nuevo, así que no cambia nada. Lo que pide ya viene en el mensaje: si es borrarlo o marcarlo hecho, usa esa acción; si es otro dato, escríbelo en la acción.'
-  if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return result?.shouldAskUser && bareRanges(body?.message).length && asksToldHour(body.message, result.reply)
-    ? ' La hora que ibas a preguntar ya viene en el mensaje («5 a 7» es desde las 5 hasta las 7): devuélvelo hecho, con su hora y su término.' : ''
+  if (!((result?.actions?.length || 0) + (result?.proposed_actions?.length || 0))) return result?.shouldAskUser && (bareRanges(body?.message).length && asksToldHour(body.message, result.reply) || (saysBetween(body?.message) || saysAround(body?.message)) && /\bhora\b/.test(normalize(result.reply)))
+    ? ' La hora que ibas a preguntar ya viene en el mensaje («5 a 7» y «entre 5 y 7» es desde las 5 hasta las 7; «como a las 5 o 6», a las 5): devuélvelo hecho, con su hora y su término.' : ''
   const missed = forgottenOne(body, result, dateContext), named = missed ? null : askedToo(body.message, body, result)
   if (named) return ` También pide ${named.does === 'drop' ? 'quitar' : 'cambiar'} «${named.title.slice(0, 60)}», y faltó: devuélvelo junto con todo lo demás. Si no dijo para cuándo, pregúntalo en clarificationQuestion y haz lo demás igual.`
   return missed ? ` También pide cambiar «${String(missed.title).slice(0, 60)}», que está guardado a esa hora, y faltó: devuélvelo junto con todo lo demás.`
@@ -239,7 +239,7 @@ export function missedNote(body, result, dateContext) {
 export function shouldEscalateNova({ error, result, route, nextRoute, body, dateContext = null }) {
   if (!nextRoute) return false
   if ((error?.status >= 400 && error.status < 500) || error?.code === 'provider_refusal') return false
-  const saidTimes = clockMentions(body?.message).length + relativeOffsets(body?.message).length + bareRanges(body?.message).length
+  const saidTimes = clockMentions(body?.message).length + relativeOffsets(body?.message).length + (bareRanges(body?.message).length || (saysBetween(body?.message) && !clockMentions(body?.message).length ? 1 : 0))
   // «Cancela la reunión de hoy» leído como «descarta la propuesta», sin ninguna propuesta: se lee otra vez.
   const misread = issue => issue === 'invalid_proposal_decision' && !body?.pendingReview || issue === 'empty_update' && !body?.pendingReview && saysWhat(body?.message)
   if (result?.validation?.ok === false) return result.validation.issues.length > 0

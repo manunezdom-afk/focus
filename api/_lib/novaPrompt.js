@@ -1,5 +1,6 @@
 import { ASSISTANT_NAME } from './assistantBrand.js'
 import { dayLabel } from './novaAdvice.js'
+import { saysAround, saysBetween } from './novaCaptureEvidence.js'
 
 /** Va justo antes del mensaje: lo último que se lee pesa más que la costumbre del chat. */
 export const NOVA_REMINDER = 'Contesta ahora a la persona siguiendo el hilo. Si su mensaje afirma o pide una actividad con su hora, o algo por hacer («tengo que comprar…», que no necesita fecha), ya está completo: emite la acción, y contesta además lo que pregunte, sin preguntar duración, aviso, año ni si quiere anotarlo. Las preguntas y tropiezos anteriores de este chat no son un ejemplo.'
@@ -18,6 +19,9 @@ export const NOVA_BUILDING_PLAN = 'Contesta ahora a la persona siguiendo el hilo
 export const NOVA_THAT_IS_ALL = ' No tiene nada más que agregar: mode=chat_only, dile en una frase cómo queda la propuesta que está en la pantalla y pregúntale si la guardas.'
 /** Agrega algo mientras la propuesta sigue en la pantalla: es parte del mismo plan. */
 export const NOVA_ADDS_TO_PLAN = ' (Está armando un plan y le suma algo a la propuesta de la pantalla. Elige tú el día y la hora de cada cosa nueva, dentro de freeSlots, en los días de ese plan y sin cruzarla con lo que ya propusiste: nunca preguntes día, hora ni duración. mode=proposal con el lote completo: lo que ya estaba, igual, y un create_event por cada cosa nueva con su duración razonable.)'
+/** «Entre 10 y 11 llamo a Ana», «como a las 7 u 8»: la hora ya está dicha, y preguntar la exacta es pedir algo que la persona no sabe. */
+export const betweenNote = message => saysBetween(message) ? ' «Entre 10 y 11» ya trae la hora: empieza a la primera y termina a la segunda (time=la primera; durationMinutes=lo que va de una a otra; si es un aviso, a la primera). Guárdalo así, sin preguntar la hora exacta.'
+  : saysAround(message) ? ' «Como a las 7 u 8» ya es una hora: usa la primera, sin preguntar cuál de las dos.' : ''
 /** «A las 10:30» sin día, cuando esa hora ya pasó en la mañana: la IA elige con las dos a la vista. */
 export const eitherHalfNote = ({ tonight, tomorrow }) => ` No dijo el día y las ${tomorrow} de hoy ya pasaron: es hoy a las ${tonight} o mañana a las ${tomorrow}. Elige tú, sin preguntar. ${tonight < '21:00'
   ? `Lo normal es hoy a las ${tonight}; mañana, solo lo que es de la mañana (despertar, desayuno, clases, trabajo, médico, trámites).`

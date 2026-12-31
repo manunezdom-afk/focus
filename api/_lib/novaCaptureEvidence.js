@@ -101,6 +101,11 @@ export function clockRanges(text) {
   const value = norm(text), isClock = m => { const rest = value.slice(m.index + m[0].length); return !counted.test(rest) || /^\s+horas?\b/.test(rest) && hourOf(m[1] || m[4]) > 12 }
   return [...[...value.matchAll(range)].filter(isClock).map(m => ({ from: m[1] ? at(m[1], m[2], m[3]) : at(m[4], m[5], m[6]), to: at(m[7], m[8], m[9]) })), ...bareRanges(text).map(({ from, to }) => ({ from, to }))]
 }
+/** «Entre 10 y 11 llamo a Ana»: la hora ya está dicha, aunque no sea una sola. */
+export const saysBetween = text => /\bentre\b/.test(norm(text)) && clockRanges(text).length > 0
+/** «Como a las 7 u 8», «tipo una o dos»: más o menos a esa hora. «A las 7 o a las 9» son dos horas para elegir. */
+export const saysAround = text => [...norm(text).matchAll(new RegExp(`\\b(?:las?|tipo)\\s+(${hourWord})\\s+[ou]\\s+(?:las?\\s+)?(${hourWord})\\b(?![:.]\\d)`, 'g'))]
+  .some(([all, one, other]) => hourOf(other) === hourOf(one) % 12 + 1 && !counted.test(norm(text).slice(norm(text).indexOf(all) + all.length)))
 /** «De nueve a once estudio»: también dijo la hora en que empieza. */
 export const saysStart = (text, time) => {
   if (saysClock(text, time)) return true

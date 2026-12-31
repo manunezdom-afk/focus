@@ -22,6 +22,9 @@ test('lo que el dictado escribe pegado vuelve a ser dos números', () => {
     ['Estudiar las páginas 10:11', 'Estudiar las páginas 10 y 11'], ['Leer los capítulos 5:06', 'Leer los capítulos 5 y 6'], ['Los días 15:30 de cada mes pagar la luz', 'Los días 15 y 30 de cada mes pagar la luz'],
     // «Como a las siete, ocho» y «tipo diez, once»: a una de las dos.
     ['Llego como a las 78', 'Llego como a las 7 u 8'], ['Cómo a las 10 11 paso a buscar a Leo', 'Cómo a las 10 u 11 paso a buscar a Leo'], ['tipo 3 4 voy al banco', 'tipo 3 o 4 voy al banco'],
+    // Una pausa al dictar deja una coma en medio.
+    ['Ver a Ana entre la una, y las dos', 'Ver a Ana entre la una y las dos'], ['ver a Ana entre 1, y 2', 'ver a Ana entre 1 y 2'], ['desde las 3, hasta las 4', 'desde las 3 hasta las 4'], ['entre 10:15, y las 11', 'entre 10:15 y las 11'],
+    ['Entre 4:05, a las 8 dentista', 'Entre 4 y 5, a las 8 dentista'], ['entre 9:10 a las 12 almuerzo', 'entre 9 y 10 a las 12 almuerzo'],
     // Escrito con un solo artículo se leía como las 5:06.
     ['entre las 5 y 6 de la tarde', 'entre las 5 y las 6 de la tarde'], ['entre las nueve y diez', 'entre las nueve y las diez'], ['entre las 5:30 y 6', 'entre las 5:30 y las 6']
   ]) { assert.equal(asSaid(written), said); assert.equal(asSaid(said), said, 'dos veces da lo mismo') }
@@ -30,7 +33,7 @@ test('lo que el dictado escribe pegado vuelve a ser dos números', () => {
 test('una hora con sus minutos no se toca', () => {
   for (const text of ['Dentista entre la 1:30 y las dos', 'Dentista entre 1:30 y dos', 'Ensayo entre cuatro y 5:30', 'Cena entre 8:30 y 9:30', 'entre 10:15 y 11', 'entre las 10:15 y las 11', 'entre 12:10 y una de la tarde', 'entre 8:12 y 8:40 pasa el bus',
     'entre 8:12-8:40', 'entre 10:20 a 11', 'entre 10:15 y mediodía', 'entre las 5 y 20 y las 6', 'entre las 5 y 20 para las 6', 'entre la una y las dos', 'Avísame a las 8:09', 'A las 5:10 tengo dentista', 'el bus sale a las 10:11', 'reunión 10:11',
-    'Entre el 10 y 11 de enero viajo', 'todos los días 7:08 sale el tren', 'páginas 10:11 de la mañana', 'a las 45 semanas', 'a las 12', 'a las 10 11', 'entre 10:30', 'entre clases 10:15 llamar', 'entre semana', '']) assert.equal(asSaid(text), text)
+    'Entre el 10 y 11 de enero viajo', 'la reunión de las 5, a las 7 cena', 'entre 4 y 5, y una reunión a las 8', 'todos los días 7:08 sale el tren', 'páginas 10:11 de la mañana', 'a las 45 semanas', 'a las 12', 'a las 10 11', 'entre 10:30', 'entre clases 10:15 llamar', 'entre semana', '']) assert.equal(asSaid(text), text)
 })
 
 test('se guarda desde la primera hora hasta la segunda, y la IA lo recibe como se dijo', async () => {
@@ -69,5 +72,16 @@ test('el término es de la actividad que lo dijo', async () => {
   const at11 = { title: 'Yoga', dateISO: days.mañana, time: '11:00' }
   for (const [message, end] of [['Yoga mañana a las 11, que hoy duermo de 11 a 7', null], ['Mañana, entre 11 y 12, yoga', '12:00 PM'], ['Yoga mañana de 11 a 12, porque trabajo de 1 a 5', '12:00 PM'], ['Mañana yoga a las 11', null]]) {
     assert.deepEqual(saved(await talk(message, at11)), [[days.mañana, '11:00 AM', end]], message)
+  }
+})
+
+test('«¿A qué hora exacta?» no se pregunta cuando ya dijo entre qué horas', async () => {
+  const asks = question => wirePlan([], { mode: 'clarification', needsClarification: true, clarificationQuestion: question })
+  const call = (time, more = {}) => wirePlan([wireAction({ type: 'create_event', title: 'Llamar a Ana', dateISO: days.mañana, time, sourceText: 'Llamar a Ana mañana entre 10 y 11', ...more })])
+  const out = await ask('Llamar a Ana mañana entre 10:11', [asks('¿A qué hora exacta quieres llamar a Ana mañana?'), call('10:00', { durationMinutes: 60 })], { iosBuild: 124 })
+  assert.deepEqual([saved(out), out.calls], [[[days.mañana, '10:00 AM', '11:00 AM']], 2], 'se lee otra vez')
+  for (const [message, told] of [['Llamar a Ana mañana entre 10:11', 'ya trae la hora'], ['Hoy cena con Pía como a las 78', 'ya es una hora: usa la primera'], ['Dentista mañana a las 4', ''], ['Cena mañana a las 7 o a las 9', ''], ['Comprar entre 2 y 3 kilos de pan', '']]) {
+    const sent = JSON.stringify((await ask(message, call('10:00'), { iosBuild: 124 })).sent)
+    assert.deepEqual(['ya trae la hora', 'ya es una hora: usa la primera'].filter(text => sent.includes(text)), told ? [told] : [], message)
   }
 })
