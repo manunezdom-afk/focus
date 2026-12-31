@@ -49,3 +49,37 @@ struct FocusMusic: Codable, Hashable {
         return kind + service
     }
 }
+
+/// Con qué se escucha, para decir los pasos de esa app: copiar el enlace de una lista no se hace igual en todas.
+enum MusicApp: CaseIterable, Hashable {
+    case spotify, apple, youtube
+
+    var name: String {
+        switch self {
+        case .spotify: return "Spotify"
+        case .apple: return "Apple Music"
+        case .youtube: return "YouTube Music"
+        }
+    }
+
+    /// Para saber si está en este iPhone. Tienen que estar también en `LSApplicationQueriesSchemes`. La de Apple viene siempre.
+    var scheme: String? {
+        switch self {
+        case .spotify: return "spotify"
+        case .apple: return nil
+        case .youtube: return "youtubemusic"
+        }
+    }
+
+    /// La abre donde quedó.
+    var link: URL? { URL(string: scheme.map { "\($0)://" } ?? "https://music.apple.com") }
+
+    /// La que la persona tiene, para mostrarle esos pasos primero.
+    static func usual(has: (String) -> Bool) -> Self { allCases.first { $0.scheme.map(has) ?? false } ?? .apple }
+
+    /// Como lo explica cada una (`docs/focus-2/CONEXIONES.md`).
+    var steps: [String] {
+        [self == .apple ? "Mantén presionada tu lista en Apple Music." : "Abre tu lista en \(name) y toca los tres puntos.",
+         "Elige «Compartir» y copia el enlace.", "Vuelve aquí y pégalo."]
+    }
+}

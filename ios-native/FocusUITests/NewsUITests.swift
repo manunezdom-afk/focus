@@ -534,10 +534,29 @@ final class NewsUITests: FocusUITestCase {
             shot("Dormir poco: \(label)")
         }
         element("news.try").tap()
-        XCTAssertTrue(app.switches["health.toggle"].waitForExistence(timeout: 20), app.debugDescription)
-        tapSwitch(app.switches["health.toggle"])
-        XCTAssertTrue(element("health.summary").waitForExistence(timeout: 20), app.debugDescription)
-        shot("Sueño y ejercicio, encendido desde Novedades")
+        openRow("health.connect", in: app)
+        XCTAssertTrue(element("health.connected").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Salud, conectada desde Novedades")
+    }
+
+    /// Se pide escribiendo y llegan los pasos de esa app; tocar otra muestra los suyos. «Probar» lleva a todas.
+    func testTheAppsExample() {
+        launch(["--whats-new=138", "--whats-new-until=139", "--health-preview=usual"])
+        XCTAssertTrue(element("news.apps").waitForExistence(timeout: 30), app.debugDescription)
+        let card = element("scene.apps.card"), choices = app.buttons.matching(identifier: "scene.apps")
+        for (index, name, last) in [(0, "Spotify", "Empieza una sesión de foco"), (2, "Waze", "Se abre Waze con el destino"), (1, "Salud", "Si dormiste poco, aliviano tu día")] {
+            if index != 0 { choices.element(boundBy: index).tap() }
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@ AND value ENDSWITH %@", name, last), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(choices.element(boundBy: index).isSelected)
+            Thread.sleep(forTimeInterval: 0.8)
+            shot("Tus otras apps: \(name)")
+        }
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Conexiones"].waitForExistence(timeout: 20), app.debugDescription)
+        openRow("connections.music", in: app)
+        XCTAssertTrue(app.navigationBars["Tu música"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Tu música, desde Novedades")
     }
 
     /// Se pega el enlace y caen las pruebas; después, la música de la sesión.

@@ -121,7 +121,41 @@ final class ReachTests: XCTestCase {
         case nil: return "nada"
         case .reach(let reach)?: return show(reach)
         case .route(let place, let app)?: return "ir \(place)" + (app.map { " [\($0)]" } ?? "")
+        case .page(let page)?: return page.rawValue
         }
+    }
+
+    /// «Conecta Spotify» lleva a su página. Con algo más, o si pregunta por la otra app, se conversa.
+    func testAskingForAnAppOpensItsPage() {
+        for (text, page) in [
+            ("Conecta Spotify", "music"), ("conecta mi Spotify a Focus", "music"), ("¿Cómo conecto Spotify?", "music"), ("¿cómo uso lo de Spotify?", "music"), ("Oye Focus, ¿te conectas con Spotify?", "music"),
+            ("¿Cómo pongo mi música?", "music"), ("pon mi música", "music"), ("Pon Spotify por favor", "music"), ("abre mi lista de Spotify", "music"), ("pon música para estudiar", "music"), ("No entiendo lo de la música", "music"),
+            ("activa Apple Music", "music"), ("conecta mi cuenta de Spotify", "music"), ("¿dónde está lo de Spotify?", "music"), ("Quiero conectar YouTube Music", "music"), ("conectar con Spotify", "music"), ("configura la música", "music"),
+            ("pon música a las 8", "nada"), ("pon música de los 80", "nada"), ("pon una alarma con música", "nada"), ("clase de música", "nada"), ("Música", "nada"), ("conecta Spotify mañana", "nada"), ("recuérdame conectar Spotify", "nada"),
+            ("cancelar Spotify", "nada"), ("pagar Spotify", "nada"), ("¿cuánto cuesta Spotify?", "nada"), ("Ensayo de música", "nada"), ("pon rock en Spotify", "nada"),
+            ("Conecta Salud", "health"), ("¿cómo uso lo de Salud?", "health"), ("conecta la app Salud", "health"), ("activa lo de sueño y ejercicio", "health"), ("¿Cuánto dormí?", "health"), ("¿cuánto dormí anoche?", "health"), ("cómo dormí", "health"),
+            ("¿Para qué sirve lo de Salud?", "health"), ("conecta mi reloj", "health"), ("conéctate con mi Apple Watch", "health"), ("desconecta Salud", "health"), ("¿Cuántas horas he dormido esta semana?", "health"),
+            ("dormí mal", "nada"), ("dormí 5 horas", "nada"), ("¿cómo dormir mejor?", "nada"), ("¿dónde está mi reloj?", "nada"), ("Hora en salud", "nada"), ("control de salud", "nada"), ("¿cuánto dormí el lunes?", "nada"), ("configura el reloj", "nada"),
+            ("Conecta mi calendario", "calendar"), ("sincroniza mi calendario del iPhone", "calendar"), ("¿cómo conecto Outlook?", "calendar"), ("conecta Google Calendar", "calendar"), ("conecta mi cuenta de Google", "calendar"), ("conecta mi cuenta de Notion", "notion"), ("conecta mis recordatorios", "reminders"), ("conecta Todoist", "todoist"),
+            ("¿te conectas con Notion?", "notion"), ("vincula Notion con Focus", "notion"), ("¿te puedes conectar con Canvas?", "school"), ("¿cómo uso lo de Moodle?", "school"), ("¿cómo uso Waze en Focus?", "routes"), ("¿cómo uso lo de Waze?", "routes"),
+            ("conecta WhatsApp", "reach"), ("¿con lo de WhatsApp qué hago?", "nada"), ("conecta otras apps", "connections"), ("¿cómo conecto mis apps?", "connections"),
+            ("Conecta Gmail", "nada"), ("¿cómo funciona Notion?", "nada"), ("¿cómo uso Uber?", "nada"), ("abre Waze", "nada"), ("busca en Google", "nada"), ("abre Google", "nada"), ("crear cuenta de Google", "nada"), ("conecta la impresora", "nada"), ("activa los recordatorios", "nada"), ("activa mi calendario", "nada"),
+            ("¿qué es Canvas?", "nada"), ("entrega en Canvas", "nada"), ("revisar Canvas", "nada"), ("¿dónde está mi calendario?", "nada"), ("conéctame con Ana", "nada"), ("Conectar el módem", "nada"),
+        ] { XCTAssertEqual(told(AppDoor(text)), page, text) }
+    }
+
+    func testFocusSaysHowThatAppIsNow() {
+        let store = makeStore()
+        XCTAssertEqual(store.takeDoor(.page(.music)), "Eliges tu lista una vez y se abre sola cuando te concentras. Te dejo los pasos.")
+        XCTAssertEqual(store.doorAsked, .page(.music))
+        store.updateSettings { $0.focusMusic = FocusMusic("https://open.spotify.com/playlist/37i9dQZF1DX") }
+        XCTAssertEqual(store.takeDoor(.page(.music)), "Tu música ya está puesta: Lista de Spotify. Ahí la abres, la cambias o la quitas.")
+        XCTAssertEqual(store.takeDoor(.page(.health)), "Salud no está conectada. Ahí la conectas, y si una noche duermes poco te aliviano el día.")
+        store.updateSettings { $0.usesHealth = true }
+        XCTAssertEqual(store.takeDoor(.page(.health)), "Salud está conectada. Ahí ves lo que leo; a esta conversación no llega.")
+        XCTAssertEqual(store.takeDoor(.page(.notion)), "Notion no está conectado. Ahí lo conectas, con tu permiso: solo leo, no cambio nada.")
+        XCTAssertEqual(store.takeDoor(.page(.calendar)), "Tu calendario no está conectado. Ahí lo conectas, con tu permiso: solo leo, no cambio nada.")
+        for page in SettingsPage.allCases { XCTAssertFalse(store.takeDoor(.page(page)).isEmpty, page.rawValue) }
     }
 
     func testOnlyAPlainOrderOpensAnotherApp() {

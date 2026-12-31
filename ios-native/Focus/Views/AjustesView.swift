@@ -3,22 +3,31 @@ import UserNotifications
 import UIKit
 
 /// Una parte de Ajustes. Desde el resto de la app se puede abrir justo la que hace falta.
-enum SettingsPage: String, Hashable {
-    case account, style, writing, about, mode, alerts, connections, calendar, birthdays, places, health, look, shortcuts, privacy, news
+enum SettingsPage: String, Hashable, CaseIterable {
+    case account, guide, style, writing, about, mode, alerts, connections, music, health, routes, reach, birthdays, places, look, shortcuts, privacy, news
+    /// Una conexión: se llaman igual que en `Connector`.
+    case calendar, google, reminders, todoist, notion, gmail, school
+
+    var connector: Connector? { Connector(rawValue: rawValue) }
 
     var title: String {
         switch self {
         case .account: return "Tu cuenta"
+        case .guide: return "Qué puede hacer Focus"
         case .style: return "Cómo te habla"
         case .writing: return "Cuándo te escribe"
         case .about: return "Lo que sabe de ti"
         case .mode: return "Vacaciones, pruebas o calma"
         case .alerts: return "Avisos"
         case .connections: return "Conexiones"
-        case .calendar: return "Calendario del iPhone"
+        case .music: return "Spotify y tu música"
+        case .health: return "Salud"
+        case .routes: return "Cómo llegar"
+        case .reach: return "Llamar y escribir"
+        case .calendar, .google, .reminders, .todoist, .notion, .gmail: return connector?.name ?? ""
+        case .school: return "Canvas, Moodle y otros"
         case .birthdays: return "Cumpleaños"
         case .places: return "Tus lugares"
-        case .health: return "Sueño y ejercicio"
         case .look: return "Color e ícono"
         case .shortcuts: return "Siri y botón de acción"
         case .privacy: return "Privacidad"
@@ -29,16 +38,21 @@ enum SettingsPage: String, Hashable {
     var symbol: String {
         switch self {
         case .account: return "person"
+        case .guide: return "square.grid.2x2"
         case .style: return "quote.bubble"
         case .writing: return "clock"
         case .about: return "person.text.rectangle"
         case .mode: return "beach.umbrella"
         case .alerts: return "bell"
         case .connections: return "link"
-        case .calendar: return "calendar"
+        case .music: return "music.note"
+        case .health: return "heart"
+        case .routes: return "map"
+        case .reach: return "phone"
+        case .calendar, .google, .reminders, .todoist, .notion, .gmail: return connector?.symbol ?? "link"
+        case .school: return "graduationcap"
         case .birthdays: return "gift"
         case .places: return "mappin.and.ellipse"
-        case .health: return "bed.double"
         case .look: return "paintpalette"
         case .shortcuts: return "mic"
         case .privacy: return "lock"
@@ -56,7 +70,7 @@ enum SettingsPage: String, Hashable {
     }
 }
 
-/// La primera página de Ajustes: cuatro grupos cortos. Cada fila dice qué es y cómo está ahora; lo demás está adentro
+/// La primera página de Ajustes: cinco grupos cortos. Cada fila dice qué es y cómo está ahora; lo demás está adentro
 /// (`SettingsPages.swift`). Antes era una sola lista de diecisiete partes (pedido del dueño, 25-12-2026).
 struct AjustesView: View {
     @Environment(\.focusSignIn) private var focusSignIn
@@ -105,16 +119,21 @@ struct AjustesView: View {
     private func open(_ page: SettingsPage) -> some View {
         switch page {
         case .account: AccountSettings()
+        case .guide: GuideView { showTour = true }
         case .style: AssistantStyleView(showsPace: false)
         case .writing: WritingSettings()
         case .about: AboutMeView(isInSettings: true)
         case .mode: ModeView(start: store.mode, onTell: nav.write)
         case .alerts: AlertSettings()
         case .connections: ConnectionsView()
-        case .calendar: ConnectorView(connector: .calendar)
+        case .music: MusicView()
+        case .health: HealthView()
+        case .routes: RoutesView()
+        case .reach: ReachHelpView()
+        case .calendar, .google, .reminders, .todoist, .notion, .gmail: ConnectorView(connector: page.connector ?? .calendar)
+        case .school: LinkedCalendarsView()
         case .birthdays: BirthdaysView()
         case .places: PlacesView()
-        case .health: HealthView()
         // Al volver, no antes: dibujar otra vez la primera página cierra lo que se abrió desde ella.
         case .look: LookView().onDisappear { painted = look.redraw }
         case .shortcuts: ShortcutsHelpView()
@@ -129,8 +148,10 @@ struct AjustesView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 Apart { you }
-                Apart { group("\(AssistantBrand.displayName) y tú", [.style, .writing, .about, .mode]) }
-                Apart { group("Tu día", [.alerts, .connections, .birthdays, .places] + (HealthReader.isAvailable ? [.health] : [])) }
+                Apart { group("\(AssistantBrand.displayName) y tú", [.guide, .style, .writing, .about, .mode]) }
+                // Por su nombre y a la vista: adentro de otra página nadie las encontraba (pedido del dueño, 31-12-2026).
+                Apart { group("Tus otras apps", [.connections, .music] + (HealthReader.isAvailable ? [.health] : [])) }
+                Apart { group("Tu día", [.alerts, .birthdays, .places]) }
                 Apart { app }
                 Apart { help }
             }
@@ -191,13 +212,6 @@ struct AjustesView: View {
 
     private var help: some View {
         panel("Acerca de Focus") {
-            Button { showTour = true } label: {
-                SettingsRow(symbol: "questionmark.circle", title: "Cómo funciona Focus", detail: "La bienvenida y los primeros pasos")
-            }
-            .buttonStyle(.focusPress)
-            .accessibilityHint("Repite la bienvenida y muestra los primeros pasos que falten")
-            .accessibilityIdentifier("settings.tour")
-            FocusDivider.row(54)
             link(.news)
             FocusDivider.row(54)
             SettingsRow(symbol: "info.circle", title: "Versión", detail: AppVersion.displayString, trailing: nil)
@@ -304,6 +318,7 @@ struct AjustesView: View {
     private func state(_ page: SettingsPage) -> Now {
         switch page {
         case .account: return accountState
+        case .guide: return ("Todo, por temas y con ejemplos", false)
         case .style: return (store.settings.novaPersonality.displayName, false)
         case .writing: return (store.assistantPace.summary, false)
         case .about: return (knowledge, false)
@@ -312,14 +327,16 @@ struct AjustesView: View {
             if notificationStatus == .denied { return ("El iPhone no los permite", true) }
             return (store.settings.remindersEnabled ? store.settings.eventAlerts.label : "Apagados", false)
         case .connections: return connected
-        case .calendar: return (store.showsPhoneCalendar ? "Conectado" : "Sin conectar", false)
+        case .music: return (store.settings.focusMusic?.name ?? "Se abre sola al concentrarte", false)
+        case .health: return (store.settings.usesHealth == true ? "Conectada" : "Cómo dormiste y tu ejercicio", false)
+        // No tienen fila aquí: se abren desde Conexiones, o cuando la persona las pide escribiendo.
+        case .routes, .reach, .calendar, .google, .reminders, .todoist, .notion, .gmail, .school: return ("", false)
         case .birthdays:
             let next = Birthdays.upcoming(store.birthdayBook.people, now: NovaResponder.referenceNow).first
             return (next.map { "\($0.person.name), \(Birthdays.when($0))" } ?? "Para que no se te pase ninguno", false)
         case .places:
             let names = store.placeBook.places.map(\.name)
             return (names.isEmpty ? "Para avisarte al llegar o al salir" : Self.list(names), false)
-        case .health: return (store.settings.usesHealth == true ? "Encendido" : "Apagado", false)
         case .look: return (look.palette.name, false)
         case .shortcuts: return ("Para hablarle sin abrir la app", false)
         case .privacy: return ("Qué se envía a la IA y qué no", false)
@@ -336,7 +353,7 @@ struct AjustesView: View {
         if store.calendarCopies.target != nil, store.calendarCopyProblem != nil { return ("No se pudo copiar en tu calendario", true) }
         if let gone = links.calendars.first(where: { links.problems[$0.id] == .gone }) { return ("El enlace de \(gone.name) ya no sirve", true) }
         let names = Connector.available.filter { $0 == .calendar ? store.showsPhoneCalendar : connections.isConnected($0) }.map(\.name) + links.calendars.map(\.name)
-        return (names.isEmpty ? "Trae tu calendario y otras apps" : Self.list(names), false)
+        return (names.isEmpty ? "Tu calendario, Canvas, Waze y más" : Self.list(names), false)
     }
 
     /// «Casa, Trabajo y 2 más».

@@ -30,6 +30,8 @@ struct WhatsNewView: View {
     /// Al abrirse sola saluda. Desde Ajustes no: ahí nadie llega recién.
     @State private var greets: Bool
     private let isRecap: Bool
+    /// Abierta desde la página donde se prueba, «Probar» daba una vuelta para volver ahí mismo.
+    private let offersTry: Bool
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
@@ -47,14 +49,16 @@ struct WhatsNewView: View {
         let pages = Self.pages(seen: seen, connectors: connectors)
         self.name = name
         isRecap = false
+        offersTry = true
         _pages = State(initialValue: pages)
         _current = State(initialValue: pages.first)
         _greets = State(initialValue: true)
     }
 
     /// Para volver a ver algo que ya se contó.
-    init(name: String?, again features: [Feature]) {
+    init(name: String?, again features: [Feature], offersTry: Bool = true) {
         self.name = name
+        self.offersTry = offersTry
         isRecap = true
         _pages = State(initialValue: features.map(Page.feature))
         _current = State(initialValue: features.first.map(Page.feature))
@@ -98,6 +102,10 @@ struct WhatsNewView: View {
                 case .feature(.copies): ConnectorView(connector: .calendar)
                 case .feature(.school): LinkedCalendarsView()
                 case .feature(.rest): HealthView()
+                case .feature(.music): MusicView()
+                case .feature(.routes): RoutesView()
+                case .feature(.reach): ReachHelpView()
+                case .feature(.apps): ConnectionsView()
                 case .feature: AssistantStyleView()
                 }
             }
@@ -387,7 +395,7 @@ struct WhatsNewView: View {
     private func side(of page: Page?) -> Choice? {
         switch page {
         case .feature(let feature)?:
-            guard let place = feature.place else { return nil }
+            guard offersTry, let place = feature.place else { return nil }
             return ("Probar", "news.try", {
                 switch place {
                 case .page: path = [.feature(feature)]

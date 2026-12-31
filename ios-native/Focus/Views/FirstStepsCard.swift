@@ -78,7 +78,7 @@ struct FirstStepsCard<ManualActions: View>: View {
                 .accessibilityIdentifier("today.firstSteps.all")
                 Button(action: onHide) { Text("Ocultar").focusTapTarget() }
                     .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-                    .accessibilityHint("Puedes verlos otra vez desde Ajustes, en Cómo funciona Focus")
+                    .accessibilityHint("Puedes verlos otra vez desde Ajustes, en Qué puede hacer Focus")
                     .accessibilityIdentifier("today.firstSteps.hide")
             }
         }

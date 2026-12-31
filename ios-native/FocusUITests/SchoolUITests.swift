@@ -130,10 +130,18 @@ final class SchoolUITests: FocusUITestCase {
         app.buttons["Sesión de foco"].firstMatch.tap()
         wait("session.start")
         // En un iPhone chico queda detrás de «Empezar».
+        let choose = element("session.music.choose")
+        for _ in 0..<6 where !choose.exists || choose.frame.maxY > element("session.start").frame.minY - 12 { app.swipeUp(velocity: .slow) }
+        reach(choose).tap()
+        wait("music.app")
+        shot("Los pasos")
         let paste = app.buttons["Pegar"].firstMatch
-        for _ in 0..<6 where !paste.exists || paste.frame.maxY > element("session.start").frame.minY - 12 { app.swipeUp(velocity: .slow) }
         reach(paste).tap()
+        waitForText("Lista de Spotify")
+        shot("La lista, elegida")
+        back(to: "session.start")
         let toggle = app.switches["session.music"].firstMatch
+        for _ in 0..<6 where !toggle.exists || toggle.frame.maxY > element("session.start").frame.minY - 12 { app.swipeUp(velocity: .slow) }
         XCTAssertTrue(toggle.waitForExistence(timeout: 20), app.debugDescription)
         waitForText("Lista de Spotify")
         XCTAssertEqual(toggle.value as? String, "1")
@@ -146,5 +154,28 @@ final class SchoolUITests: FocusUITestCase {
         let opened = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS 'open.spotify.com/playlist/37i9dQZF1DX'"), object: badge)
         XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 20), .completed, app.debugDescription)
         XCTAssertFalse((badge.value as? String ?? "").contains("si=abc"), "No dice quién lo compartió")
+    }
+
+    /// Desde Ajustes: elige su lista siguiendo los pasos, la abre, y de ahí empieza una sesión. Lo que no es un enlace de música se dice.
+    func testTheMusicIsChosenInSettings() {
+        UIPasteboard.general.string = "una lista cualquiera"
+        launch(["--home-preview=one", "--outside-apps=spotify"])
+        openSettings("settings.music", in: app)
+        XCTAssertTrue(app.navigationBars["Tu música"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Tu música, los pasos")
+        openRow("music.app.open", in: app)
+        let paste = app.buttons["Pegar"].firstMatch
+        reach(paste).tap()
+        wait("music.problem")
+        shot("Lo copiado no es música")
+        UIPasteboard.general.string = "https://music.apple.com/cl/playlist/para-leer/pl.u-1"
+        reach(paste).tap()
+        XCTAssertTrue(element("music.list").waitForExistence(timeout: 20) || app.staticTexts["Lista de Apple Music"].firstMatch.exists, app.debugDescription)
+        XCTAssertFalse(element("music.problem").exists)
+        shot("Tu música, elegida")
+        openRow("music.session", in: app)
+        wait("session.start")
+        shot("La sesión, con su lista")
+        XCTAssertTrue(reach(app.switches["session.music"].firstMatch).isHittable)
     }
 }

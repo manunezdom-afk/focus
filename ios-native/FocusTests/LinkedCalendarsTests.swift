@@ -410,6 +410,15 @@ final class LinkedCalendarsTests: XCTestCase {
         for text in ["", "mi lista de música", "https://example.com/playlist/1", "https://open.spotify.com", "https://notspotify.com/playlist/1", link] { XCTAssertNil(FocusMusic(text), text) }
         let saved = try JSONDecoder().decode(FocusMusic.self, from: JSONEncoder().encode(list))
         XCTAssertEqual(saved, list)
+        // Los pasos parten por la que tiene en su iPhone.
+        XCTAssertEqual(MusicApp.usual { $0 == "youtubemusic" }, .youtube)
+        XCTAssertEqual(MusicApp.usual { _ in true }, .spotify)
+        XCTAssertEqual(MusicApp.usual { _ in false }, .apple, "La de Apple está en todos")
+        for app in MusicApp.allCases {
+            XCTAssertNotNil(app.link)
+            XCTAssertEqual(app.steps.count, 3)
+            XCTAssertTrue(app.steps[0].contains(app.name))
+        }
         // Lo guardado antes de esta versión se lee igual.
         XCTAssertNil(try JSONDecoder().decode(AppSettings.self, from: JSONEncoder().encode(AppSettings.defaults)).focusMusic)
     }

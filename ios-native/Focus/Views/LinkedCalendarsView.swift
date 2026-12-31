@@ -13,7 +13,10 @@ struct LinkedCalendarsView: View {
 
     var body: some View {
         FocusList {
-            if links.calendars.isEmpty { intro } else { known }
+            if links.calendars.isEmpty {
+                HowToHeader(symbol: "graduationcap", title: "Tus pruebas y entregas, solas en tu agenda",
+                            detail: "Pega el enlace de tu calendario una vez. Focus lo lee, te avisa con tiempo y se pone al día cuando algo cambia.")
+            } else { known }
             if links.calendars.count < LinkedCalendars.maximum { adding }
             steps
             promise
@@ -22,19 +25,6 @@ struct LinkedCalendarsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(item: $opened) { LinkedCalendarView(id: $0) }
         .onAppear { links.refresh() }
-    }
-
-    private var intro: some View {
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                IconBadge(symbol: "graduationcap", tint: Theme.Colors.focusAccent, size: 52).accessibilityHidden(true)
-                Text("Tus pruebas y entregas, solas en tu agenda").font(.title3.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                Text("Pega el enlace de tu calendario una vez. Focus lo lee, te avisa con tiempo y se pone al día cuando algo cambia.")
-                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .padding(.vertical, 6)
-        }
     }
 
     private var known: some View {
@@ -123,13 +113,7 @@ struct LinkedCalendarsView: View {
     private var steps: some View {
         Section {
             ChoiceRow("Está en", LinkGuide.allCases, selection: $guide) { $0.name }.accessibilityIdentifier("links.guide")
-            ForEach(Array(guide.steps.enumerated()), id: \.offset) { index, step in
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text("\(index + 1)").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.Colors.focusAccent)
-                    Text(step).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary).fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
-            }
+            HowToSteps(steps: guide.steps)
         } header: {
             Text("Dónde encontrarlo")
         } footer: {

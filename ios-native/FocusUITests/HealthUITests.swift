@@ -37,29 +37,40 @@ final class HealthUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts["Un día más liviano"].waitForExistence(timeout: 20), "Al deshacer vuelve a ofrecerlo")
     }
 
-    func testItIsTurnedOnFromSettings() {
+    /// Se conecta con un toque desde su página, dice lo que ve, y se desconecta ahí mismo.
+    func testItIsConnectedFromSettings() {
         launch(["--health-preview=usual"])
-        openHealth()
-        let toggle = app.switches["health.toggle"]
-        XCTAssertEqual(toggle.value as? String, "0")
-        shot("Salud, apagado")
-        tapSwitch(toggle)
-        let summary = element("health.summary")
-        XCTAssertTrue(summary.waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue(summary.label.hasPrefix("Anoche dormiste siete horas y cuarto; lo tuyo son siete horas y media."), summary.label)
-        shot("Salud, encendido")
+        openSettings("settings.health", in: app)
+        XCTAssertTrue(app.navigationBars["Salud"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Salud, sin conectar")
+        openRow("health.connect", in: app)
+        XCTAssertTrue(element("health.connected").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(element("health.night").label, "Anoche dormiste siete horas y cuarto; lo tuyo son siete horas y media.")
+        XCTAssertTrue(element("health.training").label.hasPrefix("Esta semana "), element("health.training").label)
+        shot("Salud, conectada")
+        openRow("health.disconnect", in: app)
+        XCTAssertTrue(element("health.connect").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(element("health.connected").exists)
+    }
+
+    /// «Conecta Salud», en la barra: contesta y abre su página, sin internet.
+    func testAskingForItOpensItsPage() {
+        launch(["--health-preview=usual", "--home-preview=one", "--nova-preview-flow", "--nova-preview-delay=0.3", "--notices-stay"])
+        let input = app.textViews["capture.input"]
+        input.tap()
+        input.typeText("Conecta Salud")
+        element("capture.send").tap()
+        XCTAssertTrue(app.navigationBars["Salud"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Conecta Salud")
+        openRow("health.connect", in: app)
+        XCTAssertTrue(element("health.connected").waitForExistence(timeout: 20), app.debugDescription)
     }
 
     func testNothingFromLastNight() {
         launch(["--health-preview=empty", "--health-on", "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityL", "--appearance=dark"])
-        openHealth()
-        XCTAssertTrue(element("health.summary").waitForExistence(timeout: 20))
-        XCTAssertEqual(element("health.summary").label, "Salud no tiene nada de anoche.")
-        shot("Salud, sin datos")
-    }
-
-    private func openHealth() {
         openSettings("settings.health", in: app)
-        XCTAssertTrue(element("health.toggle").waitForExistence(timeout: 20), app.debugDescription)
+        openRow("health.night", in: app)
+        XCTAssertEqual(element("health.night").label, "Salud no tiene nada de anoche.")
+        shot("Salud, sin datos")
     }
 }

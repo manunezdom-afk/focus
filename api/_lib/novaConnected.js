@@ -73,6 +73,7 @@ const arrived = /\b(?:que|algo|alguien|quien|lo que)\b[^.?]{0,20}\bme (?:ha )?(?
 const namesApp = (app, text, linked = true) => mentions[app](text) || linked && app === 'gmail' && arrived.test(text) && !sendsMail.test(text)
 // Con estas no hay nada que conectar en Ajustes: sin decirlo, «¿te conectas con Waze?» se contestaba que todavía no.
 const reaches = build => (build >= 136 ? ' Con un enlace, en Ajustes → Conexiones → Canvas, Moodle y otros: su calendario de Canvas, Moodle, Blackboard, Google u Outlook.' : '')
+  + (build >= 139 ? ' Ahí mismo, Salud: lo que duerme y entrena. Si escribe «conecta Spotify» o «conecta Salud», se abre su página con los pasos.' : '')
   + (build >= 134 ? ` Sin conectar nada, Focus abre ${['Waze', 'Google Maps', 'Uber', 'Moovit', ...(build >= 135 ? ['WhatsApp', 'FaceTime'] : []), ...(build >= 136 ? ['su lista de Spotify o Apple Music'] : [])].join(', ')}.` : '')
 /** Va al final, junto al mensaje, y solo si viene al caso: un mensaje común no paga nada de esto. */
 export function connectedNote(message, connected, { items = connected?.items || [], planning = false, ahead = false, build = 0 } = {}) {

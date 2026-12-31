@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 139, features: [.apps], note: "En Ajustes › «Qué puede hacer Focus» está todo por temas, con un ejemplo para tocar. Y conectar Salud es más claro."),
         Release(build: 138, features: [.rest], note: "Al cerrar una hoja que me pediste, como el plan del día, el teclado ya no se abre solo."),
         Release(build: 137, note: "Las tareas que me pides quedan con su nombre completo. Antes, «llamar a Ana para pedir la receta» se podía cortar."),
         Release(build: 136, features: [.school, .music], note: "El enlace de tu calendario de Google, Outlook o Blackboard también sirve. Se pega en Ajustes › Conexiones."),
@@ -101,11 +102,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .apps: return "Tus otras apps, a la vista"
             case .rest: return "¿Dormiste poco? Un día más liviano"
             case .school: return "Tus pruebas, solas en tu agenda"
             case .music: return "Tu música al concentrarte"
@@ -146,6 +148,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .apps: return "Spotify, Salud, Waze y las demás están juntas en Ajustes, en «Tus otras apps», cada una con sus pasos. O escríbeme «conecta Spotify» y te llevo."
             case .rest: return "Si me dejas mirar en Salud, después de una mala noche te propongo pasar a mañana lo que puede esperar. Y tus entrenamientos cuentan para tus metas. Todo se lee en tu iPhone y no sale de ahí."
             case .school: return "Pega el enlace del calendario de Canvas o Moodle, y tus pruebas y entregas aparecen solas, con su aviso el día antes. En semana de pruebas también cuentan para repartir tus ratos de estudio."
             case .music: return "Pega el enlace de tu lista de Spotify, Apple Music o YouTube Music, y se abre cuando empiezas una sesión de foco."
@@ -194,6 +197,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .apps: return "square.grid.2x2"
             case .rest: return "bed.double"
             case .school: return "graduationcap"
             case .music: return "music.note"
@@ -220,7 +224,7 @@ enum WhatsNew {
             case .look: return "paintpalette"
             case .quietDay: return "sun.horizon"
             case .modes: return "beach.umbrella"
-            case .errands: return "bag"
+            case .errands: return "magnifyingglass"
             case .desk: return "square.stack"
             case .birthdays: return "gift"
             case .topics: return "star"
@@ -235,6 +239,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .apps: return "Toca otra app"
             case .rest: return "Toca otra noche"
             case .school: return "Elige de dónde"
             case .music: return "Elige dónde la escuchas"
@@ -274,13 +279,13 @@ enum WhatsNew {
         enum Place { case page, focusTab, session, lateDay, dayPlan, settings }
         var place: Place? {
             switch self {
-            case .rest, .school, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
+            case .apps, .rest, .school, .music, .routes, .reach, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .desk: return .focusTab
-            case .session, .music: return .session
+            case .session: return .session
             case .late: return .lateDay
             case .dayPlan: return .dayPlan
             case .settings: return .settings
-            case .reach, .routes, .notice, .noted, .together, .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
+            case .notice, .noted, .together, .overnight, .done, .simple, .lockScreen, .today, .countdown, .repeats, .quietDay, .opinions, .research, .bar: return nil
             }
         }
     }

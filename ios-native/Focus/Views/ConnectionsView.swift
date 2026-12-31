@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// Ajustes → Conexiones: las otras apps que Focus puede leer.
+/// Ajustes → Conexiones: todas las apps con que trabaja Focus, las que lee y las que abre. Cada una lleva a su página, con sus pasos.
 struct ConnectionsView: View {
     @EnvironmentObject private var store: FocusDataStore
     @ObservedObject private var connections = ConnectionsStore.shared
@@ -11,10 +11,10 @@ struct ConnectionsView: View {
         FocusList {
             Section {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Mientras más ve, más te ayuda.")
+                    Text("Focus con tus otras apps")
                         .font(.headline)
                         .foregroundStyle(Theme.Colors.textPrimary)
-                    Text("Conecta las apps que ya usas y Focus las tendrá en cuenta cuando le escribas. No cambia nada de lo que tienes en ellas.")
+                    Text("Toca una para ver cómo se usa. También puedes escribirme «conecta Spotify» o «conecta mi calendario».")
                         .font(.subheadline)
                         .foregroundStyle(Theme.Colors.textSecondary)
                 }
@@ -33,8 +33,30 @@ struct ConnectionsView: View {
                     row("graduationcap", "Canvas, Moodle y otros", linked, isOn: !links.calendars.isEmpty && links.problems.isEmpty, isBroken: !links.problems.isEmpty)
                 }
                 .accessibilityIdentifier("connections.links")
+                if HealthReader.isAvailable {
+                    NavigationLink { HealthView() } label: {
+                        row("heart", "Salud", store.settings.usesHealth == true ? "Conectada" : "Cómo dormiste y tus entrenamientos", isOn: store.settings.usesHealth == true)
+                    }
+                    .accessibilityIdentifier("connections.health")
+                }
+            } header: {
+                Text("Focus las lee")
             } footer: {
-                Text("Tú eliges cuáles, y puedes desconectarlas cuando quieras.")
+                Text("Tú eliges cuáles, y puedes desconectarlas cuando quieras. No cambia nada de lo que tienes en ellas.")
+            }
+            Section {
+                NavigationLink { MusicView() } label: {
+                    row("music.note", "Spotify, Apple Music y otras", store.settings.focusMusic?.name ?? "Tu lista se abre sola al concentrarte", isOn: store.settings.focusMusic != nil)
+                }
+                .accessibilityIdentifier("connections.music")
+                NavigationLink { RoutesView() } label: { row("map", "Waze, Google Maps y más", "El camino a tu próxima actividad, con un toque") }
+                    .accessibilityIdentifier("connections.routes")
+                NavigationLink { ReachHelpView() } label: { row("phone", "WhatsApp, llamadas y FaceTime", "Llama o escribe desde tus tareas y tu agenda") }
+                    .accessibilityIdentifier("connections.reach")
+            } header: {
+                Text("Focus las abre")
+            } footer: {
+                Text("Las abre con lo que hace falta ya puesto. No entra en ellas ni lee lo que tienes ahí.")
             }
         }
         .navigationTitle("Conexiones")
@@ -51,7 +73,7 @@ struct ConnectionsView: View {
         return links.calendars.isEmpty ? "Tus pruebas y entregas, con el enlace de tu calendario" : ListFormatter.localizedString(byJoining: links.calendars.map(\.name))
     }
 
-    private func row(_ symbol: String, _ name: String, _ detail: String, isOn: Bool, isBroken: Bool) -> some View {
+    private func row(_ symbol: String, _ name: String, _ detail: String, isOn: Bool = false, isBroken: Bool = false) -> some View {
         HStack(spacing: 14) {
             IconBadge(symbol: symbol, tint: Theme.Colors.focusAccent, size: 40)
                 .accessibilityHidden(true)
@@ -306,9 +328,7 @@ struct ConnectorView: View {
     /// Focus lee los calendarios que ya están en el iPhone: para ver el de Google o el del trabajo basta con agregarlo ahí.
     private var calendarGuide: some View {
         Section {
-            step(1, "Abre la app Ajustes de tu iPhone.")
-            step(2, Self.accountsPath)
-            step(3, "Toca «Añadir cuenta», elige Google o Microsoft y deja encendido «Calendarios».")
+            HowToSteps(steps: ["Abre la app Ajustes de tu iPhone.", Self.accountsPath, "Toca «Añadir cuenta», elige Google o Microsoft y deja encendido «Calendarios»."])
         } header: {
             Text("Para traer Google u Outlook")
         } footer: {
@@ -319,14 +339,6 @@ struct ConnectorView: View {
     private static var accountsPath: String {
         if #available(iOS 18, *) { return "Entra en Apps → Calendario → Cuentas de calendario." }
         return "Entra en Calendario → Cuentas."
-    }
-
-    private func step(_ number: Int, _ text: String) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 12) {
-            Text("\(number)").font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.Colors.focusAccent)
-            Text(text).font(.subheadline).fixedSize(horizontal: false, vertical: true)
-        }
-        .accessibilityElement(children: .combine)
     }
 
     @ViewBuilder

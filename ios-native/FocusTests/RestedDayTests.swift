@@ -62,9 +62,12 @@ final class RestedDayTests: XCTestCase {
         XCTAssertEqual(missing.map(\.id), [run.id], "El del martes ya está en su agenda, y uno por día alcanza")
         XCTAssertEqual(missing.first?.title, "Correr")
         XCTAssertEqual(missing.first?.status, .done)
-        XCTAssertEqual(make([night(12, 7.75)], workouts: [run, workout(18, day: 10), workout(18, day: 6), stairs]).summary(now: at(8), calendar: calendar),
-                       "Anoche dormiste casi ocho horas. Esta semana entrenaste dos días.")
-        XCTAssertEqual(make([]).summary(now: at(8), calendar: calendar), "Salud no tiene nada de anoche.")
+        let rest = make([night(12, 7.75)], workouts: [run, workout(18, day: 10), workout(18, day: 6), stairs])
+        XCTAssertEqual(rest.night, "Anoche dormiste casi ocho horas.")
+        XCTAssertEqual(rest.training(now: at(8), calendar: calendar), "Esta semana entrenaste dos días.")
+        XCTAssertEqual(make([], workouts: [run]).training(now: at(8), calendar: calendar), "Esta semana entrenaste un día.")
+        XCTAssertEqual(make([]).night, "Salud no tiene nada de anoche.")
+        XCTAssertEqual(make([]).training(now: at(8), calendar: calendar), "Esta semana no hay entrenamientos.")
     }
 
     func testAWorkoutFromTheWatchCountsForTheGoal() throws {

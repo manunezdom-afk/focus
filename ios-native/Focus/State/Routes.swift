@@ -57,6 +57,31 @@ extension FocusDataStore {
             let missing = app.flatMap { OutsideApps.shared.routes.contains($0) ? nil : $0 }.map { "\($0.name) no está en este iPhone. " } ?? ""
             guard let using = (missing.isEmpty ? app : nil) ?? routeApp else { return missing + "¿Con qué app quieres llegar \(there)?" }
             return missing + "Te abro el camino \(there) en \(using.name)."
+        case .page(let page):
+            doorAsked = door
+            return said(opening: page)
+        }
+    }
+
+    /// «Conecta Spotify»: cómo está ahora y qué se hace en la página que se abre.
+    private func said(opening page: SettingsPage) -> String {
+        switch page {
+        case .music:
+            return settings.focusMusic.map { "Tu música ya está puesta: \($0.name). Ahí la abres, la cambias o la quitas." }
+                ?? "Eliges tu lista una vez y se abre sola cuando te concentras. Te dejo los pasos."
+        case .health:
+            return settings.usesHealth == true ? "Salud está conectada. Ahí ves lo que leo; a esta conversación no llega."
+                : "Salud no está conectada. Ahí la conectas, y si una noche duermes poco te aliviano el día."
+        case .school:
+            return LinkedCalendars.shared.calendars.isEmpty ? "Se agrega con el enlace de tu calendario. Ahí sale dónde encontrarlo."
+                : "Ya tienes \(LinkedCalendars.shared.calendars.map { "«\($0.name)»" }.formatted(.list(type: .and).locale(Locale(identifier: "es")))) en tu agenda. Ahí cambias eso o agregas otro."
+        case .routes: return "No hay nada que conectar: tocas el lugar de una actividad y se abre el camino. Ahí eliges con qué app."
+        case .reach: return "No hay nada que conectar: en algo como «Llamar a Ana» tocas el teléfono y eliges cómo. Te dejo los pasos."
+        case .connections: return "Ahí están las apps con que trabajo, cada una con sus pasos."
+        default:
+            guard let app = page.connector else { return "Te abro «\(page.title)»." }
+            let isOn = app == .calendar ? showsPhoneCalendar : ConnectionsStore.shared.isConnected(app)
+            return "\(app.name) \(isOn ? "ya está conectado. Ahí ves qué leo, y lo desconectas cuando quieras." : "no está conectado. Ahí lo conectas, con tu permiso: solo leo, no cambio nada.")"
         }
     }
 

@@ -33,6 +33,8 @@
 		<string>uber</string>
 		<string>moovit</string>
 		<string>whatsapp</string>
+		<string>spotify</string>
+		<string>youtubemusic</string>
 	</array>
 
 	<!-- Export compliance: solo HTTPS estándar (exempt). Evita el

@@ -72,8 +72,7 @@ private struct SessionStart: View {
     @State private var rests: Bool
     @State private var ideas: [SessionDraft] = []
     @State private var failed = false
-    /// Lo que pegó no era un enlace de música.
-    @State private var isNotMusic = false
+    @State private var changesMusic = false
     @FocusState private var isWriting: Bool
     private static let presets = [25, 45, 60, 90]
 
@@ -108,6 +107,7 @@ private struct SessionStart: View {
         .modifier(ReadableTitleBar())
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("Sesión de foco")
+        .navigationDestination(isPresented: $changesMusic) { MusicView(isInSession: true) }
         .safeAreaInset(edge: .bottom, spacing: 0) { confirm }
         .onAppear {
             ideas = store.sessionIdeas()
@@ -240,7 +240,7 @@ private struct SessionStart: View {
 
     /// Solo la abre en su app al empezar.
     private var music: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        Group {
             if let list = store.settings.focusMusic {
                 HStack(spacing: 4) {
                     Toggle(isOn: Binding(get: { list.opensAtStart }, set: { opens in store.updateSettings { $0.focusMusic?.waits = opens ? nil : true } })) {
@@ -254,35 +254,35 @@ private struct SessionStart: View {
                     .accessibilityIdentifier("session.music")
                     Menu {
                         Button("Abrirla ahora", systemImage: "arrow.up.right") { Task { await OutsideApps.shared.open(list.url) } }
+                        Button("Cambiarla", systemImage: "music.note.list") { changesMusic = true }
                         Button("Quitarla", systemImage: "trash", role: .destructive) { store.updateSettings { $0.focusMusic = nil } }
                     } label: { MoreMark() }
                         .accessibilityLabel("Opciones de tu música")
                         .accessibilityIdentifier("session.music.more")
                 }
             } else {
-                BesideOrAbove {
-                    Text("Tu música").foregroundStyle(Theme.Colors.textPrimary)
-                    PasteLinkButton(use: keepMusic)
+                // Los pasos van en su página: aquí, «copia el enlace y pégalo» no se entendía (pedido del dueño, 31-12-2026).
+                NavigationLink { MusicView(isInSession: true) } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "music.note").font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent).iconColumn().accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Poner mi música").foregroundStyle(Theme.Colors.textPrimary)
+                            Text("Tu lista de Spotify, Apple Music o YouTube Music se abre sola al empezar.").font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                        }
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        RowArrow()
+                    }
+                    .contentShape(Rectangle())
                 }
-                .frame(minHeight: 44)
-                Text(isNotMusic ? "Ahí no hay un enlace de música. Cópialo desde Spotify, Apple Music o YouTube Music." : "Copia el enlace de tu lista y pégalo: se abre cuando empiezas.")
-                    .font(.footnote).foregroundStyle(isNotMusic ? Theme.Colors.warning : Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("session.music.note")
+                .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("session.music.choose")
             }
         }
         .padding(.leading, 16).padding(.trailing, store.settings.focusMusic == nil ? 16 : 4).padding(.vertical, 12)
         .focusPanel()
-    }
-
-    private func keepMusic(_ pasted: String?) {
-        guard let music = pasted.flatMap(FocusMusic.init) else {
-            isNotMusic = true
-            return HapticManager.shared.warning()
-        }
-        isNotMusic = false
-        store.updateSettings { $0.focusMusic = music }
-        HapticManager.shared.success()
     }
 
     // MARK: Listo

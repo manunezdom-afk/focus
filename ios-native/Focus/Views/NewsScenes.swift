@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .apps: AppsScene(isActive: isActive, onTouch: touch)
         case .rest: RestScene(isActive: isActive, onTouch: touch)
         case .school: SchoolScene(isActive: isActive, onTouch: touch)
         case .music: MusicScene(isActive: isActive, onTouch: touch)
@@ -1367,7 +1368,7 @@ private struct SettingsScene: View {
     /// Las opciones de verdad, con un estado de muestra, y dónde parte cada dibujo.
     private static let groups: [(title: String, rows: [Row])] = [
         ("Focus y tú", [(.style, "Directo", -38, 116, -22), (.writing, "Hasta 1 al día", -196, -34, 16), (.about, "Te conoce bien", -46, 68, 34)]),
-        ("Tu día", [(.alerts, "10 min antes", 52, -66, 20), (.connections, "Calendario", -174, 88, -30), (.birthdays, "Ana, el viernes", -124, -96, -14)]),
+        ("Tu día", [(.alerts, "10 min antes", 52, -66, 20), (.birthdays, "Ana, el viernes", -174, 88, -30), (.places, "Casa y trabajo", -124, -96, -14)]),
         ("La app", [(.look, "Azul", -74, -64, 28), (.shortcuts, "Oye, Siri", 14, 56, -18), (.privacy, "Qué se envía", -254, -38, 12)]),
     ]
 
@@ -1933,6 +1934,129 @@ private struct RouteScene: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(12)
             }
+        }
+    }
+}
+
+// MARK: - Tus otras apps
+
+/// Se pide escribiendo y llega la página de esa app, con sus pasos de a uno. Cada app se toca.
+private struct AppsScene: View {
+    private enum App: String, CaseIterable {
+        case spotify = "Spotify", health = "Salud", waze = "Waze"
+
+        var ask: String { self == .waze ? "¿Cómo uso lo de Waze?" : "Conecta \(rawValue)" }
+        var page: SettingsPage { self == .spotify ? .music : self == .health ? .health : .routes }
+        var promise: String {
+            switch self {
+            case .spotify: return "Tu lista se abre sola"
+            case .health: return "Un día más liviano"
+            case .waze: return "El camino, con un toque"
+            }
+        }
+        var steps: [String] {
+            switch self {
+            case .spotify: return ["Copia el enlace de tu lista", "Pégalo en Focus", "Empieza una sesión de foco"]
+            case .health: return ["Toca «Conectar con Salud»", "Duerme con tu reloj", "Si dormiste poco, aliviano tu día"]
+            case .waze: return ["Ponle un lugar a tu actividad", "Toca ese lugar", "Se abre Waze con el destino"]
+            }
+        }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    /// Lo que se escribió, y la página que ya llegó.
+    @State private var asked: App?
+    @State private var opened = App.spotify
+    /// Cuántos pasos se ven.
+    @State private var steps = 0
+    @State private var turn = 0
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack(alignment: .trailing) {
+                if let asked {
+                    Text(asked.ask)
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                        .padding(.horizontal, 16).frame(height: 42)
+                        .background(Theme.Colors.actionGradient, in: Capsule())
+                        .id(asked).transition(.page())
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 42, maxHeight: 42, alignment: .trailing)
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 12) {
+                    Turning(opened) { Image(systemName: opened.page.symbol).font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent) }
+                        .frame(width: 34, height: 34).background(Theme.Colors.focusAccentSoft, in: Circle())
+                    TurningText(opened.promise).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 12)
+                Rectangle().fill(Theme.Colors.border.opacity(0.6)).frame(height: 0.5)
+                ForEach(Array(opened.steps.enumerated()), id: \.offset) { index, step in
+                    HStack(spacing: 14) {
+                        Text("\(index + 1)").font(.footnote.weight(.semibold)).monospacedDigit().foregroundStyle(Theme.Colors.focusAccent).frame(width: 12)
+                        Text(step).font(.footnote).foregroundStyle(Theme.Colors.textPrimary)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(height: 32)
+                    .opacity(steps > index ? 1 : 0)
+                    .offset(x: steps > index || reduceMotion ? 0 : -10)
+                }
+            }
+            .lineLimit(1).minimumScaleFactor(0.75)
+            .padding(.horizontal, 16).padding(.bottom, 6)
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(opened.rawValue): \(opened.promise)")
+            .accessibilityValue(steps == opened.steps.count ? opened.steps.joined(separator: ". ") : "")
+            .accessibilityIdentifier("scene.apps.card")
+            HStack(spacing: 8) {
+                ForEach(App.allCases, id: \.self) { app in
+                    SceneChoice(name: app.rawValue, isOn: (asked ?? opened) == app) {
+                        onTouch()
+                        guard asked != app else { return }
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { asked = app }
+                        turn += 1
+                    }
+                    .accessibilityIdentifier("scene.apps")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) { await go() }
+    }
+
+    private func go() async {
+        guard isActive else { return }
+        isHere = true
+        guard !reduceMotion else {
+            (opened, asked, steps) = (asked ?? opened, asked ?? opened, 3)
+            return
+        }
+        if asked == nil {
+            try? await Task.sleep(for: .seconds(1))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) { asked = opened }
+        }
+        guard let asked, steps < 3 || opened != asked else { return }
+        try? await Task.sleep(for: .seconds(0.5))
+        guard !Task.isCancelled else { return }
+        if opened != asked {
+            withAnimation(.easeOut(duration: 0.18)) { steps = 0 }
+            try? await Task.sleep(for: .seconds(0.2))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.3)) { opened = asked }
+        }
+        for step in (steps + 1)...3 {
+            try? await Task.sleep(for: .seconds(0.3))
+            guard !Task.isCancelled else { return }
+            withAnimation(.spring(duration: 0.45, bounce: 0.15)) { steps = step }
         }
     }
 }

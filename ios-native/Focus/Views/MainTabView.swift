@@ -552,6 +552,7 @@ struct MainTabView: View {
             case .route(let place, let app):
                 guard let there = store.destination(said: place) else { return }
                 route = RouteAsk(place: there, app: app.flatMap { OutsideApps.shared.routes.contains($0) ? $0 : nil })
+            case .page(let page): nav.openSettings(page)
             }
         }
         .modifier(AssistantAnnouncements())

@@ -68,12 +68,14 @@ struct RestedDay: Equatable {
         return RestedDay(slept: nights[today].flatMap { $0 >= 2 ? $0 : nil }, usual: past.count >= 4 ? past[past.count / 2] : nil, workouts: workouts)
     }
 
-    /// Lo que se ve en Ajustes.
-    func summary(now: Date, calendar: Calendar = .current) -> String {
-        let night = slept.map { "Anoche dormiste \(Self.said($0))" + (usual.map { "; lo tuyo son \(Self.said($0))" } ?? "") + "." } ?? "Salud no tiene nada de anoche."
+    /// «Anoche dormiste siete horas y cuarto; lo tuyo son siete horas y media.»
+    var night: String { slept.map { "Anoche dormiste \(Self.said($0))" + (usual.map { "; lo tuyo son \(Self.said($0))" } ?? "") + "." } ?? "Salud no tiene nada de anoche." }
+
+    /// «Esta semana entrenaste dos días.»
+    func training(now: Date, calendar: Calendar = .current) -> String {
         let week = Goals.week(of: now, calendar)
         let days = Set(workouts.filter { $0.span.duration >= RecordedWorkout.shortest && week.contains($0.span.start) }.map { calendar.startOfDay(for: $0.span.start) }).count
-        return days == 0 ? night : "\(night) Esta semana entrenaste \(days == 1 ? "un día" : "\(RestedDay.words(days)) días")."
+        return days == 0 ? "Esta semana no hay entrenamientos." : "Esta semana entrenaste \(days == 1 ? "un día" : "\(RestedDay.words(days)) días")."
     }
 }
 

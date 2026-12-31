@@ -138,6 +138,8 @@
 		D0A7691700000000000000A1 /* QuietDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691700000000000000A2 /* QuietDayView.swift */; };
 		D0A7690600000000000000A1 /* LookView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7690600000000000000A2 /* LookView.swift */; };
 		D0A7691300000000000000A1 /* HealthView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7691300000000000000A2 /* HealthView.swift */; };
+		D0A7700400000000000000A1 /* GuideView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7700400000000000000A2 /* GuideView.swift */; };
+		D0A7700300000000000000A1 /* HowToViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7700300000000000000A2 /* HowToViews.swift */; };
 		D0A763FA00000000000000A1 /* ModeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763FA00000000000000A2 /* ModeView.swift */; };
 		D0A7694600000000000000A1 /* ResearchView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694600000000000000A2 /* ResearchView.swift */; };
 		D0A763F500000000000000A1 /* ErrandsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763F500000000000000A2 /* ErrandsView.swift */; };
@@ -426,6 +428,8 @@
 		D0A7691700000000000000A2 /* QuietDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QuietDayView.swift; sourceTree = "<group>"; };
 		D0A7690600000000000000A2 /* LookView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LookView.swift; sourceTree = "<group>"; };
 		D0A7691300000000000000A2 /* HealthView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HealthView.swift; sourceTree = "<group>"; };
+		D0A7700400000000000000A2 /* GuideView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GuideView.swift; sourceTree = "<group>"; };
+		D0A7700300000000000000A2 /* HowToViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HowToViews.swift; sourceTree = "<group>"; };
 		D0A763FA00000000000000A2 /* ModeView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ModeView.swift; sourceTree = "<group>"; };
 		D0A7694600000000000000A2 /* ResearchView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ResearchView.swift; sourceTree = "<group>"; };
 		D0A763F500000000000000A2 /* ErrandsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ErrandsView.swift; sourceTree = "<group>"; };
@@ -737,6 +741,8 @@
 				D0A7691700000000000000A2 /* QuietDayView.swift */,
 				D0A7690600000000000000A2 /* LookView.swift */,
 				D0A7691300000000000000A2 /* HealthView.swift */,
+				D0A7700400000000000000A2 /* GuideView.swift */,
+				D0A7700300000000000000A2 /* HowToViews.swift */,
 				D0A763FA00000000000000A2 /* ModeView.swift */,
 				D0A7694600000000000000A2 /* ResearchView.swift */,
 				D0A763F500000000000000A2 /* ErrandsView.swift */,
@@ -1196,6 +1202,8 @@
 				D0A7691700000000000000A1 /* QuietDayView.swift in Sources */,
 				D0A7690600000000000000A1 /* LookView.swift in Sources */,
 				D0A7691300000000000000A1 /* HealthView.swift in Sources */,
+				D0A7700400000000000000A1 /* GuideView.swift in Sources */,
+				D0A7700300000000000000A1 /* HowToViews.swift in Sources */,
 				D0A763FA00000000000000A1 /* ModeView.swift in Sources */,
 				D0A7694600000000000000A1 /* ResearchView.swift in Sources */,
 				D0A763F500000000000000A1 /* ErrandsView.swift in Sources */,
@@ -1548,7 +1556,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 138;
+				CURRENT_PROJECT_VERSION = 139;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1581,7 +1589,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 138;
+				CURRENT_PROJECT_VERSION = 139;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1611,7 +1619,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 138;
+				CURRENT_PROJECT_VERSION = 139;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1637,7 +1645,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 138;
+				CURRENT_PROJECT_VERSION = 139;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

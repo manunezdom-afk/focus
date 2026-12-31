@@ -1,17 +1,20 @@
 import Foundation
 
-/// Un pedido que es solo abrir otra app: «Llama a mi mamá», «Llévame al dentista», «Pídeme un Uber a la casa» (pedido del dueño,
-/// 31-12-2026). Lo resuelve el iPhone al instante, sin internet y sin gastar un mensaje. Si trae algo más («llama a Ana mañana»,
-/// «dile a Diego que llego tarde»), se conversa como siempre.
+/// Un pedido que es solo abrir algo: «Llama a mi mamá», «Llévame al dentista», «Pídeme un Uber a la casa», «Conecta Spotify» (pedidos
+/// del dueño, 31-12-2026). Lo resuelve el iPhone al instante, sin internet y sin gastar un mensaje. Si trae algo más («llama a Ana
+/// mañana», «dile a Diego que llego tarde»), se conversa como siempre.
 enum AppDoor: Equatable {
     case reach(Reach)
     /// El lugar como lo dijo, y la app si la nombró.
     case route(String, RouteApp?)
+    /// La página de Ajustes donde se conecta o se explica.
+    case page(SettingsPage)
 
     init?(_ message: String) {
         let text = Self.bare(message)
         guard !text.isEmpty, text.count <= 120, !text.contains("\n") else { return nil }
-        if let found = Self.route(text) { self = found } else if let found = Self.reach(text) { self = found } else { return nil }
+        guard let found = Self.route(text) ?? Self.reach(text) ?? Self.page(text) else { return nil }
+        self = found
     }
 
     // MARK: Leerlo
@@ -82,6 +85,42 @@ enum AppDoor: Equatable {
             let (article, place, app) = index == 0 ? (part(1, of: plain), part(2, of: text), part(3, of: plain)) : (part(2, of: plain), part(3, of: text), part(1, of: plain))
             guard let place = place?.trimmingCharacters(in: .whitespaces), !place.isEmpty, isPlace(place, after: article ?? "") else { return nil }
             return .route((article == "a la" ? "la " : ["al", "a el"].contains(article) ? "el " : "") + place, named(app))
+        }
+        return nil
+    }
+
+    /// «Conecta Spotify», «¿cómo uso lo de Salud?», «pon mi música», «¿cuánto dormí?»: el mensaje es eso y nada más. «Pon música a las 8»,
+    /// «conecta la impresora» o «¿cómo funciona Notion?» se conversan.
+    private static func page(_ text: String) -> AppDoor? {
+        let text = AboutMe.fold(text)
+        func says(_ pattern: String) -> Bool { text.range(of: "^(?:\(pattern))$", options: .regularExpression) != nil }
+        if says(#"(?:(?:dime|sabes|me dices|puedes ver) )?(?:cuanto|cuantas horas|como|que tal) (?:he )?dormi(?:do)?(?: (?:anoche|hoy|ayer|esta (?:noche|semana)))?"#) { return .page(.health) }
+        let asks = #"(?:(?:me |te |se )?(?:quiero|quisiera|necesito|puedes|puedo|podrias|puede) |(?:me ayudas|ayudame) a |(?:como|donde)(?: (?:puedo|me|se|hago para))? )?(?:me |te |se )?"#
+        let connect = asks + #"(?:des)?(?:conect|vincul|sincroni|enlaz)\w*(?: a focus)?(?: (?:a|con|de))? "#
+        let turnOn = asks + #"(?:activ|desactiv|encend|enciend|configur)\w* "#
+        let how = #"(?:como (?:uso|usar|usas|pongo|poner|se (?:usa|pone)|puedo (?:usar|poner)|hago para (?:usar|poner))|donde (?:esta|pongo|encuentro|se pone)|no (?:entiendo|encuentro)|no se (?:como )?(?:usar|poner)|explicame|ensename(?: a usar)?|ayudame con|como (?:funciona|es)|para que (?:sirve|es)) "#
+        let play = #"(?:pon|ponme|poner|quiero poner|puedes poner|abre|abreme|toca|reproduce|prende) (?:(?:algo|un poco) de )?"#
+        let music = #"(?:(?:mi |la |una )?(?:lista|playlist|musica|cuenta) (?:de|en) )?(?:mi |el )?(?:spotify|apple music|youtube music|deezer|tidal|soundcloud|amazon music)|(?:mi |la |una )?(?:musica|playlist|lista de (?:musica|canciones))"#
+        let health = #"(?:la app )?(?:de )?(?:apple )?(?:salud|health)|(?:el |mi )?sueno y (?:el |mi )?ejercicio"#
+        // «¿Cómo funciona…?» de las demás sería preguntar por la app, no por Focus: ahí hace falta «lo de Waze» o «Waze en Focus».
+        let apps: [(names: String, page: SettingsPage, isPlain: Bool)] = [
+            (music, .music, true), (health, .health, true), (#"(?:mi |el )?(?:apple watch|reloj)"#, .health, false),
+            (#"canvas|moodle|blackboard|(?:el |mi )?aula virtual"#, .school, false),
+            (#"(?:(?:mi |el )?calendario de |(?:mi |la )?cuenta de |mi )?google(?: calendar)?"#, .google, false), (#"(?:mi )?(?:gmail|correo)"#, .gmail, false),
+            (#"(?:la app )?(?:de )?(?:mis |los )?recordatorios(?: del iphone)?"#, .reminders, false), (#"(?:mi )?(?:cuenta de )?todoist"#, .todoist, false), (#"(?:mi )?(?:cuenta de )?notion"#, .notion, false),
+            (#"(?:mi |el |mis |los )?calendarios?(?: (?:del (?:iphone|telefono|celular|trabajo)|de (?:apple|outlook|icloud)))?|(?:mi )?outlook|icloud"#, .calendar, false),
+            (#"waze|google maps|uber|moovit"#, .routes, false), (#"(?:mi )?whats ?app|facetime"#, .reach, false),
+            (#"(?:(?:mis |las )?otras |mis |las )?(?:apps|aplicaciones)|(?:mas|otra) (?:apps?|aplicacion)"#, .connections, false),
+        ]
+        for app in apps {
+            let own = "(?:lo|eso|esto) de (?:\(app.names))", inside = "(?: (?:a|con|en) (?:focus|la app|esta app)| aqui)"
+            let asked = says("\(connect)(?:\(own)|\(app.names))\(inside)?") || says("\(how)\(own)\(inside)?") || says("\(how)(?:\(app.names))\(inside)")
+                || app.isPlain && (says("\(turnOn)(?:\(own)|\(app.names))\(inside)?") || says("\(how)(?:\(app.names))"))
+                || app.page == .music && says("\(play)(?:\(app.names))(?: (?:para|mientras) (?:concentrarme|estudiar|estudio|trabajar|trabajo|leer|leo|la sesion(?: de foco)?))?")
+            guard asked else { continue }
+            guard let connector = app.page.connector, !Connector.available.contains(connector) else { return .page(app.page) }
+            // El calendario del iPhone también trae el de Google. Gmail todavía no se puede: eso se conversa.
+            return connector == .google ? .page(.calendar) : nil
         }
         return nil
     }

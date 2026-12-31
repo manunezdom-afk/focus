@@ -37,7 +37,7 @@ final class SettingsUITests: FocusUITestCase {
         openSettings(in: app)
         shot("Ajustes")
         for (id, title) in [("account", "Tu cuenta"), ("personality", "Cómo te habla"), ("writing", "Cuándo te escribe"), ("memories", "Lo que sabe de ti"),
-                            ("mode", "Vacaciones, pruebas o calma"), ("alerts", "Avisos"), ("connections", "Conexiones"), ("birthdays", "Cumpleaños"),
+                            ("mode", "Vacaciones, pruebas o calma"), ("connections", "Conexiones"), ("music", "Tu música"), ("health", "Salud"), ("alerts", "Avisos"), ("birthdays", "Cumpleaños"),
                             ("places", "Tus lugares"), ("look", "Color e ícono"), ("shortcuts", "Siri y botón de acción"), ("privacy", "Privacidad"), ("news", "Novedades")] {
             openRow("settings.\(id)", in: app)
             XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), "\(id) no abre «\(title)»\n" + app.debugDescription)
@@ -46,9 +46,48 @@ final class SettingsUITests: FocusUITestCase {
         }
         shot("Ajustes, abajo")
         XCTAssertTrue(element("settings.version").label.contains("build"))
+    }
+
+    /// «Qué puede hacer Focus»: cada cosa muestra su ejemplo, desde ahí se prueba, y al final está la bienvenida.
+    func testWhatFocusCanDo() {
+        launch(["--home-preview=three"])
+        openSettings("settings.guide", in: app)
+        XCTAssertTrue(app.navigationBars["Qué puede hacer Focus"].waitForExistence(timeout: 20), app.debugDescription)
+        shot("Qué puede hacer Focus")
+        openRow("guide.music", in: app)
+        XCTAssertTrue(element("scene.music.card").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Su ejemplo")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Tu música"].waitForExistence(timeout: 20), app.debugDescription)
+        // Con un solo ejemplo no hay «Siguiente»: se cierra con «Listo».
+        let close = element("news.later")
+        // Justo cuando la página termina de entrar, el simulador a veces pierde el primer toque en «Atrás».
+        for _ in 0..<3 {
+            app.navigationBars.buttons.firstMatch.tap()
+            if close.waitForExistence(timeout: 8) { break }
+        }
+        XCTAssertTrue(close.exists, app.debugDescription)
+        close.tap()
         openRow("settings.tour", in: app)
         XCTAssertTrue(app.buttons["onboarding.close"].waitForExistence(timeout: 20), app.debugDescription)
-        shot("Cómo funciona Focus")
+        shot("La bienvenida otra vez")
+        app.buttons["onboarding.close"].tap()
+        XCTAssertTrue(app.navigationBars["Qué puede hacer Focus"].waitForExistence(timeout: 20), app.debugDescription)
+    }
+
+    /// Conexiones tiene todas las apps, y cada una dice cómo se usa.
+    func testEveryAppSaysHowItIsUsed() {
+        launch(["--home-preview=three", "--connections-preview", "--outside-apps=spotify,waze,comgooglemaps,whatsapp"])
+        openSettings("settings.connections", in: app)
+        shot("Conexiones")
+        for (id, title) in [("links", "Pruebas y entregas"), ("health", "Salud"), ("music", "Tu música"), ("routes", "Cómo llegar"), ("reach", "Llamar y escribir")] {
+            openRow("connections.\(id)", in: app)
+            if id == "links" { XCTAssertTrue(element("links.field").waitForExistence(timeout: 20), app.debugDescription) }
+            else { XCTAssertTrue(app.navigationBars[title].waitForExistence(timeout: 20), "\(id) no abre «\(title)»\n" + app.debugDescription) }
+            shot(title)
+            app.navigationBars.buttons.firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["Conexiones"].waitForExistence(timeout: 20), app.debugDescription)
+        }
     }
 
     /// Quien también lleva el calendario del trabajo: lo de Focus queda ahí, con su nombre o solo como «Ocupado», y se puede dejar.
@@ -237,7 +276,7 @@ final class SettingsUITests: FocusUITestCase {
     func testTheTitleIsReadableAfterChangingTheTheme() {
         launch(["--appearance=light"])
         openSettings(in: app)
-        for (theme, isDark) in [("Oscuro", true), ("Claro", false), ("Oscuro", true), ("Como el iPhone", false)] {
+        for (theme, isDark, opens) in [("Oscuro", true, true), ("Claro", false, false), ("Oscuro", true, false), ("Como el iPhone", false, true)] {
             openRow("settings.appearance", in: app)
             let option = app.buttons[theme].firstMatch
             XCTAssertTrue(option.waitForExistence(timeout: 20), theme)
@@ -245,16 +284,20 @@ final class SettingsUITests: FocusUITestCase {
             check("settings.appearance", says: theme)
             settingsFollow(isDark: isDark, "Tema: \(theme)")
             // Lo que se abre desde ahí salía con el tema anterior.
+            guard opens else { continue }
+            openRow("settings.guide", in: app)
             openRow("settings.tour", in: app)
             let close = app.buttons["onboarding.close"]
             XCTAssertTrue(close.waitForExistence(timeout: 20), app.debugDescription)
-            follows(isDark: isDark, [close], "Cómo funciona Focus, \(theme)")
+            follows(isDark: isDark, [close], "La bienvenida, \(theme)")
             close.tap()
-            XCTAssertTrue(app.buttons["settings.close"].waitForExistence(timeout: 20))
+            backToSettings(in: app)
         }
         // Y con «Como el iPhone», cuando el iPhone cambia solo.
         addTeardownBlock { @MainActor in XCUIDevice.shared.appearance = .light }
         for isDark in [true, false] {
+            // Al volver de la guía, que está arriba, la fila del tema queda fuera de la pantalla: ahí no hay tono que mirar.
+            settled("settings.appearance", in: app)
             XCUIDevice.shared.appearance = isDark ? .dark : .light
             // Hay simuladores que siguen claros aunque se les pida (los de iOS 17.5 y 27.2 en GitHub): ahí no hay qué seguir.
             if !isFollowing(isDark, titleAndTheme), phoneStays(isDark: isDark) { break }
