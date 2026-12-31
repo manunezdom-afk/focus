@@ -444,7 +444,7 @@ struct MainTabView: View {
         .sheet(item: $nav.modeSheet) { sheet in
             NavigationStack {
                 ModeView(start: sheet.start, onTell: nav.write)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cerrar") { nav.modeSheet = nil }.accessibilityIdentifier("mode.close") } }
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { CloseButton("mode.close") { nav.modeSheet = nil } } }
             }
             .environmentObject(nav)
         }

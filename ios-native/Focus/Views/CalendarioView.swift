@@ -36,6 +36,8 @@ struct CalendarioView: View {
     @State private var returns = 0
     /// Cuántas veces se fue a otra pestaña.
     @State private var visit = 0
+    /// El mes que se está mirando en «Mes».
+    @State private var shownMonth = DayClock.shared.today
 
     private struct NewEvent: Identifiable {
         let id = UUID()
@@ -56,6 +58,7 @@ struct CalendarioView: View {
     private static let top = "agenda.top"
     @Namespace private var week
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         NavigationStack {
@@ -71,7 +74,7 @@ struct CalendarioView: View {
                                 .padding(.horizontal, Theme.Spacing.xl)
                                 .accessibilityIdentifier("agenda.saveError")
                         }
-                        FocusPageIntro(title: "Agenda", subtitle: viewMode == .free ? "Tu tiempo libre" : monthYearLabel)
+                        FocusPageIntro(title: "Agenda", subtitle: viewMode == .free ? "Tu tiempo libre" : viewMode == .month ? monthTally : monthYearLabel)
                             .id(Self.top)
                             .padding(.horizontal, Theme.Spacing.xl)
 
@@ -219,7 +222,6 @@ struct CalendarioView: View {
         .pickerStyle(.segmented)
         .frame(minHeight: 44)
         .accessibilityIdentifier("agenda.mode")
-        .padding(.horizontal, 1)
     }
 
     // MARK: - Modes
@@ -250,6 +252,7 @@ struct CalendarioView: View {
                 },
                 // Lo que se repite está puesto un mes adelante; al mirar más lejos, también.
                 onShowMonth: { month in
+                    shownMonth = month
                     if let next = Calendar.current.date(byAdding: .month, value: 1, to: month) { store.fillSeries(through: next) }
                 }
             )
@@ -268,6 +271,14 @@ struct CalendarioView: View {
 
     private var monthYearLabel: String {
         DateFormatters.capitalizeFirst(DateFormatters.monthYear.string(from: selectedDate))
+    }
+
+    /// En «Mes» su nombre ya está en la grilla: arriba va cuánto tiene.
+    private var monthTally: String {
+        guard let month = Calendar.current.dateInterval(of: .month, for: shownMonth) else { return monthYearLabel }
+        let timed = store.agendaWithSystemEvents.filter { $0.status != .cancelled && $0.startTime >= month.start && $0.startTime < month.end }
+        let whole = store.allDayEvents.filter { $0.startTime < month.end && ($0.endTime ?? $0.startTime) > month.start }
+        return "\(Self.tally(timed.count + whole.count)) en \(DateFormatters.month.string(from: month.start))"
     }
 
     // MARK: - Day detail
@@ -295,7 +306,7 @@ struct CalendarioView: View {
     /// Cantidad y duración total de los eventos del día.
     private var dayMetadataLabel: String {
         let events = displayEvents, whole = store.allDay(on: selectedDate).count
-        if events.isEmpty { return whole == 0 ? "Sin eventos agendados." : whole == 1 ? "1 evento, todo el día" : "\(whole) eventos, todo el día" }
+        if events.isEmpty { return whole == 0 ? Self.tally(0) : whole == 1 ? "1 evento, todo el día" : "\(whole) eventos, todo el día" }
         let eventStr = Self.tally(events.count)
 
         let totalMins = events.reduce(0) { acc, e in
@@ -318,17 +329,24 @@ struct CalendarioView: View {
                 EmptyStateView(
                     symbol: "calendar",
                     title: whole.isEmpty ? "Día libre" : "Nada con hora",
-                    message: whole.isEmpty ? "No tienes eventos en este día. Buen momento para foco o descanso." : nil,
                     actionLabel: "Nuevo evento",
                     action: { creating = NewEvent(date: selectedDate) }
                 )
                 // Con algo de todo el día arriba, el botón igual queda a la vista.
-                .frame(minHeight: whole.isEmpty ? 280 : nil)
+                .frame(minHeight: whole.isEmpty ? 240 : nil)
             } else {
-                // Lo que se borra deja su lugar y lo demás sube; lo que vuelve espera a que se lo hagan.
-                VStack(spacing: Theme.Spacing.md) {
-                    ForEach(events) { card($0).transition(.asymmetric(insertion: .page(), removal: .givesItsPlace)) }
+                // Una sola tarjeta, con una línea entre lo uno y lo otro, como en Hoy y en Tareas. Lo que se borra deja su lugar
+                // y lo demás sube; lo que vuelve espera a que se lo hagan.
+                VStack(spacing: 0) {
+                    ForEach(events) { event in
+                        VStack(spacing: 0) {
+                            if event.id != events.first?.id { FocusDivider.row(typeSize.isAccessibilitySize ? 18 : CalendarEventCard.name) }
+                            row(event)
+                        }
+                        .transition(.asymmetric(insertion: .page(), removal: .givesItsPlace))
+                    }
                 }
+                .focusPanel()
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.22), value: events.map(\.id))
             }
             }
@@ -343,7 +361,7 @@ struct CalendarioView: View {
             Menu {
                 Button("Eliminar de Focus", systemImage: "trash", role: .destructive) { delete(event) }
             } label: {
-                Image(systemName: "ellipsis").foregroundStyle(Theme.Colors.textSecondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                MoreMark()
             }
             .accessibilityLabel("Opciones de \(event.title)")
         }
@@ -356,7 +374,7 @@ struct CalendarioView: View {
         if !saved { toast.show(.warning("No pude guardar el cambio. Inténtalo de nuevo.")) }
     }
 
-    private func card(_ event: FocusEvent) -> some View {
+    private func row(_ event: FocusEvent) -> some View {
         // Los del calendario del iPhone se abren, cambian y
         // eliminan aquí mismo; en el Calendario siguen intactos.
         VStack(spacing: 0) {
@@ -374,19 +392,17 @@ struct CalendarioView: View {
                     Button(event.outsideName != nil ? "Eliminar de Focus" : "Eliminar",
                            systemImage: "trash", role: .destructive) { delete(event) }
                 } label: {
-                    Image(systemName: "ellipsis").foregroundStyle(Theme.Colors.textSecondary)
-                        .frame(width: 44, height: 44)
-                        .contentShape(Rectangle())
+                    MoreMark()
                 }
                 .accessibilityLabel("Opciones de \(event.title)")
                 .accessibilityIdentifier("event.options.\(event.id.uuidString)")
             }
             .padding(.trailing, 4)
             if let link = event.link {
-                EventLinkButton(link: link).padding([.horizontal, .bottom], 14)
+                EventLinkButton(link: link)
+                    .padding(.leading, typeSize.isAccessibilitySize ? 14 : CalendarEventCard.name).padding(.trailing, 14).padding(.bottom, 14)
             }
         }
-        .focusPanel()
         .asksWhichToDelete($deletingSeries, of: event)
     }
 
@@ -416,12 +432,13 @@ struct CalendarioView: View {
                 }
                 .padding(.vertical, 2)
             }
-            // De borde a borde: los días que siguen se desvanecen en vez de cortarse.
+            // De borde a borde: los días que siguen se desvanecen en vez de cortarse. Del que quedó atrás no asoma su número.
             .contentMargins(.horizontal, Theme.Spacing.xl, for: .scrollContent)
             .scrollClipDisabled()
             .mask {
                 HStack(spacing: 0) {
-                    LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing).frame(width: Theme.Spacing.xl)
+                    LinearGradient(stops: [.init(color: .clear, location: 0.35), .init(color: .black, location: 1)], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: Theme.Spacing.xl)
                     Color.black
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: Theme.Spacing.xl)
                 }
@@ -510,6 +527,8 @@ private struct DayLoad: View {
 // MARK: - Event card
 
 private struct CalendarEventCard: View {
+    /// Dónde empieza el nombre: a la misma distancia del borde que en Hoy y en Tareas.
+    static let name: CGFloat = 60
     let event: FocusEvent
     @EnvironmentObject private var store: FocusDataStore
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
@@ -518,12 +537,14 @@ private struct CalendarEventCard: View {
     private var layout: AnyLayout {
         dynamicTypeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-            : AnyLayout(HStackLayout(alignment: .top, spacing: 14))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: Self.name - 42))
     }
 
     private var isDone: Bool { event.status == .done }
 
-    private var time: some View { Text(event.timeRangeLabel).font(.subheadline.weight(.semibold).monospacedDigit()) }
+    private var time: some View {
+        Text(event.timeRangeLabel).font(.subheadline.weight(.semibold).monospacedDigit()).foregroundStyle(Theme.Colors.textSecondary)
+    }
 
     @ViewBuilder private var length: some View {
         let rule = store.repeatRule(of: event)
@@ -539,7 +560,7 @@ private struct CalendarEventCard: View {
         layout {
             ActivityArtView(art: event.art, tint: event.artColor, size: 24)
                 .opacity(isDone ? 0.5 : 1)
-            VStack(alignment: .leading, spacing: 6) {
+            VStack(alignment: .leading, spacing: 4) {
                 // Si no caben lado a lado, cuánto dura va debajo: la hora se partía, y con letra muy grande el punto de «a. m.» caía solo.
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) { time.fixedSize(); length.fixedSize() }
@@ -549,7 +570,7 @@ private struct CalendarEventCard: View {
                     .font(.body.weight(.medium))
                     .strikethrough(event.status == .done)
                 if let subtitle = event.subtitle, !subtitle.isEmpty {
-                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                    Text(subtitle).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                 }
                 if let place = event.shownPlace { ActivityNote(place, "mappin") }
                 if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }
@@ -564,7 +585,7 @@ private struct CalendarEventCard: View {
         }
         .foregroundStyle(Theme.Colors.textPrimary)
         .multilineTextAlignment(.leading)
-        .padding(20)
+        .padding(.horizontal, 18).padding(.vertical, dynamicTypeSize.isAccessibilitySize ? 16 : 12)
         .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityHint("Abre el evento para verlo o editarlo")
@@ -1041,6 +1062,8 @@ private struct MonthGridView: View {
                 .accessibilityIdentifier("agenda.nextMonth")
             }
 
+            .padding(.leading, 4)
+
             // Son siete columnas: con letra más grande los números se tocaban y el día elegido se partía en dos.
             Group {
                 // Encabezado de días de la semana (L M M J V S D).
@@ -1064,7 +1087,7 @@ private struct MonthGridView: View {
             }
             .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         }
-        .padding(Theme.Spacing.md)
+        .padding(14)
         .focusPanel()
         // El día también cambia desde fuera: al guardar un evento de otro mes.
         .onChange(of: anchorDate) { monthOffset = 0 }

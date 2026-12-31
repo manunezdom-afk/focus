@@ -33,6 +33,8 @@ enum Theme {
         // Saturated fills keep white button labels legible in either appearance.
         static var actionGradient: LinearGradient { LinearGradient(colors: [chosen.action, chosen.actionEnd], startPoint: .leading, endPoint: .trailing) }
         static var actionFill: Color { chosen.action }
+        /// Un interruptor encendido. En oscuro el acento es pálido, y el botón blanco encima casi no se distinguía.
+        static var switchOn: Color { chosen.on }
         static var textOnAccent: Color { chosen.ink }
         static var ambientBlue: Color { chosen.glow }
         static var ambientIris: Color { chosen.halo }
@@ -113,7 +115,7 @@ enum Theme {
         /// guarda para siempre lo que resolvió para cada `UIColor`: cada color trae los suyos y lo ya dibujado se dibuja otra
         /// vez (`FocusLook.redraw`). Por eso los que dependen de él son `var` y no `let`.
         private struct Chosen {
-            let accent, second, action, actionEnd, ink, glow, halo, tint, quiet: Color
+            let accent, second, action, actionEnd, on, ink, glow, halo, tint, quiet: Color
 
             /// `nil`: el que tenga puesto la pantalla.
             init(_ palette: FocusPalette?) {
@@ -127,6 +129,7 @@ enum Theme {
                 second = tone(\.second)
                 action = tone { ($0.action.0, $0.action.0) }
                 actionEnd = tone { ($0.action.1, $0.action.1) }
+                on = tone { ($0.accent.light, FocusPalette.between($0.accent.dark, $0.action.0)) }
                 ink = tone { (0xFFFFFF, $0.ink) }
                 glow = tone(\.glow)
                 halo = tone(\.halo)
@@ -278,7 +281,7 @@ extension View {
     /// Lo que está pasando ahora: la misma tarjeta, con la luz del color elegido.
     func focusHighlight() -> some View {
         background {
-            let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous)
             shape.fill(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0.17), Theme.Colors.novaAccent.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay { shape.strokeBorder(LinearGradient(colors: [Theme.Colors.light, Theme.Colors.focusAccent.opacity(0.14)], startPoint: .top, endPoint: .bottom), lineWidth: 1) }
         }
@@ -314,7 +317,8 @@ struct FocusProgressLine: View {
 /// Casi lisa y con un filo delgado; la sombra es solo de lo que flota. En una lista cada fila es una parte de la
 /// misma tarjeta: `first` y `last` dicen qué bordes le tocan.
 struct FocusPanel: View {
-    static let radius: CGFloat = 22
+    /// La esquina de todas las tarjetas: la misma que las listas del iPhone desde iOS 26, que se ven al lado.
+    static let radius: CGFloat = 26
     @Environment(\.colorSchemeContrast) private var contrast
     var first = true
     var last = true
@@ -654,7 +658,14 @@ extension View {
 /// iOS 18.6. Desde iOS 26 ya no pasa.
 private struct TapSwitches: ViewModifier {
     func body(content: Content) -> some View {
-        if #available(iOS 26.0, *) { content } else { content.toggleStyle(TapSwitchStyle()) }
+        if #available(iOS 26.0, *) { content.toggleStyle(SwitchStyle()) } else { content.toggleStyle(TapSwitchStyle()) }
+    }
+}
+
+/// El del iPhone, con el color de un interruptor encendido. El de la página es para sus letras y sus botones.
+private struct SwitchStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Toggle(configuration).toggleStyle(.switch).tint(Theme.Colors.switchOn)
     }
 }
 
@@ -666,7 +677,7 @@ private struct TapSwitchStyle: ToggleStyle {
         HStack(spacing: 8) {
             configuration.label.frame(maxWidth: .infinity, alignment: .leading)
             Toggle(isOn: .constant(configuration.isOn)) { EmptyView() }
-                .toggleStyle(.switch).labelsHidden()
+                .toggleStyle(.switch).labelsHidden().tint(Theme.Colors.switchOn)
                 .animation(.default, value: configuration.isOn)
                 .allowsHitTesting(false)
                 // El dedo tiene 44 puntos de alto y la fila mide lo mismo que con el del iPhone.

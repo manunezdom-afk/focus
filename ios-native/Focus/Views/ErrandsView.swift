@@ -18,7 +18,7 @@ struct ErrandsPage: View {
     /// Las que muestran todas sus opciones.
     @State private var whole: Set<UUID> = []
 
-    private static let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+    private static let shape = RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous)
     /// Las opciones que se ven sin pedir más.
     private static let glance = 4
 
@@ -83,7 +83,7 @@ struct ErrandsPage: View {
             ChipFlow(spacing: 8) {
                 ForEach(ErrandIdea.all(for: store.birthdayBook, now: now)) { idea in
                     Button { write(ErrandDraft(text: idea.start)) } label: {
-                        Label(idea.title, systemImage: idea.symbol)
+                        Label { Text(idea.title) } icon: { Image(systemName: idea.symbol).foregroundStyle(Theme.Colors.focusAccent) }
                             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                             .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
                             .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
@@ -158,7 +158,7 @@ struct ErrandsPage: View {
     private func frame<Content: View>(_ errand: Errand, calls: Bool = false, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .top, spacing: 12) {
-                Image(systemName: Errands.symbol(errand)).font(.body).foregroundStyle(Theme.Colors.focusAccent)
+                Image(systemName: Errands.symbol(errand)).font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent)
                     .iconColumn().padding(.top, 1).accessibilityHidden(true)
                 Text(errand.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -231,7 +231,7 @@ struct ErrandsPage: View {
     private func closedCard(_ errand: Errand) -> some View {
         Button { withAnimation(change) { opened = errand.id } } label: {
             HStack(spacing: 14) {
-                Image(systemName: Errands.symbol(errand)).font(.body).foregroundStyle(Theme.Colors.focusAccent)
+                Image(systemName: Errands.symbol(errand)).font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent)
                     .iconColumn().accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(errand.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
@@ -240,8 +240,7 @@ struct ErrandsPage: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
-                    .accessibilityHidden(true)
+                RowArrow("chevron.down")
             }
             .padding(.horizontal, 16).padding(.vertical, 14)
             .focusPanel()
@@ -299,7 +298,7 @@ struct ErrandsPage: View {
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary).accessibilityHidden(true)
+                RowArrow()
             }
             .padding(.vertical, 12)
             .contentShape(Rectangle())
@@ -444,7 +443,7 @@ struct ErrandsPage: View {
 
     private func watchRow(_ errand: Errand) -> some View {
         HStack(spacing: 14) {
-            Image(systemName: "eye").font(.body).foregroundStyle(Theme.Colors.focusAccent)
+            Image(systemName: "eye").font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent)
                 .iconColumn().accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(errand.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
@@ -458,8 +457,7 @@ struct ErrandsPage: View {
                 if let link = errand.options.first?.source.link { Link(destination: link) { Label("Abrir la página", systemImage: "arrow.up.right") } }
                 Button("Dejar de vigilar", systemImage: "eye.slash", role: .destructive) { withAnimation(change) { _ = store.closeErrand(errand.id) } }
             } label: {
-                Image(systemName: "ellipsis").font(.body).foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                MoreMark()
             }
             .accessibilityLabel("Opciones de \(errand.title)")
             .accessibilityIdentifier("errand.watch.options")

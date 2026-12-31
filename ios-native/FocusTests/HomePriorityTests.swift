@@ -46,7 +46,7 @@ final class HomePriorityTests: XCTestCase {
         XCTAssertEqual(plan.hiddenTaskCount, 0, "Lo que nadie fechó no espera escondido en Hoy: está en Tareas")
         XCTAssertFalse(plan.items.contains { $0.taskID == someday.id || $0.taskID == futureHigh.id || $0.taskID == done.id })
         // La hora, con el reloj del iPhone: la misma que dice la tarea en Tareas.
-        XCTAssertEqual(plan.items.map(\.reason), ["Atrasada", "Para hoy · \(clock(dueAtFive))", "Prioridad alta"])
+        XCTAssertEqual(plan.items.map(\.reason), ["Atrasada", clock(dueAtFive), "Prioridad alta"])
     }
 
     func testMergesOverdueReminderAndDoesNotRepeatTaskAlreadyInTodaysAgenda() throws {
@@ -270,7 +270,7 @@ final class HomePriorityTests: XCTestCase {
         task.move(to: now, calendar: calendar)
         XCTAssertEqual(task.dueDate, try date(day: 9))
         XCTAssertEqual(task.dueTime, try date(day: 9, hour: 18))
-        XCTAssertEqual(HomePriorityPlanner.makePlan(tasks: [task], events: [], now: now, calendar: calendar).items.map(\.reason), ["Para hoy · \(clock(try date(day: 9, hour: 18)))"])
+        XCTAssertEqual(HomePriorityPlanner.makePlan(tasks: [task], events: [], now: now, calendar: calendar).items.map(\.reason), [clock(try date(day: 9, hour: 18))], "Está en Hoy: basta la hora")
         // Las que quedaron con la fecha vieja en la hora también se leen bien.
         task.dueTime = try date(day: 3, hour: 18)
         XCTAssertEqual(HomePriorityPlanner.makePlan(tasks: [task], events: [], now: now, calendar: calendar).items.map(\.tone), [.today])

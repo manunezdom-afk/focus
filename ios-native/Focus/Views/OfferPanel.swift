@@ -77,12 +77,10 @@ struct OfferPanel<Mark: View, Content: View>: View {
             // Con una sola línea, el nombre queda a la altura del dibujo.
             .padding(.top, 2)
             if let fold {
-                Image(systemName: fold.leadsElsewhere ? "chevron.right" : "chevron.down")
-                    .font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
+                RowArrow(fold.leadsElsewhere ? "chevron.right" : "chevron.down")
                     .rotationEffect(.degrees(isOpen ? 180 : 0))
                     .padding(.top, 6)
                     .leavesRoomForWords()
-                    .accessibilityHidden(true)
             }
         }
     }

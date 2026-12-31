@@ -151,8 +151,10 @@ struct OnboardingView: View {
                 .foregroundStyle(Theme.Colors.textPrimary)
             Spacer(minLength: 12)
             if mode == .replay {
-                Button(action: onClose) { Text("Cerrar").focusTapTarget() }
-                    .font(.subheadline.weight(.medium))
+                Button(action: onClose) { CloseMark() }.buttonStyle(.plain)
+                    // El círculo termina donde terminan las tarjetas.
+                    .padding(.trailing, -6)
+                    .accessibilityLabel("Cerrar")
                     .accessibilityIdentifier("onboarding.close")
             } else {
                 ZStack {
@@ -712,8 +714,8 @@ struct OnboardingView: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous)
             .strokeBorder(recommended ? Theme.Colors.focusAccent.opacity(0.45) : Theme.Colors.border.opacity(0.65),
                           lineWidth: recommended ? 1.5 : 0.5))
         .accessibilityElement(children: .combine)
@@ -1002,8 +1004,8 @@ private struct OnboardingProposalDemo: View {
         }
         .padding(18)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous)
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous)
             .strokeBorder(Theme.Colors.novaAccent.opacity(0.28), lineWidth: 1))
         .accessibilityElement(children: .contain)
     }

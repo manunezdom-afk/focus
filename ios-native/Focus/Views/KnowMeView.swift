@@ -87,8 +87,7 @@ struct KnowMeView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) {
-            Button("Cerrar") { if hasChanges { writing = false; asksToKeep = true } else { dismiss() } }
-                .accessibilityIdentifier("know.close")
+            CloseButton("know.close") { if hasChanges { writing = false; asksToKeep = true } else { dismiss() } }
         }
         ToolbarItem(placement: .principal) {
             if questions > 1, page != .end {

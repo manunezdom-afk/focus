@@ -76,7 +76,7 @@ struct ModeView: View {
                 Button { choose(option) } label: {
                     HStack(spacing: 8) {
                         HStack(spacing: 14) {
-                            Image(systemName: option.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26)
+                            Image(systemName: option.symbol).font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(option.name).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                                 Text(option.summary).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)

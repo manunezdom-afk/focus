@@ -91,7 +91,7 @@ private struct SessionStart: View {
                 length
                 if minutes >= FocusSession.restsFrom { breaks }
             }
-            .padding(.horizontal, 24).padding(.top, 8).padding(.bottom, 20)
+            .padding(.horizontal, 20).padding(.top, 8).padding(.bottom, 20)
         }
         .modifier(ReadableTitleBar())
         .scrollDismissesKeyboard(.interactively)
@@ -109,7 +109,7 @@ private struct SessionStart: View {
     private var field: some View {
         HStack(spacing: 12) {
             let art = ActivityArt.of(title, kind: "foco")
-            Image(systemName: title.isEmpty ? "timer" : art.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26).accessibilityHidden(true)
+            Image(systemName: title.isEmpty ? "timer" : art.symbol).font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent).iconColumn(26).accessibilityHidden(true)
             TextField(dynamicTypeSize >= .xxxLarge ? "Estudiar, leer…" : "Estudiar, leer, un informe…", text: $title, axis: .vertical)
                 .lineLimit(1...3)
                 .focused($isWriting)
@@ -209,7 +209,7 @@ private struct SessionStart: View {
                 TurningText(plan).font(.footnote).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .tint(Theme.Colors.focusAccent).tapSwitches()
+        .tapSwitches()
         .padding(.horizontal, 16).padding(.vertical, 12)
         .focusPanel()
         .accessibilityIdentifier("session.rests")
@@ -243,7 +243,7 @@ private struct SessionStart: View {
             .multilineTextAlignment(.center)
             .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
         .focusBottomFade()
     }
 
@@ -271,7 +271,7 @@ private struct SessionStart: View {
                 .lineLimit(dynamicTypeSize >= .xLarge ? nil : 3)
                 .foregroundStyle(isOn ? Color.white : Theme.Colors.textPrimary)
                 .padding(.horizontal, 15).padding(.vertical, 9).frame(minHeight: 44)
-                .background(isOn ? Theme.Colors.actionFill : Theme.Colors.surface.opacity(0.8), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                .background(isOn ? AnyShapeStyle(Theme.Colors.actionGradient) : AnyShapeStyle(Theme.Colors.surface.opacity(0.8)), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(isOn ? .clear : Theme.Colors.border.opacity(0.7), lineWidth: 1) }
                 .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
@@ -310,7 +310,7 @@ private struct SessionRunning: View {
                     }
                 }
                 .frame(maxWidth: .infinity, minHeight: area.size.height)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
             }
             .modifier(ReadableTitleBar())
             .scrollBounceBehavior(.basedOnSize)
@@ -375,7 +375,7 @@ private struct SessionRunning: View {
             Button { change(session.isPaused ? .resume : .pause) } label: { Text(session.isPaused ? "Seguir" : "Pausar") }
                 .buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("session.toggle")
         }
-        .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
+        .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
         .focusBottomFade()
     }
 
@@ -433,7 +433,7 @@ private struct SessionDone: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: area.size.height)
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20)
             }
             .modifier(ReadableTitleBar())
             .scrollBounceBehavior(.basedOnSize)
@@ -449,7 +449,7 @@ private struct SessionDone: View {
                 .buttonStyle(.plain).tapsOnly().accessibilityIdentifier("session.again")
                 Button(action: onLeave) { Text("Listo") }.buttonStyle(FocusPrimaryButtonStyle()).accessibilityIdentifier("session.done")
             }
-            .padding(.horizontal, 24).padding(.top, 10).padding(.bottom, 12)
+            .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 12)
             .focusBottomFade()
         }
         .onAppear {
@@ -468,7 +468,7 @@ private struct SessionDone: View {
             }
             .padding(.horizontal, 18).padding(.vertical, 8).frame(minHeight: 56)
             .focusPanel()
-            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
         }
         .buttonStyle(.plain).tapsOnly()
         .accessibilityIdentifier("session.task")

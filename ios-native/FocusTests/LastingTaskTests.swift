@@ -43,11 +43,11 @@ final class LastingTaskTests: XCTestCase {
 
     func testWhileItLastsItIsOfTodayAndNotLate() throws {
         let trip = try hotel(), study = FocusTask(title: "Estudiar química, hasta el sábado 16", dueDate: try date(9))
-        func reasons(_ day: Int) throws -> [String] {
+        func reasons(_ day: Int) throws -> [String?] {
             HomePriorityPlanner.makePlan(tasks: [trip, study], events: [], now: try date(day, 11), calendar: calendar).items.map(\.reason)
         }
         XCTAssertEqual(try reasons(8), [], "Todavía no empieza")
-        XCTAssertEqual(try reasons(9), ["Para hoy", "Para hoy"])
+        XCTAssertEqual(try reasons(9), [nil, nil], "Empieza hoy: en Hoy no hace falta decirlo")
         XCTAssertEqual(try reasons(12), ["En curso", "En curso"]); XCTAssertEqual(try reasons(16), ["En curso", "En curso"], "Su último día también cuenta")
         XCTAssertEqual(try reasons(17), ["Atrasada"], "El viaje terminó; lo que había que estudiar sigue pendiente")
         XCTAssertTrue(trip.isForToday(try date(16, 11), calendar: calendar)); XCTAssertFalse(trip.isForToday(try date(17, 11), calendar: calendar))

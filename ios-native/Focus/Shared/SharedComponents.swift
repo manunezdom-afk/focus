@@ -29,6 +29,9 @@ enum DateFormatters {
         return f
     }()
 
+    /// "diciembre"
+    static let month = written("LLLL")
+
     /// "Lun" / "Mar" / "Mié" (uppercased al usar)
     static let weekdayShort: DateFormatter = {
         let f = DateFormatter()
@@ -702,6 +705,64 @@ struct Apart<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View { content() }
+}
+
+// MARK: - Piezas chicas, iguales en todas las pantallas
+
+/// Una hora escrita en grande, con «a. m.» más chico, como el reloj del iPhone. Con el de 24 horas no hay nada que achicar.
+struct HourText: View {
+    private let hour: AttributedString
+
+    init(_ date: Date, half: Font) {
+        var hour = date.formatted(.dateTime.hour().minute().attributed)
+        let halves = hour.runs.filter { $0.dateField == .amPM }.map(\.range)
+        for range in halves { hour[range].swiftUI.font = half }
+        self.hour = hour
+    }
+
+    var body: some View { Text(hour) }
+}
+
+/// La flecha de una fila: que se abre ahí mismo o que lleva a otra parte. Chica, y del mismo gris que en las listas del iPhone.
+struct RowArrow: View {
+    private let name: String
+
+    init(_ name: String = "chevron.right") { self.name = name }
+
+    var body: some View {
+        Image(systemName: name).font(.caption.weight(.semibold)).foregroundStyle(Color(uiColor: .tertiaryLabel)).accessibilityHidden(true)
+    }
+}
+
+/// Los tres puntos que abren lo que se puede hacer con una fila.
+struct MoreMark: View {
+    var body: some View {
+        Image(systemName: "ellipsis").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+            .frame(width: 44, height: 44).contentShape(Rectangle())
+    }
+}
+
+/// La misma equis en una pantalla sin barra de arriba, como las novedades.
+struct CloseMark: View {
+    var body: some View {
+        Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.Colors.textSecondary)
+            .frame(width: 32, height: 32).background(Theme.Colors.surfaceHigh, in: Circle())
+            .focusTapTarget(minWidth: 44)
+    }
+}
+
+/// La equis que cierra una hoja, en su barra de arriba.
+struct CloseButton: View {
+    let identifier: String
+    let close: () -> Void
+
+    init(_ identifier: String, close: @escaping () -> Void) { (self.identifier, self.close) = (identifier, close) }
+
+    var body: some View {
+        Button(action: close) { Image(systemName: "xmark") }
+            .accessibilityLabel("Cerrar").accessibilityIdentifier(identifier)
+    }
 }
 
 // MARK: - Listas y formularios
@@ -1749,7 +1810,7 @@ struct ActivityNote: View {
             Image(systemName: symbol).iconColumn(13).accessibilityHidden(true)
             Text(text).fixedSize(horizontal: false, vertical: true)
         }
-        .font(.caption).foregroundStyle(.secondary)
+        .font(.caption).foregroundStyle(Theme.Colors.textSecondary)
     }
 }
 

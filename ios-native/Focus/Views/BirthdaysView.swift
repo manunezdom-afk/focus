@@ -53,8 +53,7 @@ struct BirthdaysView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
-                            .accessibilityHidden(true)
+                        RowArrow()
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())

@@ -88,7 +88,7 @@ struct NovaView: View {
             .sheet(isPresented: $showMemory) {
                 NavigationStack {
                     AboutMeView(onAsk: canAsk ? { showMemory = false; ask($0) } : nil)
-                        .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { showMemory = false } } }
+                        .toolbar { ToolbarItem(placement: .topBarTrailing) { CloseButton("memory.close") { showMemory = false } } }
                 }
             }
             .sheet(isPresented: $showQuestions) { KnowMeView(onAsk: canAsk ? { ask($0) } : nil) }
@@ -373,7 +373,7 @@ struct ConversationDay: Identifiable, Equatable {
         }
     }
 
-    /// «Hoy», «Ayer» o «Lunes 21 de diciembre».
+    /// «Hoy», «Ayer» o «Lunes 21 de diciembre». El año, solo si queda lejos: en enero, «Jueves 31 de diciembre» se entiende.
     static func title(_ day: Date, now: Date, calendar: Calendar = .current) -> String {
         if calendar.isDate(day, inSameDayAs: now) { return "Hoy" }
         if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(day, inSameDayAs: yesterday) { return "Ayer" }
@@ -381,7 +381,8 @@ struct ConversationDay: Identifiable, Equatable {
         format.calendar = calendar
         format.timeZone = calendar.timeZone
         format.locale = Locale(identifier: "es")
-        format.dateFormat = calendar.isDate(day, equalTo: now, toGranularity: .year) ? "EEEE d 'de' MMMM" : "d 'de' MMMM 'de' yyyy"
+        let isNear = calendar.isDate(day, equalTo: now, toGranularity: .year) || abs(calendar.days(from: now, to: day)) <= 180
+        format.dateFormat = isNear ? "EEEE d 'de' MMMM" : "d 'de' MMMM 'de' yyyy"
         let text = format.string(from: day)
         return text.prefix(1).uppercased() + text.dropFirst()
     }
@@ -466,8 +467,7 @@ struct FocusStartersView: View {
         Button { onPick(starter) } label: {
             HStack(spacing: 14) {
                 Image(systemName: starter.symbol)
-                    .font(.body)
-                    .foregroundStyle(Theme.Colors.focusAccent)
+                    .font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent)
                     .iconColumn()
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
@@ -495,7 +495,7 @@ struct FocusStartersView: View {
 
     private func chipLabel(_ title: String, _ symbol: String) -> some View {
         HStack(spacing: 7) {
-            if showsSymbols { Image(systemName: symbol).accessibilityHidden(true) }
+            if showsSymbols { Image(systemName: symbol).foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true) }
             Text(title)
         }
             .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
@@ -531,7 +531,7 @@ private struct NovaConversationEntry: View {
                     }
                 }
                 .padding(.horizontal, 16).padding(.vertical, 12)
-                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20))
+                .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             }
         } else {
             HStack(alignment: .top, spacing: 10) {
@@ -716,7 +716,8 @@ private struct ProposalLineRow: View {
             }
             .monospacedDigit().lineLimit(1).minimumScaleFactor(0.8)
         } else {
-            Image(systemName: symbol).foregroundStyle(tint)
+            // El color de la actividad lo lleva su dibujo, al lado.
+            Image(systemName: symbol).foregroundStyle(line.kind == .removal ? Theme.Colors.danger : Theme.Colors.focusAccent)
         }
     }
 }
@@ -1188,8 +1189,8 @@ struct NovaFeedbackView: View {
                 }
                 .padding(16)
                 // Lisa: el degradado de la pantalla no pasa por detrás de las letras.
-                .background(Theme.Colors.surfaceTinted, in: RoundedRectangle(cornerRadius: 22))
-                .overlay(RoundedRectangle(cornerRadius: 22).strokeBorder(Theme.Colors.focusAccent.opacity(0.25), lineWidth: 1))
+                .background(Theme.Colors.surfaceTinted, in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous).strokeBorder(Theme.Colors.focusAccent.opacity(0.25), lineWidth: 1))
                 .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("nova.proposal")
                 .contextMenu {
@@ -1393,8 +1394,8 @@ struct NovaFeedbackView: View {
             }
         }
         .padding(16)
-        .background(Theme.Colors.novaAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+        .background(Theme.Colors.novaAccent.opacity(0.08), in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous)
             .strokeBorder(Theme.Colors.novaAccent.opacity(0.22), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("hilante.initiative")
@@ -1465,8 +1466,8 @@ struct NovaFeedbackView: View {
             }
         }
         .padding(16)
-        .background(Theme.Colors.surface.opacity(0.9), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous)
+        .background(Theme.Colors.surface.opacity(0.9), in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous)
             .strokeBorder(Theme.Colors.focusAccent.opacity(0.22), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("capture.gate")
@@ -1499,8 +1500,8 @@ struct NovaFeedbackView: View {
             }
         }
         .padding(16)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20))
-        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(Theme.Colors.danger.opacity(0.35), lineWidth: 1))
+        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous).strokeBorder(Theme.Colors.danger.opacity(0.35), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("nova.error")
     }

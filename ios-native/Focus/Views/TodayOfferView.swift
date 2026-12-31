@@ -66,7 +66,7 @@ struct TodayOfferView: View {
     var body: some View {
         switch offer {
         case .lateDay:
-            OfferPanel(title: "¿Se te atrasó el día?", detail: "Mira cómo puede quedar lo que falta de hoy.", identifier: "today.lateDay",
+            OfferPanel(title: "¿Se te atrasó el día?", detail: "Mira cómo puede quedar.", identifier: "today.lateDay",
                        fold: Fold(leadsElsewhere: true) { nav.openLateDay() }) { Image(systemName: "clock.arrow.circlepath") } content: { EmptyView() }
         case .clash:
             if let clash = board.clash {

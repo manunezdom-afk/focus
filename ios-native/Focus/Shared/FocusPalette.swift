@@ -72,6 +72,15 @@ enum FocusPalette: String, CaseIterable, Identifiable {
         Color(uiColor: UIColor { rgb($0.userInterfaceStyle == .dark ? tone.dark : tone.light) })
     }
 
+    /// El tono a mitad de camino entre dos.
+    static func between(_ one: Int, _ other: Int) -> Int {
+        [16, 8, 0].reduce(0) { tone, shift in
+            // En Swift `<<` va antes que `/`: sin separarlos, el tono salía azul puro.
+            let half = (((one >> shift) & 0xFF) + ((other >> shift) & 0xFF)) / 2
+            return tone | (half << shift)
+        }
+    }
+
     static func rgb(_ value: Int) -> UIColor {
         UIColor(red: CGFloat((value >> 16) & 0xFF) / 255, green: CGFloat((value >> 8) & 0xFF) / 255, blue: CGFloat(value & 0xFF) / 255, alpha: 1)
     }

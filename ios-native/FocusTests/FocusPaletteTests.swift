@@ -48,6 +48,19 @@ final class FocusPaletteTests: XCTestCase {
         }
     }
 
+    /// El botón blanco de un interruptor encendido tiene que distinguirse, y el interruptor, de su tarjeta.
+    func testASwitchThatIsOnIsSeen() {
+        XCTAssertEqual(FocusPalette.between(0xA7BBFF, 0x3355CE), 0x6D88E6)
+        XCTAssertEqual(FocusPalette.between(0x000000, 0xFFFFFF), 0x7F7F7F)
+        for palette in FocusPalette.allCases {
+            for dark in [false, true] {
+                let place = "\(palette.name), \(dark ? "oscuro" : "claro")", on = resolved(Theme.Colors.switchOn, palette, dark: dark)
+                XCTAssertGreaterThanOrEqual(contrast([1, 1, 1], on), 2.8, place)
+                XCTAssertGreaterThanOrEqual(contrast(on, resolved(Theme.Colors.surface, palette, dark: dark)), 4.5, place)
+            }
+        }
+    }
+
     func testBlueIsExactlyTheOneFromBefore() {
         XCTAssertEqual(FocusPalette.blue.tones.accent.light, 0x3554CC)
         XCTAssertEqual(FocusPalette.blue.tones.accent.dark, 0xA7BBFF)

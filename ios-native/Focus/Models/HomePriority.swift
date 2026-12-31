@@ -16,7 +16,8 @@ struct HomePriorityPlan {
         }
 
         let content: Content
-        let reason: String
+        /// Por qué está ahí o a qué hora. Nada si solo es de hoy: eso ya lo dice la pantalla, y se leía debajo de cada una.
+        let reason: String?
         let tone: Tone
 
         var id: String {
@@ -177,10 +178,10 @@ enum HomePriorityPlanner {
                         title: task.title
                     )
                 }
-                let time = dueAt.map { " · \(clock($0))" } ?? ""
-                let high = task.priority == .alta ? " · prioridad alta" : ""
+                let time = dueAt.map(clock), isHigh = task.priority == .alta
                 return RankedItem(
-                    item: .init(content: .task(task), reason: "Para hoy\(time)\(high)", tone: .today),
+                    item: .init(content: .task(task), reason: isHigh ? time.map { "\($0) · prioridad alta" } ?? "Prioridad alta" : time,
+                                tone: isHigh ? .important : .today),
                     tier: 1,
                     // La fecha sin hora da margen hasta el fin del día.
                     date: dueAt ?? startOfTomorrow,

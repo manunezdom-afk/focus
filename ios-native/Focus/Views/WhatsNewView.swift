@@ -274,11 +274,11 @@ struct WhatsNewView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary).accessibilityHidden(true)
+                        RowArrow()
                     }
                     .padding(14)
-                    .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
                 }
                 .buttonStyle(.plain).tapsOnly()
                 .accessibilityIdentifier("news.\(connector.rawValue)")
@@ -318,12 +318,7 @@ struct WhatsNewView: View {
             } else {
                 Spacer(minLength: 0)
             }
-            Button(action: close) {
-                Image(systemName: "xmark").font(.footnote.weight(.bold)).foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(width: 32, height: 32).background(Theme.Colors.surfaceHigh, in: Circle())
-                    .focusTapTarget(minWidth: 44)
-            }
-            .buttonStyle(.plain).tapsOnly()
+            Button(action: close) { CloseMark() }.buttonStyle(.plain).tapsOnly()
             .accessibilityLabel("Cerrar las novedades")
             .accessibilityIdentifier("news.close")
         }

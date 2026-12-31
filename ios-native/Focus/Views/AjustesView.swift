@@ -84,7 +84,7 @@ struct AjustesView: View {
                 .settingsPage("Ajustes")
                 .toolbar {
                     ToolbarItem(placement: .topBarTrailing) {
-                        Button("Cerrar") { nav.showSettings = false }.accessibilityIdentifier("settings.close")
+                        CloseButton("settings.close") { nav.showSettings = false }
                     }
                 }
                 .navigationDestination(for: SettingsPage.self) { open($0) }
@@ -221,8 +221,7 @@ struct AjustesView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
-                        .accessibilityHidden(true)
+                    RowArrow()
                 }
                 .padding(16)
                 .contentShape(Rectangle())

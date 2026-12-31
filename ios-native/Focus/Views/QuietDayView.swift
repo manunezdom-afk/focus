@@ -55,11 +55,12 @@ struct QuietHorizon: View {
             ZStack {
                 ZStack {
                     if contrast != .increased {
-                        // La luz va con el sol.
+                        // La luz va con el sol y se apaga antes de los bordes: en oscuro, cortada, se veía como un cuadrado.
                         Circle()
-                            .fill(RadialGradient(colors: [Theme.Colors.ambientBlue.opacity(0.8), Theme.Colors.ambientIris.opacity(0.4), .clear],
-                                                 center: .center, startRadius: 0, endRadius: area.size.height * 0.62))
-                            .frame(width: area.size.height * 1.24, height: area.size.height * 1.24)
+                            .fill(RadialGradient(stops: [.init(color: Theme.Colors.ambientBlue.opacity(0.8), location: 0), .init(color: Theme.Colors.ambientBlue.opacity(0.46), location: 0.28),
+                                                         .init(color: Theme.Colors.ambientIris.opacity(0.17), location: 0.6), .init(color: Theme.Colors.ambientIris.opacity(0), location: 1)],
+                                                 center: .center, startRadius: 0, endRadius: area.size.height * 0.5))
+                            .frame(width: area.size.height, height: area.size.height)
                             .modifier(OnSkyPath(at: shown, path: path))
                         SkyPath(isClosed: true, path: path)
                             .fill(LinearGradient(colors: [Theme.Colors.focusAccent.opacity(0.07), .clear], startPoint: UnitPoint(x: 0.5, y: 0.42), endPoint: .bottom))

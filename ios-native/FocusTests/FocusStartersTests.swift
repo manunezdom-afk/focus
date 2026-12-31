@@ -150,6 +150,10 @@ final class FocusStartersTests: XCTestCase {
         let days = ConversationDay.group(messages, calendar: calendar)
         XCTAssertEqual(days.map(\.messages.count), [1, 2, 1])
         XCTAssertEqual(days.map { ConversationDay.title($0.id, now: date(10, 20), calendar: calendar) }, ["Domingo 8 de marzo", "Ayer", "Hoy"])
+        // En enero, lo de diciembre se dice con su día; el año, solo cuando queda lejos.
+        func day(_ text: String) -> Date { ISO8601DateFormatter().date(from: text + "T12:00:00Z")! }
+        XCTAssertEqual(["2026-12-24", "2025-03-03"].map { ConversationDay.title(day($0), now: day("2027-01-02"), calendar: calendar) }, ["Jueves 24 de diciembre", "3 de marzo de 2025"])
+        XCTAssertEqual(ProposalDay.title(day("2027-01-02"), now: day("2026-12-31"), calendar: calendar), "Sábado 2 de enero")
         // Un mensaje con la hora corrida no repite un día que ya pasó.
         let back = ConversationDay.group(messages + [NovaMessage(role: .nova, content: "y", timestamp: date(9, 13))], calendar: calendar)
         XCTAssertEqual(back.map(\.messages.count), [1, 2, 2])

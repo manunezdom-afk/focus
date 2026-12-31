@@ -30,10 +30,7 @@ struct SettingsRow: View {
             .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let trailing {
-                Image(systemName: trailing).font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
-                    .accessibilityHidden(true)
-            }
+            if let trailing { RowArrow(trailing) }
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
         .frame(minHeight: 58)

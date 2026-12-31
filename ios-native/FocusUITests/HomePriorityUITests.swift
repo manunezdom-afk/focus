@@ -351,7 +351,7 @@ final class HomePriorityUITests: FocusUITestCase {
                 return (text as NSString).boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin,
                                                        attributes: [.font: font], context: nil).height
             }
-            for (tab, id, detail) in [("Hoy", "today.priority.task.open.", UIFont.TextStyle.footnote), ("Tareas", "task.edit.", .subheadline)] {
+            for (tab, id, detail) in [("Hoy", "today.priority.task.open.", UIFont.TextStyle.footnote), ("Tareas", "task.edit.", .footnote)] {
                 openTab(tab)
                 for title in titles {
                     let row = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@ AND label BEGINSWITH %@", id, title)).firstMatch
@@ -359,7 +359,7 @@ final class HomePriorityUITests: FocusUITestCase {
                     XCTAssertTrue(row.waitForExistence(timeout: 20), title)
                     // Lo que dice debajo del nombre, cada cosa en su renglón con letra muy grande.
                     let rest = String(row.label.dropFirst(title.count + 2)), width = row.frame.width
-                    let details = tab == "Tareas" && size.hasPrefix("Accessibility") ? rest.components(separatedBy: ", ") : [rest]
+                    let details = rest.isEmpty ? [] : tab == "Tareas" && size.hasPrefix("Accessibility") ? rest.components(separatedBy: ", ") : [rest]
                     let needs = height(title, .body, .medium, in: width) + details.reduce(0) { $0 + 4 + height($1, detail, .regular, in: width) }
                     print("ALTO · \(tab) \(size) · \(title) · \(rest) · mide \(row.frame.height), necesita \(needs)")
                     XCTAssertGreaterThan(row.frame.height, needs - 3, "\(tab), letra \(size): se corta «\(title)» o «\(rest)»")

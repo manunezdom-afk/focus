@@ -355,7 +355,7 @@ struct PlacePicker: View {
                 if name == nil {
                     TextField("Cómo se llama", text: $title)
                         .padding(14)
-                        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 14))
+                        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .accessibilityIdentifier("place.name")
                 }
                 Button(action: searchAgain) { Text("Buscar otro").focusTapTarget() }
@@ -390,7 +390,7 @@ struct PlacePicker: View {
                     .accessibilityHidden(true)
                 }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
         .accessibilityLabel("Mapa con el lugar elegido")
         .accessibilityIdentifier("place.map")
     }
@@ -521,8 +521,7 @@ struct PlacesView: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 8)
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
-                            .accessibilityHidden(true)
+                        RowArrow()
                     }
                     .frame(minHeight: 44)
                     .contentShape(Rectangle())

@@ -62,13 +62,14 @@ struct TareasView: View {
                 Section {
                     FocusPageIntro(title: "Tareas", subtitle: summary)
                         .id(Self.top)
-                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 18, trailing: 0))
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: Theme.Spacing.xl, trailing: 0))
                         .listRowBackground(Color.clear)
                         .listRowSeparator(.hidden)
                     Picker("Mostrar tareas", selection: $filter) {
                         ForEach(TaskFilter.allCases) { Text($0.label).tag($0) }
                     }
                     .pickerStyle(.segmented)
+                    .frame(minHeight: 44)
                     .accessibilityIdentifier("tasks.filter")
                     .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: 0))
                     .listRowBackground(Color.clear)
@@ -86,7 +87,7 @@ struct TareasView: View {
                     EmptyStateView(
                         symbol: "checkmark.circle",
                         title: shown.filter == .done ? "Aún no hay tareas completadas" : "Todo en orden",
-                        message: shown.filter == .done ? "Lo que termines queda aquí para que puedas revisarlo." : "Guarda lo que tienes en mente. Una cosa a la vez.",
+                        message: shown.filter == .done ? nil : "Guarda aquí lo que tienes en mente.",
                         actionLabel: shown.filter == .pending ? "Nueva tarea" : nil,
                         action: shown.filter == .pending ? { showCreate = true } : nil
                     )
@@ -107,7 +108,8 @@ struct TareasView: View {
             .labelStyle(WholeLabel())
             .listStyle(.insetGrouped)
             .listSectionSpacing(20)
-            // El título a la misma altura que en Hoy y en Agenda.
+            // El título y el selector, a la misma altura que en Hoy y en Agenda: el alto mínimo de una fila cambia con cada iOS.
+            .environment(\.defaultMinListRowHeight, 1)
             .contentMargins(.top, 0, for: .scrollContent)
             .contentMargins(.horizontal, 20, for: .scrollContent)
             .animation(reduceMotion ? nil : .easeInOut(duration: 0.25), value: summary)
@@ -197,7 +199,7 @@ struct TareasView: View {
                                         .foregroundStyle(Theme.Colors.textPrimary)
                                         .strikethrough(task.done)
                                     details(task)
-                                    if !task.done { PlaceNoteLabel(taskID: task.id) }
+                                    if !task.done { PlaceNoteLabel(taskID: task.id, font: .footnote) }
                                 }
                                 .multilineTextAlignment(.leading)
                                 // Antes del alto mínimo: si no, con letra muy grande se cortaba la fecha.
@@ -216,7 +218,9 @@ struct TareasView: View {
                                     if expandedTaskIds.contains(task.id) { expandedTaskIds.remove(task.id) }
                                     else { expandedTaskIds.insert(task.id) }
                                 } label: {
-                                    Image(systemName: expandedTaskIds.contains(task.id) ? "chevron.up" : "chevron.down")
+                                    RowArrow("chevron.down")
+                                        .rotationEffect(.degrees(expandedTaskIds.contains(task.id) ? 180 : 0))
+                                        .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: expandedTaskIds.contains(task.id))
                                         .frame(width: 44, height: 44)
                                         .contentShape(Rectangle())
                                 }
@@ -269,7 +273,7 @@ struct TareasView: View {
                     .listRowInsets(EdgeInsets(top: 10, leading: 8, bottom: 10, trailing: 8))
                     // La misma línea que en Hoy: la del sistema, en iOS 26, es más gruesa.
                     .listRowSeparator(.hidden)
-                    .listRowBackground(Theme.Colors.surface.opacity(0.85).overlay(alignment: .bottom) {
+                    .listRowBackground(FocusPanel(first: task.id == items.first?.id, last: task.id == items.last?.id).overlay(alignment: .bottom) {
                         if task.id != items.last?.id { FocusDivider.row(60) }
                     }.fadesAway(isTurning))
                 }
@@ -287,22 +291,23 @@ struct TareasView: View {
     @ViewBuilder private func details(_ task: FocusTask) -> some View {
         let isUrgent = task.priority == .alta && !task.done
         let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 10))
-        let due = task.dueLabel(today: clock.today)
+        let due = self.due(task)
         if due != nil || isUrgent {
             layout {
                 if let due {
                     Text(due).foregroundStyle(group(task) == 0 && !task.done ? Theme.Colors.danger : Theme.Colors.textSecondary)
                 }
-                if isUrgent {
-                    HStack(spacing: 4) {
-                        Image(systemName: "flag.fill").font(.caption2).accessibilityHidden(true)
-                        Text("Alta prioridad")
-                    }
-                    .foregroundStyle(Theme.Colors.danger)
-                }
+                // Con el color que lleva en Hoy: el rojo es de lo atrasado.
+                if isUrgent { Text("Prioridad alta").foregroundStyle(Theme.Colors.warning) }
             }
-            .font(.subheadline)
+            .font(.footnote)
         }
+    }
+
+    /// Bajo «Hoy» va solo la hora: el día ya lo dice el título, y se leía en cada una.
+    private func due(_ task: FocusTask) -> String? {
+        guard !task.done, group(task) == 1, isForToday(task) else { return task.dueLabel(today: clock.today) }
+        return task.dueTime?.formatted(date: .omitted, time: .shortened)
     }
 
     private func deadline(_ task: FocusTask) -> Date? {

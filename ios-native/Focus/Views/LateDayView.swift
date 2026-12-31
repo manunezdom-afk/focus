@@ -45,8 +45,7 @@ struct LateDayView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button { dismiss() } label: { Image(systemName: "xmark") }
-                        .accessibilityLabel("Cerrar").accessibilityIdentifier("late.close")
+                    CloseButton("late.close") { dismiss() }
                 }
             }
         }
@@ -198,8 +197,7 @@ struct LateDayView: View {
                     }
                 }
             } label: {
-                Image(systemName: "ellipsis").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary)
-                    .frame(width: 44, height: 44).contentShape(Rectangle())
+                MoreMark()
             }
             .accessibilityLabel("Decidir sobre \(item.event.title)")
             .accessibilityIdentifier("late.options.\(item.event.title)")

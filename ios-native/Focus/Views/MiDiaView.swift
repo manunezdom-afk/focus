@@ -713,7 +713,7 @@ struct MiDiaView: View {
     @ViewBuilder private func emptyDayActions(fill: Color) -> some View {
         Button { showNewTask = true } label: {
             HStack(spacing: 7) {
-                Image(systemName: "checkmark.circle").accessibilityHidden(true)
+                Image(systemName: "checkmark.circle").foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true)
                 Text("Crear tarea").fixedSize(horizontal: false, vertical: true)
             }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -726,7 +726,7 @@ struct MiDiaView: View {
         .accessibilityIdentifier("today.empty.newTask")
         Button { showNewEvent = true } label: {
             HStack(spacing: 7) {
-                Image(systemName: "calendar.badge.plus").accessibilityHidden(true)
+                Image(systemName: "calendar.badge.plus").foregroundStyle(Theme.Colors.focusAccent).accessibilityHidden(true)
                 Text("Crear evento").fixedSize(horizontal: false, vertical: true)
             }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -797,7 +797,6 @@ struct MiDiaView: View {
         ForEach(Array(later.enumerated()), id: \.element.id) { index, event in
             let isLast = index == later.count - 1
             eventRow(event, widestHour: widest)
-                .padding(.vertical, 3)
                 .focusPanel(first: index == 0, last: isLast)
                 .overlay(alignment: .bottom) { if !isLast { FocusDivider.row() } }
                 .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
@@ -903,13 +902,13 @@ struct MiDiaView: View {
             // Lo que espera un lugar dice cuál: «Al llegar a tu casa».
             todayTaskRow(task, reason: store.placeNote(task.id).flatMap { $0.isWaiting ? $0.text : nil } ?? item.reason, tone: item.tone)
         case .reminder(let event):
-            overdueReminderRow(event, reason: item.reason)
+            overdueReminderRow(event, reason: item.reason ?? "")
         }
     }
 
     private func todayTaskRow(
         _ task: FocusTask,
-        reason: String,
+        reason: String?,
         tone: HomePriorityPlan.Item.Tone
     ) -> some View {
         HStack(spacing: 8) {
@@ -920,10 +919,8 @@ struct MiDiaView: View {
                 .accessibilityIdentifier("today.complete.\(task.id.uuidString)")
             Button { editingTask = task } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(task.title).font(.body.weight(.medium)).foregroundStyle(.primary)
-                    Text(reason)
-                        .font(.footnote)
-                        .foregroundStyle(priorityToneColor(tone))
+                    Text(task.title).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
+                    if let reason { Text(reason).font(.footnote).foregroundStyle(priorityToneColor(tone)) }
                 }
                 // Con un nombre de dos líneas, el mismo aire hasta la línea que separa.
                 .padding(.vertical, 6)
@@ -952,7 +949,7 @@ struct MiDiaView: View {
                 .accessibilityHidden(true)
             Button { editingEvent = event } label: {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(event.title).font(.body.weight(.medium)).foregroundStyle(.primary)
+                    Text(event.title).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                     PartsText(reason).font(.footnote).foregroundStyle(Theme.Colors.danger)
                 }
                 .padding(.vertical, 6)
@@ -1012,7 +1009,8 @@ struct MiDiaView: View {
             // La tarjeta de lo próximo es siempre la misma: la actividad que termina se va antes de que llegue la que sigue.
             if isNext { Turning(event.id) { content } } else { content }
         }
-        .padding(featured ? 22 : 12)
+        // En la lista, el mismo alto que las tareas de «Lo importante».
+        .padding(.horizontal, featured ? 22 : 12).padding(.vertical, featured ? 22 : isNext ? 12 : 10)
         .fillsWidth()
         // La hora, el dibujo y los bordes abren la actividad, igual que el título.
         .contentShape(Rectangle())
@@ -1049,7 +1047,8 @@ struct MiDiaView: View {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .leading) {
                     if inList, let widestHour { Text(Self.hour(widestHour)).hidden() }
-                    Text(Self.hour(event.startTime)).minimumScaleFactor(0.8)
+                    Group { if featured { HourText(event.startTime, half: .title3.weight(.semibold)) } else { Text(Self.hour(event.startTime)) } }
+                        .minimumScaleFactor(0.8)
                 }
                 .font(featured ? .largeTitle.weight(.semibold).monospacedDigit() : .subheadline.weight(.semibold).monospacedDigit())
                 .tracking(featured ? -0.8 : 0)
@@ -1062,9 +1061,9 @@ struct MiDiaView: View {
             VStack(alignment: .leading, spacing: 10) {
                 Button { editingEvent = event } label: {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(.primary)
+                        Text(event.title).font(featured ? .title2.weight(.semibold) : .body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
                         if let subtitle = event.subtitle, !subtitle.isEmpty {
-                            Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                            Text(subtitle).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                         }
                         if let place = event.shownPlace { ActivityNote(place, "mappin") }
                         if event.awaitsReply == true { ActivityNote("Invitación sin responder", "envelope") }

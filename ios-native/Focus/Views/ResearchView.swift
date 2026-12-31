@@ -33,7 +33,7 @@ struct ResearchView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cerrar") { dismiss() }.accessibilityIdentifier("research.close")
+                    CloseButton("research.close") { dismiss() }
                 }
                 ToolbarItem(placement: .primaryAction) {
                     ShareLink(item: Errands.written(errand).ownClock) { Label("Compartir", systemImage: "square.and.arrow.up") }

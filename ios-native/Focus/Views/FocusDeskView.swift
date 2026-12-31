@@ -79,7 +79,8 @@ struct FocusDeskView: View {
                 #endif
             }
             .padding(.horizontal, 20)
-            .padding(.top, 6)
+            // El título, a la misma altura que en las otras pestañas.
+            .padding(.top, 12)
             .padding(.bottom, 28)
         }
         .modifier(ReadableTitleBar())
@@ -222,7 +223,7 @@ struct FocusDeskView: View {
         let state = Text(door.page == .findings ? door.detail.ownClock : door.detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
         return NavigationLink(value: door.page) {
             HStack(spacing: 14) {
-                Image(systemName: door.page.symbol).font(.body).foregroundStyle(Theme.Colors.focusAccent)
+                Image(systemName: door.page.symbol).font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent)
                     .iconColumn().accessibilityHidden(true)
                 // Cómo va, al lado del nombre si cabe entero; si no, debajo.
                 ViewThatFits(in: .horizontal) {
@@ -244,8 +245,7 @@ struct FocusDeskView: View {
                 }
                 if door.isWorking { ProgressView().controlSize(.small) }
                 if door.calls { Circle().fill(Theme.Colors.focusAccent).frame(width: 7, height: 7).accessibilityHidden(true) }
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
-                    .leavesRoomForWords().accessibilityHidden(true)
+                RowArrow().leavesRoomForWords()
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
             .frame(minHeight: 46)
@@ -302,7 +302,7 @@ struct FindingsPage: View {
     private func row(_ note: DayNote, canSchedule: Bool) -> some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: note.source == nil ? "text.bubble" : "magnifyingglass")
-                .font(.body).foregroundStyle(Theme.Colors.focusAccent)
+                .font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent)
                 .iconColumn().padding(.top, 1)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
@@ -468,7 +468,7 @@ struct DeskKey: Equatable {
 extension View {
     /// Lo que espera a la persona en la pestaña Focus: un borde con los colores de Focus.
     func deskCard() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous)
         return padding(18)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background { shape.fill(Theme.Colors.surface).overlay(shape.strokeBorder(Theme.Colors.actionGradient.opacity(0.6), lineWidth: 1.2)) }

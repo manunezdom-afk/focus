@@ -38,12 +38,12 @@ struct FreeTimeView: View {
         let total = days.reduce(0) { $0 + $1.minutes }
         let longest = days.filter { !$0.isKeptFree }.flatMap(\.gaps).max { $0.minutes < $1.minutes }
         return VStack(alignment: .leading, spacing: 6) {
-            Text(total == 0 ? "Sin ratos libres esta semana" : "Tienes \(Self.length(total / 60 * 60 == 0 ? total : total / 60 * 60)) libres")
+            Text(total == 0 ? "Sin ratos libres esta semana" : "\(Self.length(total / 60 * 60 == 0 ? total : total / 60 * 60)) libres en 7 días")
                 .font(Theme.Typography.title1).tracking(Theme.Tracking.title1)
                 .foregroundStyle(Theme.Colors.textPrimary)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("agenda.free.summary")
-            Text(longest.map { "En los próximos 7 días. Tu rato más largo: \(Self.dayName($0.start, inSentence: true)), \(Self.length($0.minutes))." }
+            Text(longest.map { "Tu rato más largo es \(Self.dayName($0.start, inSentence: true)): \(Self.length($0.minutes))." }
                  ?? "En los próximos 7 días no queda un espacio de media hora.")
                 .font(Theme.Typography.subhead).foregroundStyle(Theme.Colors.textSecondary)
         }
@@ -53,10 +53,10 @@ struct FreeTimeView: View {
     private func section(_ day: FreeTime.Day) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
-                Text(Self.dayName(day.date)).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                Text(Self.dayName(day.date)).focusSectionTitle()
                 Spacer(minLength: 8)
                 if day.minutes > 0 {
-                    Text(FreeTime.length(day.minutes)).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    Text(FreeTime.length(day.minutes)).font(.subheadline.weight(.medium).monospacedDigit()).foregroundStyle(Theme.Colors.textSecondary)
                 }
             }
             .accessibilityElement(children: .combine)
@@ -136,7 +136,7 @@ struct FreeTimeView: View {
             .padding(16).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 20))
+        .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
         .accessibilityIdentifier("agenda.free.question")
     }
 

@@ -127,10 +127,12 @@ struct GoalsCard: View {
         NavigationLink { GoalsView() } label: {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Label(progress.isEmpty ? "¿Qué quieres lograr?" : "Tus metas de la semana", systemImage: "flag")
-                        .font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                    Label { Text(progress.isEmpty ? "¿Qué quieres lograr?" : "Tus metas de la semana") } icon: {
+                        Image(systemName: "flag").fontWeight(.regular).foregroundStyle(Theme.Colors.focusAccent)
+                    }
+                    .font(.headline).foregroundStyle(Theme.Colors.textPrimary)
                     Spacer(minLength: 8)
-                    Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textTertiary)
+                    RowArrow()
                 }
                 if progress.isEmpty {
                     Text("Elige una meta y te propongo ratos concretos para avanzar.")
@@ -153,7 +155,7 @@ struct GoalsCard: View {
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
             .focusPanel()
-            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: FocusPanel.radius, style: .continuous))
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine)

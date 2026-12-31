@@ -173,7 +173,7 @@ struct AboutMeView: View {
         HStack {
             Text(text).foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.leading)
             Spacer(minLength: 8)
-            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(Theme.Colors.textSecondary).accessibilityHidden(true)
+            RowArrow()
         }
         .contentShape(Rectangle())
     }
