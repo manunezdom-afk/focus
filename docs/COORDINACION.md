@@ -42,6 +42,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Quién | Qué | Archivos o carpetas | Desde |
 |---|---|---|---|
+| Claude | **Detalles visuales de toda la app (build 128) y después propuestas que arman el día completo (build 129). Dos pedidos del dueño.** | `ios-native/Focus/Views/`, `ios-native/Focus/Shared/`, `Models/HilanteInitiative.swift`, `Models/FocusDesk.swift`, `State/FocusDataStore.swift` y sus pruebas; `api/_lib/` solo lo de propuestas | 12-31 |
 | Claude | **25 pruebas reales en la cuenta y el iPhone del dueño (pedido suyo).** Están escritas y pasan con el teléfono simulado. Falta que deje el iPhone conectado, desbloqueado y sin usar Focus unos 15 minutos: `scripts/account-lab.sh`. | `scripts/account-lab/`, `docs/focus-2/qa/voice-2026-12-22/` | 12-22 |
 | Claude | Tráiler 3: render realista en Blender, más transiciones y música más intensa (pedido del dueño). No toca la app ni el sitio. | `marketing/trailer-3/` | 12-22 |
 | Codex | Validar build 43 en el simulador con un Mac Intel de GitHub tras dos cancelaciones por capacidad ARM. | `.github/workflows/ios.yml` | 12-21 |
