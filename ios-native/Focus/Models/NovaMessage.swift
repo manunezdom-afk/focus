@@ -5,6 +5,19 @@ enum NovaRole: String, Codable, Hashable {
     case nova
 }
 
+/// Un mensaje para otra persona, ya escrito: queda a un toque de mandarse.
+struct Letter: Codable, Hashable {
+    /// «Paula», «mi mamá». `nil`: no dijo para quién.
+    var to: String?
+    let text: String
+
+    /// «Mensaje para tu mamá».
+    var title: String {
+        guard let to, !to.isEmpty else { return "Mensaje listo" }
+        return "Mensaje para \(Reach(way: .write, who: to).name)"
+    }
+}
+
 struct NovaMessage: Identifiable, Codable, Hashable {
     let id: UUID
     var role: NovaRole
@@ -19,6 +32,8 @@ struct NovaMessage: Identifiable, Codable, Hashable {
     var done: String?
     /// Con lo guardado viene algo que hay que leer: lo que faltó, o un aviso que no va a sonar.
     var mustBeRead: Bool?
+    /// Lo que escribió para otra persona.
+    var letter: Letter?
 
     init(
         id: UUID = UUID(),
@@ -29,7 +44,8 @@ struct NovaMessage: Identifiable, Codable, Hashable {
         failed: Bool? = nil,
         source: WebSource? = nil,
         done: String? = nil,
-        mustBeRead: Bool? = nil
+        mustBeRead: Bool? = nil,
+        letter: Letter? = nil
     ) {
         self.id = id
         self.role = role
@@ -40,10 +56,17 @@ struct NovaMessage: Identifiable, Codable, Hashable {
         self.source = source
         self.done = done
         self.mustBeRead = mustBeRead
+        self.letter = letter
     }
 }
 
 extension NovaMessage {
+    /// Como lo lee el asistente: lo que escribió para otra persona no es algo que le dijo a esta.
+    var said: String {
+        guard let letter else { return content }
+        return "Te escribí este mensaje\(letter.to.map { " para \($0)" } ?? ""): «\(letter.text)»"
+    }
+
     /// Lo que acompaña al recibo. Cada elemento ya se ve en la lista de guardados.
     var textBesideReceipt: String {
         guard !actionLabels.isEmpty else { return content }
@@ -54,7 +77,8 @@ extension NovaMessage {
     /// Se lee de una mirada y se va solo: lo que quedó guardado, o una respuesta corta (pedidos del dueño, 30 y 31-12-2026). Se queda lo
     /// que espera una respuesta, lo que sigue en la conversación y lo que hay que leer sí o sí.
     var isBrief: Bool {
-        guard role == .nova, failed != true, mustBeRead != true else { return false }
+        // Un mensaje para otra persona se queda hasta que lo mande.
+        guard role == .nova, failed != true, mustBeRead != true, letter == nil else { return false }
         return !actionLabels.isEmpty || !asksSomething && content.count <= Self.atAGlance && content.split(whereSeparator: \.isNewline).count <= 2
     }
 

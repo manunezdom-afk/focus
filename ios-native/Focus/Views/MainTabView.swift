@@ -536,6 +536,24 @@ struct MainTabView: View {
             }
         }
         .opensRoute($route)
+        .opensReach()
+        // «Llamar» o «Escribir» desde el aviso.
+        .onChange(of: notificationService.pendingReach, initial: true) { _, tap in
+            guard let tap else { return }
+            notificationService.pendingReach = nil
+            if tap.owner == store.widgetOwner, let who = Reach.of(tap.title) { store.doorAsked = .reach(who) }
+        }
+        // Lo pidió conversando. Con la app cerrada (Siri) espera a que se abra: recién ahí el iPhone deja abrir otra.
+        .onChange(of: scenePhase == .active ? store.doorAsked : nil, initial: true) { _, door in
+            guard let door else { return }
+            store.doorAsked = nil
+            switch door {
+            case .reach(let who): ReachDesk.shared.ask = ReachAsk(who: who.who, number: who.number, means: store.usualMeans(for: who))
+            case .route(let place, let app):
+                guard let there = store.destination(said: place) else { return }
+                route = RouteAsk(place: there, app: app.flatMap { OutsideApps.shared.routes.contains($0) ? $0 : nil })
+            }
+        }
         .modifier(AssistantAnnouncements())
         .modifier(OutsideAsks(nav: nav))
         .onChange(of: deepLinks.pending, initial: true) { _, link in

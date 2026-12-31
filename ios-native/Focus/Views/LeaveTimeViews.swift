@@ -11,20 +11,33 @@ struct LeaveTimeRow: View {
 
     var body: some View {
         if let trip = store.trip(to: event), event.startTime > now {
-            RouteButton(place: store.destination(of: event) ?? Destination(trip.place), mode: trip.mode) {
-                HStack(spacing: 6) {
-                    Image(systemName: trip.mode.symbol).accessibilityHidden(true)
-                    Text(LeaveTime.line(trip, now: now)).multilineTextAlignment(.leading)
-                    Image(systemName: "arrow.up.right").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+            way(trip)
+            if let note = LeaveTime.lateNote(trip, now: now) {
+                Button { ReachDesk.shared.ask = ReachAsk(who: store.known(in: event.title), means: store.writingMeans, text: note) } label: {
+                    Label("Avisar que llegas tarde", systemImage: "message").labelStyle(WholeLabel(keepsIcon: true, isClose: true))
+                        .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).focusTapTarget()
                 }
-                .font(.subheadline.weight(.medium))
-                .foregroundStyle(trip.leaveAt <= now ? Theme.Colors.warning : Theme.Colors.focusAccent)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(minHeight: 44, alignment: .leading)
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
+                .accessibilityHint("Deja escrito a qué hora llegas. Lo mandas tú")
+                .accessibilityIdentifier("event.late")
             }
         } else if asking || store.offersLeaveAlert(for: event, now: now) {
             offer
+        }
+    }
+
+    private func way(_ trip: Trip) -> some View {
+        RouteButton(place: store.destination(of: event) ?? Destination(trip.place), mode: trip.mode) {
+            HStack(spacing: 6) {
+                Image(systemName: trip.mode.symbol).accessibilityHidden(true)
+                Text(LeaveTime.line(trip, now: now)).multilineTextAlignment(.leading)
+                Image(systemName: "arrow.up.right").font(.caption2.weight(.semibold)).accessibilityHidden(true)
+            }
+            .font(.subheadline.weight(.medium))
+            .foregroundStyle(trip.leaveAt <= now ? Theme.Colors.warning : Theme.Colors.focusAccent)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 44, alignment: .leading)
+            .contentShape(Rectangle())
         }
     }
 

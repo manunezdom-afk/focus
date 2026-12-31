@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .reach: ReachScene(isActive: isActive, onTouch: touch)
         case .routes: RouteScene(isActive: isActive, onTouch: touch)
         case .dayPlan: DayPlanScene(isActive: isActive, onTouch: touch)
         case .notice: NoticeScene(isActive: isActive, onTouch: touch)
@@ -1930,6 +1931,127 @@ private struct RouteScene: View {
                     .padding(12)
             }
         }
+    }
+}
+
+/// Con alguien: el teléfono suena, o el mensaje queda escrito. Cada forma se toca.
+private struct ReachScene: View {
+    private enum Way: String, CaseIterable {
+        case call = "Llamar", late = "Avisar", greet = "Saludar"
+
+        var title: String {
+            switch self {
+            case .call: return "Llamar a Ana"
+            case .late: return "Almuerzo con Ana"
+            case .greet: return "Hoy es el cumpleaños de Ana"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .call: return "phone"
+            case .late: return "message"
+            case .greet: return "gift"
+            }
+        }
+        var text: String? {
+            switch self {
+            case .call: return nil
+            case .late: return "Voy con un poco de retraso: llego como a las 10:25."
+            case .greet: return "¡Feliz cumpleaños, Ana! Que lo pases muy bien hoy. Un abrazo grande."
+            }
+        }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var way = Way.call
+    @State private var pressed = false
+    /// La llamada suena, o el mensaje ya está escrito.
+    @State private var isOpen = false
+    @State private var turn = 0
+
+    var body: some View {
+        VStack(spacing: 12) {
+            VStack(spacing: 0) {
+                HStack(spacing: 12) {
+                    Image(systemName: way.symbol).contentTransition(.opacity)
+                        .font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                        .frame(width: 34, height: 34).background(Theme.Colors.focusAccentSoft, in: Circle())
+                        .scaleEffect(pressed && !reduceMotion ? 0.9 : 1)
+                    TurningText(way.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Spacer(minLength: 0)
+                }
+                .lineLimit(1).minimumScaleFactor(0.8)
+                .padding(.horizontal, 16).padding(.top, 14)
+                ZStack {
+                    if let text = way.text { bubble(text) } else { call }
+                }
+                .frame(maxWidth: .infinity).frame(height: 116)
+            }
+            .focusHighlight()
+            .arrives(isHere, reduceMotion: reduceMotion)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(way.title)
+            .accessibilityValue(way.text.map { isOpen ? "Mensaje listo: \($0)" : "Sin escribir" } ?? (isOpen ? "Llamando" : "Sin llamar"))
+            .accessibilityIdentifier("scene.reach.card")
+            HStack(spacing: 8) {
+                ForEach(Way.allCases, id: \.self) { one in
+                    SceneChoice(name: one.rawValue, isOn: way == one) {
+                        onTouch()
+                        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { (isOpen, way) = (false, one) }
+                        turn += 1
+                    }
+                    .accessibilityIdentifier("scene.reach")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) { await go() }
+    }
+
+    private func go() async {
+        guard isActive else { return }
+        let isFirst = !isHere
+        isHere = true
+        guard !reduceMotion else { isOpen = true; return }
+        if isOpen { withAnimation(.easeOut(duration: 0.2)) { isOpen = false } }
+        try? await Task.sleep(for: .seconds(isFirst ? 1 : 0.3))
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.14)) { pressed = true }
+        try? await Task.sleep(for: .seconds(0.18))
+        guard !Task.isCancelled else { pressed = false; return }
+        withAnimation(.easeOut(duration: 0.3)) { pressed = false }
+        withAnimation(.spring(duration: 0.45, bounce: 0.18)) { isOpen = true }
+    }
+
+    /// Tres ondas salen de su inicial, una detrás de otra.
+    private var call: some View {
+        ZStack {
+            ForEach(0..<3, id: \.self) { ring in
+                Circle().strokeBorder(Theme.Colors.focusAccent.opacity(0.32 - Double(ring) * 0.09), lineWidth: 1.5)
+                    .frame(width: 58 + CGFloat(ring) * 22, height: 58 + CGFloat(ring) * 22)
+                    .scaleEffect(isOpen ? 1 : 0.5).opacity(isOpen ? 1 : 0)
+                    .animation(reduceMotion ? nil : .easeOut(duration: 0.55).delay(isOpen ? Double(ring) * 0.13 : 0), value: isOpen)
+            }
+            Text("A").font(.title3.weight(.semibold)).foregroundStyle(.white)
+                .frame(width: 46, height: 46).background(Theme.Colors.actionFill, in: Circle())
+        }
+    }
+
+    private func bubble(_ text: String) -> some View {
+        Text(text).font(.footnote).foregroundStyle(.white).multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 13).padding(.vertical, 10)
+            .background(Theme.Colors.actionFill, in: UnevenRoundedRectangle(topLeadingRadius: 17, bottomLeadingRadius: 17, bottomTrailingRadius: 5, topTrailingRadius: 17, style: .continuous))
+            .padding(.leading, 46)
+            .scaleEffect(isOpen ? 1 : 0.86, anchor: .bottomTrailing).opacity(isOpen ? 1 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
+            .padding(.horizontal, 16)
+            .minimumScaleFactor(0.8)
+            .transition(.identity)
     }
 }
 

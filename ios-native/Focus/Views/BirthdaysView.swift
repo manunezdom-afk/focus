@@ -423,16 +423,26 @@ struct BirthdayCard: View {
     var isFramed = true
     let onAsk: () -> Void
     let onDone: () -> Void
+    @EnvironmentObject private var store: FocusDataStore
+    @State private var greeting = false
 
     var body: some View {
         OfferPanel(title: Birthdays.headline(next), detail: fold?.isOpen == false ? nil : Birthdays.detail(next), identifier: "\(surface).birthday", fold: fold, isFramed: isFramed) {
             Image(systemName: "gift")
         } content: {
             OfferColumn {
-                OfferActions(main: .init(title: next.days == 0 ? "Escribirle un saludo" : "Ideas de regalo", identifier: "\(surface).birthday.ask", act: onAsk),
+                OfferActions(main: next.days == 0 ? .init(title: "Saludar", identifier: "\(surface).birthday.greet") { greeting = true }
+                                : .init(title: "Ideas de regalo", identifier: "\(surface).birthday.ask", act: onAsk),
                              other: .init(title: "Listo", identifier: "\(surface).birthday.done", hint: "Quita este recordatorio", act: onDone))
             }
         }
+        .confirmationDialog("Saludar a \(next.person.who)", isPresented: $greeting, titleVisibility: .visible) {
+            ForEach(ReachMeans.allCases.filter { $0 != .faceTime && ($0 != .whatsApp || store.writingMeans == .whatsApp) }.sorted { $0 != .call && $1 == .call }) { means in
+                Button(means.name) { ReachDesk.shared.ask = ReachAsk(who: next.person.name, means: means, text: means == .call ? nil : next.person.greeting) }
+            }
+            Button("Que Focus me dé ideas", action: onAsk)
+            Button("Cancelar", role: .cancel) {}
+        } message: { Text("Te dejo el saludo escrito. Lo cambias si quieres y lo mandas tú.") }
     }
 }
 

@@ -28,6 +28,8 @@ enum FocusAlerts {
     /// La de algo que queda en otra parte: trae «Cómo llegar».
     static let awayCategory = "focus.event.away"
     static let leaveCategory = "focus.leave"
+    /// La de algo que es llamar o escribirle a alguien: trae ese botón primero. Una por tipo de aviso y por forma.
+    static func reachCategory(_ base: String, _ way: Reach.Way) -> String { base + (way == .write ? ".write" : ".call") }
     static let reminderCategory = "focus.reminder"
     static let taskCategory = "focus.task"
     /// «Cada vez que llegue…»: marcarla hecha la apagaría para siempre, así que no lleva «Hecho».
@@ -55,6 +57,7 @@ enum FocusAlerts {
     static let lessLikeThisAction = "focus.action.less"
     static let yesAction = "focus.action.yes"
     static let routeAction = "focus.action.route"
+    static let reachAction = "focus.action.reach"
 
     static func snoozeMinutes(for action: String) -> Int? {
         switch action {
@@ -64,8 +67,8 @@ enum FocusAlerts {
         }
     }
 
-    /// Los botones de cada tipo de aviso. Abren Focus solo dos: el «sí» a lo que ofrece, porque ahí se lee lo que contesta, y «Cómo llegar»,
-    /// que pasa de largo a la app del camino.
+    /// Los botones de cada tipo de aviso. Abren Focus solo el «sí» a lo que ofrece, porque ahí se lee lo que contesta, y los que pasan de
+    /// largo a otra app: «Cómo llegar», «Llamar» y «Escribir».
     static func categories() -> Set<UNNotificationCategory> {
         func action(_ id: String, _ title: String, _ symbol: String) -> UNNotificationAction {
             UNNotificationAction(identifier: id, title: title, options: [],
@@ -77,7 +80,15 @@ enum FocusAlerts {
         let yes = UNNotificationAction(identifier: yesAction, title: DayNote.yes, options: .foreground, icon: UNNotificationActionIcon(systemImageName: "checkmark"))
         let route = UNNotificationAction(identifier: routeAction, title: "Cómo llegar", options: .foreground,
                                          icon: UNNotificationActionIcon(systemImageName: "arrow.triangle.turn.up.right.diamond"))
-        return [
+        let done = action(doneAction, "Listo", "checkmark.circle"), made = action(doneAction, "Hecho", "checkmark.circle")
+        let reaching = [Reach.Way.call, .write].flatMap { way in
+            let reach = UNNotificationAction(identifier: reachAction, title: way == .write ? "Escribir" : "Llamar", options: .foreground,
+                                             icon: UNNotificationActionIcon(systemImageName: way == .write ? "message" : "phone"))
+            return [(eventCategory, [reach, soon]), (reminderCategory, [reach, done, soon]), (taskCategory, [reach, made, soon])].map {
+                UNNotificationCategory(identifier: reachCategory($0.0, way), actions: $0.1, intentIdentifiers: [])
+            }
+        }
+        return Set(reaching).union([
             UNNotificationCategory(identifier: eventCategory, actions: [soon], intentIdentifiers: []),
             UNNotificationCategory(identifier: awayCategory, actions: [route, soon], intentIdentifiers: []),
             UNNotificationCategory(identifier: leaveCategory, actions: [route], intentIdentifiers: []),
@@ -85,13 +96,13 @@ enum FocusAlerts {
             UNNotificationCategory(identifier: alarmCategory, actions: [action(stopAction, "Detener", "stop.circle"), soon],
                                    intentIdentifiers: [], options: .customDismissAction),
             UNNotificationCategory(identifier: reminderCategory,
-                                   actions: [action(doneAction, "Listo", "checkmark.circle"), soon, later], intentIdentifiers: []),
+                                   actions: [done, soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: taskCategory,
-                                   actions: [action(doneAction, "Hecho", "checkmark.circle"), soon, later], intentIdentifiers: []),
+                                   actions: [made, soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: placeCategory, actions: [soon, later], intentIdentifiers: []),
             UNNotificationCategory(identifier: noteCategory, actions: opinions, intentIdentifiers: []),
             UNNotificationCategory(identifier: offerCategory, actions: [yes] + opinions, intentIdentifiers: []),
-        ]
+        ])
     }
 
     /// Un aviso que el iPhone repite solo, para siempre: uno por serie y anticipación, o uno por día de la semana.
@@ -129,10 +140,9 @@ enum FocusAlerts {
 
     static func category(for payload: AlertPayload) -> String {
         if payload.isAlarm { return alarmCategory }
-        switch payload.kind {
-        case .task: return taskCategory
-        case .event: return payload.isReminder ? reminderCategory : payload.isAway ? awayCategory : eventCategory
-        }
+        let base = payload.kind == .task ? taskCategory : payload.isReminder ? reminderCategory : eventCategory
+        if let reach = Reach.of(payload.title) { return reachCategory(base, reach.way) }
+        return base == eventCategory && payload.isAway ? awayCategory : base
     }
 
     /// El aviso tal como se verá si suena en `fireDate`.
@@ -517,6 +527,13 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var wantsRoute = false
     }
     @Published var pendingEventTap: EventTap?
+
+    /// Tocó «Llamar» o «Escribir» en el aviso de «Llamar al dentista».
+    struct ReachTap: Equatable {
+        let title: String
+        let owner: String
+    }
+    @Published var pendingReach: ReachTap?
 
     /// Toque en un mensaje de Focus: abre la conversación en ese mensaje.
     struct NoteTap: Equatable {
@@ -1025,6 +1042,14 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         if response.actionIdentifier == FocusAlerts.routeAction {
             let tap = EventTap(eventID: (info["eventId"] as? String).flatMap(UUID.init(uuidString:)), owner: info["owner"] as? String, wantsRoute: true)
             Task { @MainActor in self.pendingEventTap = tap }
+            completionHandler()
+            return
+        }
+        if response.actionIdentifier == FocusAlerts.reachAction {
+            if let payload = AlertPayload(userInfo: info) {
+                let tap = ReachTap(title: payload.title, owner: payload.owner)
+                Task { @MainActor in self.pendingReach = tap }
+            }
             completionHandler()
             return
         }

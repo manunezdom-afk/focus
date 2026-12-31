@@ -71,6 +71,8 @@ export function sanitizeNovaRequest(raw) {
     late: raw.late === true,
     // Con una propuesta en pantalla, sabe aplicarla o descartarla y recibir en la misma respuesta lo otro que se pidió (build 123 en adelante).
     decidesAndMore: raw.decidesAndMore === true,
+    // La app muestra un mensaje con su botón para mandarlo. `lastLetter`: para quién era el que acaba de escribir, o vacío.
+    letters: raw.letters === true, lastLetter: typeof raw.lastLetter === 'string' ? text(raw.lastLetter, 60).replace(/[^\p{L}\p{N} .'-]/gu, '') : null,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
       .map(h => ({ role: h.role, content: h.role === 'user' ? asSaid(tidy(h.content)) : tidy(h.content), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),

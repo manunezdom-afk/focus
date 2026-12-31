@@ -5155,6 +5155,10 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var planBook = PlanBook()
     /// Qué tareas avisan en un lugar y dónde queda cada uno. Solo en este iPhone (`PlaceAlerts.swift`).
     @Published private(set) var placeBook = PlaceBook()
+    /// Los números que ya eligió. Se cambian con `savePhone`.
+    @Published private(set) var phoneBook = PhoneBook()
+    /// Lo que pidió conversando («llama a Ana», «llévame al dentista») y falta abrir. Lo abre la pantalla principal.
+    @Published var doorAsked: AppDoor?
     /// Lo que falta para que el último aviso por lugar llegue, debajo de la respuesta.
     @Published var placeOffer: PlaceOffer?
     /// Lo que la persona le dejó para averiguar en internet. Solo en este iPhone.
@@ -5429,6 +5433,7 @@ final class FocusDataStore: ObservableObject {
         self.modeBook = FocusLocalStore.load(ModeBook.self, forKey: .mode) ?? ModeBook()
         self.planBook = FocusLocalStore.load(PlanBook.self, forKey: .plans) ?? PlanBook()
         self.placeBook = Self.storedPlaces()
+        self.phoneBook = FocusLocalStore.load(PhoneBook.self, forKey: .phones) ?? PhoneBook()
         self.errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
         self.calendarCopies = FocusLocalStore.load(CalendarCopies.self, forKey: .calendarCopies) ?? CalendarCopies()
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
@@ -6127,6 +6132,7 @@ final class FocusDataStore: ObservableObject {
             let answers = signedInNow ? NovaMemoryStore.shared.takeAnswers() : []
             let birthdays = signedInNow ? birthdayBook : BirthdayBook()
             let places = signedInNow ? placeBook.places : []
+            let phones = signedInNow ? phoneBook : PhoneBook()
             if !birthdays.people.isEmpty { FocusLocalStore.clear(.birthdays) }
             activeAccountID = nextAccount
             FocusLocalStore.activateAccount(nextAccount)
@@ -6137,6 +6143,7 @@ final class FocusDataStore: ObservableObject {
             NovaMemoryStore.shared.receive(answers)
             receiveBirthdays(birthdays)
             receivePlaces(places)
+            receivePhones(phones)
             leaveSession()
             resyncAllLocalNotifications()
         }
@@ -6245,6 +6252,7 @@ final class FocusDataStore: ObservableObject {
         modeBook = FocusLocalStore.load(ModeBook.self, forKey: .mode) ?? ModeBook()
         planBook = FocusLocalStore.load(PlanBook.self, forKey: .plans) ?? PlanBook()
         placeBook = Self.storedPlaces()
+        phoneBook = FocusLocalStore.load(PhoneBook.self, forKey: .phones) ?? PhoneBook()
         stopErrandTask()
         withdrawErrandAlerts(errands)
         errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
@@ -7171,6 +7179,18 @@ final class FocusDataStore: ObservableObject {
         }
         placeBook = book
         resyncAllLocalNotifications()
+        return true
+    }
+
+    /// Los números que eligió, solo en este iPhone. `false`: no cupo.
+    @discardableResult
+    func savePhones(_ book: PhoneBook) -> Bool {
+        guard book != phoneBook else { return true }
+        guard FocusLocalStore.saveSync(book, forKey: .phones) else {
+            HapticManager.shared.warning()
+            return false
+        }
+        phoneBook = book
         return true
     }
 
@@ -11087,10 +11107,11 @@ final class FocusDataStore: ObservableObject {
     }
 
     func appendNovaReply(_ reply: String, actionLabels: [String] = [], failed: Bool? = nil, isShownInHoy: Bool = true,
-                         done: String? = nil, mustBeRead: Bool = false) {
+                         done: String? = nil, mustBeRead: Bool = false, letter: Letter? = nil) {
         // Lo demás terminó en una pregunta o en otra propuesta: antes va el recibo de lo que aplicó.
         tellHeldReceipt()
-        let message = NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed, done: done, mustBeRead: mustBeRead ? true : nil)
+        let message = NovaMessage(role: .nova, content: reply, actionLabels: actionLabels, failed: failed, done: done, mustBeRead: mustBeRead ? true : nil,
+                                  letter: letter)
         if !isShownInHoy { replyToAButton = message.id }
         novaMessages.append(message)
         persistNovaMessages()
@@ -11159,6 +11180,17 @@ final class FocusDataStore: ObservableObject {
             appendNovaReply(reply, isShownInHoy: false)
             return
         }
+        // «Llama a mi mamá», «llévame al dentista»: es abrir otra app, y nada más.
+        if !retrying, novaPendingProposal == nil, let door = AppDoor(trimmed) {
+            let reply = takeDoor(door)
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
+            forgetDraft(trimmed)
+            novaMessages.append(NovaMessage(role: .user, content: trimmed))
+            persistNovaMessages()
+            appendNovaReply(reply)
+            return
+        }
         let pendingProposalContext = novaPendingProposal.flatMap { proposal in
             proposal.localIntents.isEmpty
                 ? NovaService.PendingProposal(id: proposal.id.uuidString, originalRequest: proposal.userText, actions: proposal.keptOnly(proposal.actions))
@@ -11197,8 +11229,9 @@ final class FocusDataStore: ObservableObject {
         // Reintentar tras un corte no repite el mensaje que quedó al final.
         let alreadyShown = retrying && novaMessages.last?.role == .user && novaMessages.last?.content == trimmed
         let history = novaMessages.dropLast(alreadyShown ? 1 : 0).suffix(20).map {
-            NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: WebLinks.removed(from: $0.content), at: $0.timestamp)
+            NovaService.HistoryEntry(role: $0.role == .user ? .user : .assistant, content: WebLinks.removed(from: $0.said), at: $0.timestamp)
         }
+        let lastLetter = novaMessages.dropLast(alreadyShown ? 1 : 0).last { $0.role == .nova }?.letter.map { $0.to ?? "" }
         if !alreadyShown {
             novaMessages.append(NovaMessage(role: .user, content: trimmed))
             persistNovaMessages()
@@ -11295,7 +11328,7 @@ final class FocusDataStore: ObservableObject {
                     canLocate: self.lacksCity, repeats: self.repeatRules ?? [],
                     alerts: .init(on: self.settings.remindersEnabled && !self.notificationsDenied, denied: self.settings.remindersEnabled && self.notificationsDenied,
                                   standard: self.settings.eventAlerts.offsets, last: heard),
-                    doneEvents: sentDone
+                    doneEvents: sentDone, lastLetter: lastLetter
                 )
                 let result: NovaService.Result
                 do {
@@ -11435,7 +11468,7 @@ final class FocusDataStore: ObservableObject {
                 failNova("La respuesta no fue clara. No apliqué cambios; vuelve a intentarlo.", input: userText)
                 return
             }
-            appendNovaReply(result.reply)
+            appendNovaReply(result.reply, letter: result.letter)
             return
         }
         guard novaPendingProposal == nil || result.mode == .proposal else {
@@ -12935,6 +12968,8 @@ final class FocusDataStore: ObservableObject {
         modeBook = ModeBook()
         planBook = PlanBook()
         placeBook = PlaceBook()
+        phoneBook = PhoneBook()
+        doorAsked = nil
         placeOffer = nil
         stopErrandTask()
         withdrawErrandAlerts(errands)

@@ -61,6 +61,15 @@ struct Trip: Codable, Equatable, Identifiable {
 
 /// «Sal ahora»: qué actividades lo necesitan y cómo se dice. El tiempo de viaje lo da Apple Maps.
 enum LeaveTime {
+    /// Lo que se le deja escrito para avisar que va tarde: a qué hora llega si sale ahora, de cinco en cinco. `nil`: todavía alcanza.
+    static func lateNote(_ trip: Trip, now: Date, calendar: Calendar = .current) -> String? {
+        let there = now.addingTimeInterval(Double(trip.minutes) * 60)
+        guard trip.leaveAt <= now, there > trip.start.addingTimeInterval(60) else { return nil }
+        let step = 5.0 * 60, arrival = Date(timeIntervalSinceReferenceDate: (there.timeIntervalSinceReferenceDate / step).rounded(.up) * step)
+        let hour = calendar.component(.hour, from: arrival) % 12
+        return "Voy con un poco de retraso: llego como \(hour == 1 ? "a la" : "a las") \(arrival.formatted(.dateTime.hour().minute()))."
+    }
+
     /// Minutos de aire para llegar, estacionar o esperar el ascensor.
     static let margin = 10
     static let window: TimeInterval = 18 * 3600

@@ -14,6 +14,52 @@ extension FocusDataStore {
         return LeaveTime.isOnTheMap(place) ? Destination(place) : nil
     }
 
+    /// Lo que dijo conversando: «mi casa», «el dentista», «la reunión de mañana». Primero sus lugares, después lo de su agenda que dice
+    /// dónde es, y al final las palabras, para que las busque el mapa. `nil`: no se sabe a dónde, y es mejor conversarlo.
+    func destination(said place: String, now: Date = NovaResponder.referenceNow) -> Destination? {
+        if let saved = placeBook.place(named: place) { return Destination(saved) }
+        let plain = AboutMe.fold(place), day = #"\b(?:de |del |para |este |esta )?(?:hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|noche|tarde)\b.*$|\bde las? (?:\d|una\b).*$"#
+        let bare = plain.replacingOccurrences(of: day, with: "", options: .regularExpression)
+        let words = bare.split { !$0.isLetter && !$0.isNumber }.map(String.init).filter { !["el", "la", "los", "las", "mi", "mis", "tu", "un", "una", "de", "del", "con", "a", "al"].contains($0) }
+        let coming = (events + systemEvents).filter { ($0.endTime ?? $0.startTime) > now && $0.startTime < now.addingTimeInterval(8 * 86_400) }.sorted { $0.startTime < $1.startTime }
+        if !words.isEmpty, let there = coming.firstFound({ event -> Destination? in
+            let title = Set(AboutMe.fold(event.title).split { !$0.isLetter && !$0.isNumber }.map(String.init))
+            return words.allSatisfy(title.contains) ? self.destination(of: event) : nil
+        }) { return there }
+        // Con el día («la reunión de mañana») hablaba de su agenda, y ahí no dice dónde.
+        let name = place.replacingOccurrences(of: #"^(?:el|la|los|las) (?=\p{Ll})"#, with: "", options: .regularExpression)
+        // «Llévame al supermercado»: sirve el que quede más cerca. «Al dentista» es uno, y no sabe cuál.
+        let isAnyNearby = ["supermercado", "super", "banco", "cajero", "mall", "hospital", "cafe"].contains(AboutMe.fold(name))
+        guard bare == plain, isAnyNearby || LeaveTime.isOnTheMap(place) else { return nil }
+        return Destination(name.prefix(1).uppercased() + name.dropFirst())
+    }
+
+    /// «Llama a mi mamá», «llévame al dentista»: lo abre el iPhone, y esto es lo que cuenta en la conversación.
+    func takeDoor(_ door: AppDoor) -> String {
+        switch door {
+        case .reach(let reach):
+            doorAsked = door
+            guard number(for: reach) != nil else { return "¿Cuál es el número \(reach.of)? Lo eliges una vez y queda guardado en este iPhone." }
+            switch usualMeans(for: reach) {
+            case .call: return "Te dejo lista la llamada \(reach.to)."
+            case .faceTime: return "Te abro FaceTime con \(reach.name)."
+            case .whatsApp: return "Te abro WhatsApp con \(reach.name)."
+            case .message: return "Te abro un mensaje \(reach.to)."
+            }
+        case .route(let place, let app):
+            let said = place.replacingOccurrences(of: #"^mi "#, with: "tu ", options: [.regularExpression, .caseInsensitive]), there = Reach.joined("a", said)
+            guard destination(said: place) != nil else {
+                return "Todavía no sé dónde queda \(said). " + (PlaceName.isTheirs(place)
+                    ? "Guarda ese lugar en Ajustes › «Tus lugares» y te abro el camino."
+                    : "Ponle el lugar en tu agenda, o dime la dirección: «llévame a…».")
+            }
+            doorAsked = door
+            let missing = app.flatMap { OutsideApps.shared.routes.contains($0) ? nil : $0 }.map { "\($0.name) no está en este iPhone. " } ?? ""
+            guard let using = (missing.isEmpty ? app : nil) ?? routeApp else { return missing + "¿Con qué app quieres llegar \(there)?" }
+            return missing + "Te abro el camino \(there) en \(using.name)."
+        }
+    }
+
     /// La que eligió, si sigue en este iPhone. `nil`: hay más de una y falta preguntarle. Con Mapas sola no hay nada que elegir.
     var routeApp: RouteApp? {
         let apps = OutsideApps.shared.routes

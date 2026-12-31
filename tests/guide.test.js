@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 134
+const BUILD = 135
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -92,7 +92,8 @@ const QUESTIONS = {
   'el aviso de lo que anotaste se va muy rápido, ¿dónde lo veo?': /dos o tres segundos.*en la pestaña Focus/, 'no alcancé a leer lo que me dijiste, ¿dónde está?': /en la pestaña Focus/,
   '¿por qué desaparece tan rápido el mensaje?': /para no llenar la pantalla/, '¿cómo hago para que el aviso dure más?': /No hay una opción para que dure más/,
   '¿te conectas con Waze?': /Abrir el camino en/, '¿Focus funciona con Google Maps?': /Abrir el camino en/, '¿cómo llego a la clínica?': /tocar el lugar de la actividad/, '¿cómo cambio la app de mapas?': /«Abrir el camino en»/,
-  '¿puedo pedir un Uber desde aquí?': /Tú no abres otras apps/,
+  '¿puedo pedir un Uber desde aquí?': /pídeme un Uber a la casa/,
+  '¿te conectas con WhatsApp?': /con el botón «WhatsApp»/, '¿cómo llamo a alguien desde aquí?': /trae su botón/, '¿puedo mandar un WhatsApp desde la app?': /lo manda siempre la persona/, '¿se puede llamar desde Focus?': /Llamar y escribir/,
   '¿por qué la agenda siempre vuelve a hoy?': /parte en hoy/, 'estaba mirando el viernes en la agenda y se cambió a hoy, ¿por qué?': /parte en hoy/,
 }
 
@@ -109,7 +110,7 @@ test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la ap
     '¿por qué me siento cansado?', 'quiero una vida más simple', '¿qué hay de nuevo en el cine?', '¿cuántas cosas me quedan para hoy?', '¿cómo invito a Ana a la cena?', '¿dónde pago la cuenta del agua?',
     '¿cómo hago el resumen para mañana?', '¿dónde pongo la reunión con Ana, el martes o el jueves?', '¿cómo pongo límites en el trabajo?', '¿cuál es la fecha límite del informe?', '¿qué versión de la canción es mejor?',
     '¿es gratis el museo?', '¿cómo reporto un robo?', '¿cuántas reuniones tengo mañana?', '¿puedo imprimir el certificado en la casa?', 'no me escucha mi jefe en la reunión', '¿cómo empiezo el informe?',
-    '¿cómo llego a fin de mes?', '¿cómo llego a tiempo a la reunión?', '¿cómo llego a un acuerdo con Diego?', '¿cómo hago un mapa conceptual?', 'pide un uber para las 8',
+    '¿puedo llamar a Ana a las 5?', '¿puedo llamar al banco mañana?', '¿cómo llego a fin de mes?', '¿cómo llego a tiempo a la reunión?', '¿cómo llego a un acuerdo con Diego?', '¿cómo hago un mapa conceptual?', 'pide un uber para las 8',
     'no alcancé a leer el capítulo, ¿cómo lo resumo?', 'mi agenda está llena, ¿qué muevo para mañana?', '¿por qué dura tanto la reunión?']) assert.equal(guideNote(message, BUILD), '', message)
 })
 test('los números del límite son los de la cuenta gratis', () => {
@@ -128,12 +129,15 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.match(about('¿por qué la agenda no vuelve a hoy?', 125), /próxima actualización/)
   assert.doesNotMatch(about('¿cómo hago que me organices el día?', 128), /Armar mi día/)
   assert.match(about('¿te conectas con Waze?', 133), /próxima actualización/)
+  // Creció dos veces: en la 134 se abre tocando el lugar, y desde la 135 también se pide.
+  assert.match(about('¿puedo pedir un Uber desde aquí?', 134), /Tú no abres otras apps/)
+  assert.match(about('¿te conectas con WhatsApp?', 134), /próxima actualización/)
 })
 test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
   const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
   // Del propio iPhone, o ejemplos de lo que la persona puede decir.
-  const others = new Set(['avísame media hora antes que lleve la toalla', 'en el aviso del yoga agrega llevar agua', '+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?', 'pon un temporizador de 10 minutos'])
+  const others = new Set(['avísame media hora antes que lleve la toalla', 'en el aviso del yoga agrega llevar agua', '+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?', 'pon un temporizador de 10 minutos', 'llévame al dentista', 'pídeme un Uber a la casa', 'Escribirle a Diego', 'llama a mi mamá', 'avísale a Paula que no voy'])
   const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
     .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
   assert.ok(names.size > 40, String(names.size))

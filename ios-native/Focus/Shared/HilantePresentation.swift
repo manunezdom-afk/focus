@@ -794,7 +794,8 @@ enum HilantePresentationFixture {
         let args = CommandLine.arguments
         guard args.contains("--ui-testing"), args.contains("--nova-preview-flow") else { return false }
         // «Organízame el día» se arma en el iPhone: aquí también sigue su camino de verdad.
-        guard DayAsk(text) == nil else { return false }
+        // Y «llama a Ana» lo abre el iPhone.
+        guard DayAsk(text) == nil, AppDoor(text) == nil else { return false }
         guard !store.isNovaTyping else { return true }
         let message = NovaMessage(role: .user, content: text)
         store.novaMessages.append(message)
@@ -815,7 +816,7 @@ enum HilantePresentationFixture {
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
-            if let arrival = arrival(text) ?? late(text) ?? noted(text) { return store.receiveNovaResult(arrival, userText: text) }
+            if let arrival = arrival(text) ?? late(text) ?? noted(text) ?? written(text) { return store.receiveNovaResult(arrival, userText: text) }
             if text == DayNote.yes { return store.receiveNovaResult(accepted, userText: text) }
             if args.contains("--nova-preview-city") { return store.receiveNovaResult(place(in: store), userText: text) }
             store.receiveNovaResult(result(mode: .chatWithAction, soon: soon), userText: soon == nil ? "Hoy tengo fútbol a las 21:00" : text)
@@ -851,6 +852,14 @@ enum HilantePresentationFixture {
         guard AboutMe.fold(text).contains("en el aviso") else { return nil }
         return NovaService.Result(reply: "En el aviso de las 8:08 te recuerdo «Llevar las toallas».", actions: [], smartActionsBlocked: false, smartActionsMessage: nil,
                                   confidence: 1, shouldAskUser: false, mode: .chatOnly, proposedActions: [], requestId: UUID().uuidString)
+    }
+
+    /// Lo que contesta el servidor a «avísale a Ana que voy atrasado»: el mensaje, listo para mandarlo.
+    private static func written(_ text: String) -> NovaService.Result? {
+        guard AboutMe.fold(text).hasPrefix("avisale a ana") else { return nil }
+        let letter = Letter(to: "Ana", text: "Hola, Ana. Voy un poco atrasado, pero ya estoy en camino. Nos vemos en un rato.")
+        return NovaService.Result(reply: letter.text, actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false,
+                                  mode: .chatOnly, proposedActions: [], requestId: UUID().uuidString, letter: letter)
     }
 
     /// Lo que contesta el servidor a «cuando llegue a la casa…» y «cuando salga del trabajo…».
@@ -1214,6 +1223,14 @@ enum HilantePresentationFixture {
                     let start = day.addingTimeInterval(15.5 * 3600)
                     _ = store.addEvent(FocusEvent(title: "Dentista", startTime: start, endTime: start.addingTimeInterval(3600), section: .personal,
                                                   location: "Clínica Santa María"))
+                }
+                // A quién llamar y a quién escribirle: en una tarea, en una actividad y en un aviso.
+                if mode == "people" {
+                    for title in ["Llamar a Ana", "Escribirle a Diego", "Comprar pan"] { _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: day)) }
+                    for (title, hour, isReminder) in [("Llamar al dentista", 11.5, false), ("Reunión con Paula", 15.0, false), ("Llamar a la mamá de Leo", 18.0, true)] {
+                        let start = day.addingTimeInterval(hour * 3600)
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: isReminder ? nil : start.addingTimeInterval(1800), section: .personal, isReminder: isReminder))
+                    }
                 }
                 // Avisos que dicen qué llevar, uno corto y uno largo.
                 if mode == "noted" {

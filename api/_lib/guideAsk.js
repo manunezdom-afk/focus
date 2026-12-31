@@ -6,7 +6,7 @@ const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f
 /** La primera versión con los Ajustes de ahora: antes las páginas se llamaban de otra forma. */
 const FIRST = 99
 
-const does = '(?:hag|hac|pong|pon|cambi|sac|quit|borr|elimin|apag|prend|enciend|activ|desactiv|conect|desconect|agreg|anad|ve|edit|muev|mov|us|funciona|configur|compart|sincroni|instal|actualiz|habl|mand|envi|dict|repit|repet|deshac|deshag|recuper|logr|consig|eleg|elij|aument|agrand|achic|silenci|paus|cierr|cerr|inici|entr|dej|orden|empiez|empez|comienz|import|export|imprim|invit|contact|report|busc|crear|traig|traer|pas[oa]|acept|rechaz|marc|marq|desmarc|desmarq|complet|tach|devuelv|devolv|doy\\b|dar\\b)\\w*'
+const does = '(?:hag|hac|pong|pon|cambi|sac|quit|borr|elimin|apag|prend|enciend|activ|desactiv|conect|desconect|agreg|anad|ve|edit|muev|mov|us|funciona|configur|compart|sincroni|instal|actualiz|habl|mand|envi|dict|repit|repet|deshac|deshag|recuper|logr|consig|eleg|elij|aument|agrand|achic|silenci|paus|cierr|cerr|inici|entr|dej|orden|empiez|empez|comienz|import|export|imprim|invit|contact|report|busc|crear|traig|traer|pas[oa]|acept|rechaz|llam|marc|marq|desmarc|desmarq|complet|tach|devuelv|devolv|doy\\b|dar\\b)\\w*'
 const SCREEN = '(?:app|aplicacion|pantalla|focus|inicio)', LOADED = '(?:satur|abrum|maread|marea|confus|confund|complicad|enredad|recargad|muchas cosas|demasiad)'
 /** Pregunta cómo o dónde, o no lo logra. */
 const HOW = new RegExp(`\\b(?:como (?:(?:se|te|me|lo|la|le|los|las|puedo|podria|puede|debo|hago para|hago que|hacer para|hacer que) )*${does}|(?:a|de|en)? ?donde\\b|no (?:entiendo|encuentro|veo|puedo|logro|se (?:como|donde|usar|ocupar)|me deja)|como se (?:si|cuando|que)\\b|${SCREEN}\\b.*\\b${LOADED}|${LOADED}.*\\b${SCREEN}\\b|no (?:me |te |se )?(?:lleg|suen|aparec|sal[eg]|funcion|sincroniz|avis|escuch)\\w*|para que sirve|como (?:llego|llegamos|llegar|me voy) (?:a|al|hasta)\\b|que (?:puedes|sabes|puede|se puede) hacer|explica\\w*|ensename|ayudame a (?:usar|entender))`)
@@ -84,8 +84,13 @@ const LINES = [
   [/\btemas? (?:que|de)\b|\bseguir a (?:mi|un)\b|\bequipo\b/, 'Temas que sigues en internet (su equipo, un artista): Ajustes › «Cuándo te escribe» › «Temas que sigues»'],
   // «¿Te conectas con Waze?», «¿cómo llego a la clínica?». Llegar a fin de mes o a un acuerdo no es un viaje.
   [/\bwaze\b|\bgoogle maps\b|\buber\b|\bmoovit\b|\b(?:apple )?maps\b|\bmapas?\b(?! (?:conceptual|mental))|\bcomo (?:llego|llegamos|llegar|me voy) (?:a|al|hasta)\b(?! (?:fin|tiempo|(?:la )?hora|ser|un |una |mi meta|esa? |\d))|\bapp (?:de|para) (?:mapas|llegar|manejar)\b/,
-    'Cómo llegar: en Hoy o en Agenda, tocar el lugar de la actividad (sale en azul, con una flecha) abre el camino con el destino puesto. La primera vez elige con qué, entre las que tenga en su iPhone: Waze, Google Maps, Uber, Moovit o Mapas; se cambia en Ajustes › «Avisos» › «Abrir el camino en», y dejándolo apretado salen todas. El aviso de la actividad trae «Cómo llegar». Tú no abres otras apps desde aquí, y Focus no lee nada de ellas',
-    { since: 134, before: 'Cómo llegar: si ya sale a qué hora salir, tocar esa línea en Hoy abre el camino en Mapas. Abrirlo en Waze, Google Maps, Uber o Moovit viene en la próxima actualización de la app' }],
+    'Cómo llegar: en Hoy o en Agenda, tocar el lugar de la actividad (sale en azul, con una flecha) abre el camino con el destino puesto. La primera vez elige con qué, entre las que tenga en su iPhone: Waze, Google Maps, Uber, Moovit o Mapas; se cambia en Ajustes › «Avisos» › «Abrir el camino en», y dejándolo apretado salen todas. El aviso de la actividad trae «Cómo llegar». También te lo puede pedir aquí: «llévame al dentista», «pídeme un Uber a la casa»; se abre esa app y allá lo confirma la persona. Focus no lee nada de ellas',
+    { since: 135, before: { since: 134, line: 'Cómo llegar: en Hoy o en Agenda, tocar el lugar de la actividad (sale en azul, con una flecha) abre el camino con el destino puesto. La primera vez elige con qué, entre las que tenga en su iPhone: Waze, Google Maps, Uber, Moovit o Mapas; se cambia en Ajustes › «Avisos» › «Abrir el camino en», y dejándolo apretado salen todas. El aviso de la actividad trae «Cómo llegar». Tú no abres otras apps desde aquí, y Focus no lee nada de ellas',
+      before: 'Cómo llegar: si ya sale a qué hora salir, tocar esa línea en Hoy abre el camino en Mapas. Abrirlo en Waze, Google Maps, Uber o Moovit viene en la próxima actualización de la app' } }],
+  // «¿Te conectas con WhatsApp?», «¿puedo llamar desde aquí?». «¿Puedo llamar a Ana a las 5?» es para agendarlo.
+  [/\bwhats ?app\b|\bwsp\b|\bfacetime\b|\bsms\b|\bllam(?:ar|adas?|o|as)\b(?!.*\b(?:a las? \d|a la una|manana|hoy|el (?:lunes|martes|miercoles|jueves|viernes|sabado|domingo))\b)|\b(?:mand|escrib)\w* (?:un |una |le )?mensajes? (?:a|desde|por)\b/,
+    'Llamar y escribir: una tarea o actividad como «Llamar a Ana» o «Escribirle a Diego» trae su botón, que llama o abre WhatsApp, FaceTime o Mensajes; la primera vez se elige el número de los contactos o se escribe, y queda solo en ese iPhone. Dejándolo apretado salen todas las formas y «Cambiar el número». También te lo puede pedir aquí: «llama a mi mamá» abre la llamada, y con «avísale a Paula que no voy» tú escribes el mensaje y sale listo, con el botón «WhatsApp». El mensaje lo manda siempre la persona, y Focus no lee sus chats. El día de un cumpleaños, «Saludar» deja el saludo escrito',
+    { since: 135, before: 'Llamar o abrir WhatsApp con el mensaje escrito viene en la próxima actualización de la app. Por ahora tú escribes el texto, y la persona lo copia manteniéndolo presionado › «Copiar»' }],
   [/\bcumple\w*/, 'Cumpleaños: Ajustes › «Cumpleaños», o decírtelo'],
   [/\blugar(?:es)?\b|\bubicacion\b|\bal (?:llegar|salir)\b/, 'Avisos al llegar o al salir de un lugar: decírtelo («cuando llegue a la casa, recuérdame…»). Los lugares quedan en Ajustes › «Tus lugares»'],
   [/\b(?:mi|la|una|otra) cuenta\b(?! (?:regresiva|corriente|bancaria|del? (?:la |el )?(?:luz|agua|gas|banco|telefono|celular|internet|restaurante)))|\b(?:cerrar|iniciar|cierro|inicio) sesion\b|\bmi nombre\b|\bme llam\w+\b|\bdarme de baja\b/,
@@ -137,12 +142,15 @@ const LINES = [
     'Para avisar de un error, dar una idea o escribirle a quien hace Focus: usefocus.me/soporte. Una respuesta tuya que salió mal: mantenerla presionada › «Reportar respuesta»', { what: true }],
 ]
 
+/** Lo que hay en esa versión. `before` puede traer a su vez su `since`: algo que creció en dos actualizaciones. */
+const told = (line, only, build) => !(only?.since > build) ? line : typeof only.before === 'string' ? only.before : told(only.before.line, only.before, build)
+
 /** Lo que hay de verdad en la app sobre lo que pregunta. En la web todo está en otra parte: ahí no se agrega. */
 export const guideFor = (message, build) => {
   const text = norm(message), how = HOW.test(text), can = how || CAN.test(text), what = WHAT.test(text)
   if (!(build >= FIRST) || text.length > 400 || !can && !what) return []
   return LINES.filter(([on, , only]) => (how || can && !only?.how || what && only?.what) && on.test(text))
-    .map(([, line, only]) => (only?.since > build ? only.before : line).replace('{build}', build)).slice(0, 5)
+    .map(([, line, only]) => told(line, only, build).replace('{build}', build)).slice(0, 5)
 }
 
 /** Va justo antes del mensaje, solo si viene al caso. */

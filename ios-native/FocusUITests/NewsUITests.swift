@@ -503,6 +503,23 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Al volver de vacaciones'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// El teléfono suena, y los mensajes quedan escritos.
+    func testTheReachExample() {
+        launch(["--whats-new=134", "--whats-new-until=135"])
+        XCTAssertTrue(element("news.reach").waitForExistence(timeout: 30), app.debugDescription)
+        let card = element("scene.reach.card"), choices = app.buttons.matching(identifier: "scene.reach")
+        for (index, value) in ["Llamando", "Mensaje listo: Voy con un poco de retraso", "Mensaje listo: ¡Feliz cumpleaños, Ana!"].enumerated() {
+            if index != 0 { choices.element(boundBy: index).tap() }
+            let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value BEGINSWITH %@", value), object: card)
+            XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(choices.element(boundBy: index).isSelected)
+            Thread.sleep(forTimeInterval: 1.2)
+            shot("Llamar y escribir: \(index + 1)")
+        }
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'llama a mi mamá'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     /// El primer aviso llega solo con lo que hay que llevar; los otros, al tocarlos.
     func testTheNotedExample() {
         launch(["--whats-new=124", "--whats-new-until=125"])

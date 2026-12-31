@@ -69,6 +69,8 @@ final class DayCompanionUITests: FocusUITestCase {
     /// Lo que habría abierto en otra app: en el simulador no están.
     private func opened(_ part: String, file: StaticString = #filePath, line: UInt = #line) {
         let badge = app.staticTexts["hilante.qa"].firstMatch
+        // Va arriba en Hoy: más abajo en la lista no está.
+        for _ in 0..<4 where !badge.exists { app.swipeDown() }
         let done = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", part), object: badge)
         XCTAssertEqual(XCTWaiter.wait(for: [done], timeout: 20), .completed, "\(badge.value ?? "nada")", file: file, line: line)
     }
@@ -105,6 +107,80 @@ final class DayCompanionUITests: FocusUITestCase {
         XCTAssertTrue(reveal("settings.route").isHittable)
         XCTAssertTrue(element("settings.route").label.contains("Waze") || (element("settings.route").value as? String)?.contains("Waze") == true, app.debugDescription)
         screenshot("Con qué app, en Ajustes")
+    }
+
+    /// El número se elige una vez, y desde ahí un toque llama o abre WhatsApp. También pidiéndolo.
+    func testACallIsOneTapAway() {
+        launch(["--home-preview=people", "--outside-apps=whatsapp"])
+        let call = app.buttons["Llamar a Ana"].firstMatch
+        XCTAssertTrue(call.waitForExistence(timeout: 30), app.debugDescription)
+        screenshot("Llamar y escribir en Hoy")
+        revealed(call).tap()
+        let number = app.textFields["phone.number"].firstMatch
+        XCTAssertTrue(number.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.buttons["phone.save"].isEnabled)
+        screenshot("A qué número")
+        number.tap()
+        number.typeText("+56912345678")
+        app.buttons["phone.save"].tap()
+        opened("tel:+56912345678")
+        // Ya lo sabe: no lo vuelve a preguntar.
+        XCTAssertTrue(number.waitForNonExistence(timeout: 20))
+        revealed(call).press(forDuration: 1.2)
+        let whatsApp = app.buttons["WhatsApp"].firstMatch
+        XCTAssertTrue(whatsApp.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.buttons["Cambiar el número"].exists)
+        screenshot("Todas las formas")
+        whatsApp.tap()
+        opened("https://wa.me/56912345678")
+        // «Llama a Ana», pedido desde la barra.
+        element("capture.input").tap()
+        element("capture.input").typeText("Llama a Ana")
+        element("capture.send").tap()
+        opened("tel:+56912345678")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Te dejo lista la llamada a Ana'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        // Y en Tareas.
+        openTab("Tareas", in: app)
+        XCTAssertTrue(app.buttons["WhatsApp a Diego"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Llamar y escribir en Tareas")
+    }
+
+    /// «Avísale a Ana que…»: el mensaje queda escrito y a un toque de mandarse.
+    func testAMessageIsWrittenAndReadyToSend() {
+        launch(["--home-preview=people", "--outside-apps=whatsapp", "--nova-preview-flow", "--nova-preview-delay=0.4"])
+        let input = element("capture.input")
+        XCTAssertTrue(input.waitForExistence(timeout: 30), app.debugDescription)
+        input.tap()
+        input.typeText("Avísale a Ana que voy un poco atrasado")
+        element("capture.send").tap()
+        let send = app.buttons["letter.send"].firstMatch
+        XCTAssertTrue(send.waitForExistence(timeout: 20), app.debugDescription)
+        // No se va solo: es para mandarlo.
+        Thread.sleep(forTimeInterval: 7)
+        XCTAssertTrue(send.isHittable, app.debugDescription)
+        XCTAssertTrue(app.staticTexts["Mensaje para Ana"].exists)
+        screenshot("Mensaje listo, en Hoy")
+        send.tap()
+        opened("wa.me/?text=Hola%2C%20Ana.%20Voy%20un%20poco%20atrasado")
+        openTab("Focus", in: app)
+        openConversation(in: app)
+        XCTAssertTrue(app.buttons["letter.send"].firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Mensaje listo, en la conversación")
+        app.buttons["letter.copy"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Copiado"].firstMatch.waitForExistence(timeout: 10))
+    }
+
+    /// Si ya no alcanza a llegar, deja escrito a qué hora llega.
+    func testRunningLateIsToldWithOneTap() {
+        launch(["--home-preview=place", "--home-hour=15.2", "--travel-preview=25", "--outside-apps=whatsapp"])
+        let accept = app.buttons["Sí, avísame"].firstMatch
+        XCTAssertTrue(accept.waitForExistence(timeout: 30), app.debugDescription)
+        revealed(accept).tap()
+        let late = app.buttons["Avisar que llegas tarde"].firstMatch
+        XCTAssertTrue(late.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Avisar que llega tarde")
+        revealed(late).tap()
+        opened("wa.me/?text=Voy%20con%20un%20poco%20de%20retraso%3A%20llego%20como%20a%20las")
     }
 
     func testGoalsAreChosenAndGetTheirTime() {

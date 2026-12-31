@@ -102,6 +102,8 @@ enum NovaService {
         var proposalDecision: ProposalDecision? = nil
         /// Recomendaría mejor sabiendo la ciudad: la app ofrece usar la ubicación del iPhone.
         var wantsCity = false
+        /// Lo escrito para otra persona.
+        var letter: Letter? = nil
     }
 
     struct ProposalDecision: Decodable {
@@ -192,6 +194,8 @@ enum NovaService {
         var alerts: AlertsContext? = nil
         /// Lo de estos días que ya dio por hecho. Va aparte: no ocupa el lugar de lo que falta.
         var doneEvents: [FocusEvent] = []
+        /// Para quién era el mensaje que acaba de escribir, o vacío: «más corto» es sobre ese.
+        var lastLetter: String? = nil
     }
 
     /// Cómo avisa este iPhone: sin esto, a «¿me vas a avisar de la reunión?» el asistente contestaba que no tenía aviso.
@@ -221,7 +225,7 @@ enum NovaService {
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
                        requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
                        connected: request.connected, past: request.past, canLocate: request.canLocate, repeats: request.repeats,
-                       alerts: request.alerts, doneEvents: request.doneEvents)
+                       alerts: request.alerts, doneEvents: request.doneEvents, lastLetter: request.lastLetter)
     }
 
     /// Prospective model text cannot act as an execution receipt. Reject an
@@ -261,6 +265,7 @@ enum NovaService {
         repeats: [RepeatRule] = [],
         alerts: AlertsContext? = nil,
         doneEvents: [FocusEvent] = [],
+        lastLetter: String? = nil,
         session: URLSession = .shared,
         runtimeCheck: RuntimeCheck = .shared
     ) async throws -> Result {
@@ -297,7 +302,7 @@ enum NovaService {
             discussedEventIds: discussedEventIds.map { $0.uuidString },
             userMemories: userMemories.isEmpty ? nil : userMemories,
             pendingProposal: pendingProposal, pendingReview: pendingReview, connected: connected, past: past, canLocate: canLocate, alerts: alerts,
-            doneEvents: doneEvents.isEmpty ? nil : doneEvents.map(BackendDoneEventDTO.init)
+            doneEvents: doneEvents.isEmpty ? nil : doneEvents.map(BackendDoneEventDTO.init), lastLetter: lastLetter
         )
 
         do {
@@ -354,7 +359,8 @@ enum NovaService {
                     requestId: requestID.uuidString,
                     followUpQuestion: decoded.followUpQuestion,
                     replacesProposalId: decoded.replacesProposalId, proposalDecision: decoded.proposalDecision,
-                    wantsCity: decoded.wantsCity ?? false
+                    wantsCity: decoded.wantsCity ?? false,
+                    letter: decoded.letter
                 )
             } catch {
                 throw NovaServiceError.decoding(error)
@@ -895,6 +901,7 @@ private struct BackendRequestPayload: Encodable {
     let canLocate: Bool
     let alerts: NovaService.AlertsContext?
     let doneEvents: [BackendDoneEventDTO]?
+    let lastLetter: String?
     /// Esta versión sabe poner alarmas (`AlarmService`): el asistente puede pedirlas.
     let alarms = true
     /// Y sabe seguir temas por la persona (`FollowedTopics`).
@@ -915,6 +922,8 @@ private struct BackendRequestPayload: Encodable {
     let late = true
     /// Y contestar una propuesta y hacer otra cosa en la misma respuesta (`decideNovaProposal`).
     let decidesAndMore = true
+    /// Y mostrar un mensaje para otra persona con su botón para mandarlo (`Letter`).
+    let letters = true
 
     enum CodingKeys: String, CodingKey {
         case message
@@ -944,6 +953,8 @@ private struct BackendRequestPayload: Encodable {
         case places
         case late
         case decidesAndMore
+        case letters
+        case lastLetter
     }
 }
 
@@ -1061,9 +1072,11 @@ private struct BackendResponsePayload: Decodable {
     let replacesProposalId: String?
     let proposalDecision: NovaService.ProposalDecision?
     let wantsCity: Bool?
+    let letter: Letter?
 
     enum CodingKeys: String, CodingKey {
         case processing
+        case letter
         case reply
         case actions
         case proposedActions = "proposed_actions"
@@ -1093,6 +1106,7 @@ private struct BackendResponsePayload: Decodable {
         self.replacesProposalId = try c.decodeIfPresent(String.self, forKey: .replacesProposalId)
         self.proposalDecision = try c.decodeIfPresent(NovaService.ProposalDecision.self, forKey: .proposalDecision)
         self.wantsCity = try? c.decodeIfPresent(Bool.self, forKey: .wantsCity)
+        self.letter = try? c.decodeIfPresent(Letter.self, forKey: .letter)
         // Decodificar actions de forma resiliente: si un item falla por type
         // desconocido o shape inesperado, lo saltamos en vez de tumbar todo.
         if let raw = try? c.decode([RawAction].self, forKey: .actions) {

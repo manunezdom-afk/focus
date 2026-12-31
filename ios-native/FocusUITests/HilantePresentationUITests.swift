@@ -1235,11 +1235,14 @@ final class FocusTabUITests: FocusUITestCase {
         XCTAssertGreaterThan(newest.frame.maxY, fieldTop, "Lo último sigue más abajo")
     }
 
+    /// El que le pregunta al asistente: «Planear mi día» y «Que me conozcas mejor» abren su propia página.
+    private var asking: XCUIElement { app.buttons["nova.starter.prepare"] }
+
     func testOneTapAsksAndTheAnswerStaysInView() {
-        launch("history", extra: Self.withTasks)
+        launch("history", extra: Self.withAgenda)
         open("Focus")
         assertNewestIsVisible("al abrir")
-        let first = starters.firstMatch
+        let first = asking
         XCTAssertTrue(first.waitForExistence(timeout: 20))
         XCTAssertTrue(first.isHittable)
         XCTAssertGreaterThanOrEqual(first.frame.height, 44)
@@ -1251,7 +1254,7 @@ final class FocusTabUITests: FocusUITestCase {
     }
 
     func testANewDayOffersCardsAndKeepsTheDraft() {
-        launch("yesterday", extra: Self.withTasks)
+        launch("yesterday", extra: Self.withAgenda)
         open("Focus")
         XCTAssertTrue(app.staticTexts["Hoy"].waitForExistence(timeout: 20))
         XCTAssertTrue(starters.firstMatch.waitForExistence(timeout: 20))
@@ -1259,8 +1262,8 @@ final class FocusTabUITests: FocusUITestCase {
         let input = app.textViews["nova.input"]
         input.tap(); input.typeText("mi borrador")
         app.swipeDown()
-        for _ in 0..<3 where !starters.firstMatch.isHittable { app.swipeUp() }
-        starters.firstMatch.tap()
+        for _ in 0..<3 where !asking.isHittable { app.swipeUp() }
+        asking.tap()
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Fútbol")).firstMatch.waitForExistence(timeout: 30))
         XCTAssertEqual(input.value as? String, "mi borrador")
         shot("Focus conserva el borrador")

@@ -23,6 +23,7 @@ import { followNote } from './topics.js'
 import { birthdayNote } from './birthdays.js'
 import { errandNote } from './errandAsk.js'
 import { offerNote } from './offerAsk.js'
+import { letterAsk, letterNote, letterOf } from './letterAsk.js'
 import { acceptedAsk, yesNote } from './yesAsk.js'
 import { modeNote } from './modeAsk.js'
 import { sessionNote } from './sessionAsk.js'
@@ -175,6 +176,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   // Con su ubicación acertaría mejor: la app se la ofrece debajo de la respuesta.
   const asksWhere = /\b(?:donde|en que ciudad) vivo\b/.test(normalize(body.message))
   const weathering = !building && !knowing && asksWeather(body.message)
+  const letter = photo || building || knowing ? null : letterAsk(body.message, { ...body, history: live })
   const wantsCity = body.canLocate && !home && !building && !knowing && (wishing || asksWhere || weathering && !body.weather)
   const names = date => namesDate(wish, date) || date <= addCivilDays(dateContext.todayISO, 7) && namesDay(wish, date, dateContext)
   // Solo si lo que está en pantalla es un plan: cambiar o borrar algo suelto no lo es.
@@ -232,6 +234,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : decidedNote(body.also)) + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
+      + letterNote(letter)
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
   const past = body.past && !body.pendingProposal && !body.pendingReview ? { ...body.past, groups: [...body.past.groups] } : null
   // La conversación pesa más que la parte menos relevante de la agenda cuando no
@@ -261,7 +264,7 @@ export function prepareNovaRoute(body, dateContext, route) {
         if (context.events.length > 5) { context.events.pop(); continue }
       }
       // Elegir día y lugar pide pensar un poco: sin eso mandaba a Santiago a una playa de Tenerife.
-      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, ids, building, adding, fixesPlan: !!fixesPlan, wantsCity, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
+      return { ...route, ...(wishing && route.reasoningEffort === 'none' ? { reasoningEffort: 'low', timeoutMs: Math.max(18000, route.timeoutMs) } : {}), maxInputTokens, systemPrompt, history, reminder, ids, building, adding, letter, fixesPlan: !!fixesPlan, wantsCity, knowing: knowing && { stage: knowing, history: live }, memories: evidence,
         inputTokens: novaInputUpperBound({ systemPrompt, message: body.message + reminder, history, schema: NOVA_OPENAI_SCHEMA.schema }) }
     } catch (error) {
       if (error.code !== 'input_budget_exceeded') throw error
@@ -566,6 +569,9 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   if (response.httpStatus === 200 && body.repeats && !body.pendingProposal) response.body = withMonthOff(response.body, body, dateContext)
   if (response.httpStatus === 200 && (body.part || also)) response.body = body.part ? onlyPart(response.body, body, dateContext.todayISO) : joinsDecision(response.body, arrived, also, dateContext)
   if (response.httpStatus === 200) response.body = tellsAlarmDay(body.saidTomorrow ? tellsWhichDay(response.body, body, dateContext) : response.body, dateContext)
+  // Lo escrito para otra persona, aparte: la app lo muestra con su botón para mandarlo.
+  const letter = response.httpStatus === 200 ? letterOf(routes[0].letter, response.body) : null
+  if (letter) response.body = { ...response.body, reply: letter.text, letter }
   if (response.httpStatus === 200 && routes[0].wantsCity && ['chat_only', 'clarification'].includes(response.body.mode)) response.body.wants_city = true
   if (trackingOK && response.httpStatus === 200 && (response.body.actions.length || response.body.proposed_actions.length)) {
     const quota = await consumeNovaQuota({ admin, userId, requestId, leaseId, actionType: ACTION_TYPES.NOVA_SMART_ACTION, plan })

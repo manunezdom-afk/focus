@@ -211,7 +211,7 @@ struct TareasView: View {
                             .accessibilityHint("Editar tarea")
                             .accessibilityIdentifier("task.edit.\(task.id.uuidString)")
 
-                            TaskArtView(task: task).padding(.trailing, 4)
+                            if let reach = task.reach { ReachButton(reach: reach) } else { TaskArtView(task: task).padding(.trailing, 4) }
 
                             if task.hasSubtasks {
                                 Button {

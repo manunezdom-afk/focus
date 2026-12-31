@@ -935,7 +935,7 @@ struct MiDiaView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("today.priority.task.open.\(task.id.uuidString)")
-            TaskArtView(task: task).padding(.trailing, 4)
+            if let reach = task.reach { ReachButton(reach: reach) } else { TaskArtView(task: task).padding(.trailing, 4) }
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .contextMenu {
@@ -1093,7 +1093,7 @@ struct MiDiaView: View {
                     }
                     .accessibilityIdentifier("today.session.offer")
                 }
-                if let link = event.link { EventLinkButton(link: link) }
+                if let link = event.link { EventLinkButton(link: link) } else if let reach = event.reach { ReachLine(reach: reach) }
             }
             // El círculo mide la mitad de lo que se toca: ese aire, en un iPhone chico, le sirve al título.
             // Con letra grande va debajo del título y parte donde él.

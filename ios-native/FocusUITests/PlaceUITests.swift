@@ -7,7 +7,7 @@ final class PlaceUITests: FocusUITestCase {
     override func setUpWithError() throws { continueAfterFailure = false }
 
     private func launch(_ arguments: [String] = [], access: String = "--place-preview") {
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3", access] + arguments
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3", "--notices-stay", access] + arguments
         app.launch()
     }
 

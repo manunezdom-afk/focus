@@ -82,9 +82,9 @@ enum RouteApp: String, Codable, CaseIterable, Identifiable {
     private static func number(_ value: Double) -> String { String(format: "%.6f", locale: Locale(identifier: "en_US_POSIX"), value) }
 
     /// Todo lo que no es letra ni número va codificado: un «&» o un «+» en el nombre de un lugar cortaba el enlace.
+    static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
     static func link(_ base: String, _ items: [(String, String)]) -> URL? {
-        let safe = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
-        func coded(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: safe) ?? "" }
+        func coded(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" }
         let query = items.map { "\(coded($0.0))=\(coded($0.1))" }.joined(separator: "&")
         return URL(string: query.isEmpty ? base : "\(base)?\(query)")
     }

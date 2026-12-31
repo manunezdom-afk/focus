@@ -216,6 +216,9 @@ enum PlaceName {
         return ([first.prefix(1).uppercased() + first.dropFirst()] + words.dropFirst()).joined(separator: " ")
     }
 
+    /// «Mi casa», «el trabajo»: solo la persona sabe dónde quedan.
+    static func isTheirs(_ place: String) -> Bool { !isFoundByName(display(place)) }
+
     /// «Farmacia», «Costanera Center»: el mapa los encuentra por su nombre. La casa y el trabajo de alguien, no.
     static func isFoundByName(_ name: String) -> Bool {
         let first = AboutMe.fold(name.split(separator: " ").first.map(String.init) ?? "")

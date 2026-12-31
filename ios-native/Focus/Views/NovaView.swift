@@ -546,7 +546,13 @@ private struct NovaConversationEntry: View {
                         NovaSavedActionsView(labels: message.actionLabels)
                     }
                     // Lo que ya dice el recibo no se repite debajo.
-                    if message.actionLabels != [message.content] {
+                    if let letter = message.letter {
+                        LetterCard(letter: letter) {
+                            LiveReply(content: letter.text, isArriving: isOnScreen && LiveReplyPace.isArriving(message), onGrow: onGrow) {
+                                HilanteText(content: letter.text, words: $0)
+                            }
+                        }
+                    } else if message.actionLabels != [message.content] {
                         let text = message.textBesideReceipt.ownClock
                         LiveReply(content: text, isArriving: isOnScreen && LiveReplyPace.isArriving(message), onGrow: onGrow) {
                             HilanteText(content: text, words: $0)
@@ -1315,7 +1321,16 @@ struct NovaFeedbackView: View {
             // Con las dos letras más grandes, la marca y la flecha dejan el ancho a las palabras: «conversación» se partía.
             HilanteLivingMark(phase: reply.actionLabels.isEmpty ? .resting : .ready, size: 32).leavesRoomForWords()
             VStack(alignment: .leading, spacing: 6) {
-                if reply.actionLabels.isEmpty {
+                if let letter = reply.letter {
+                    LetterCard(letter: letter) {
+                        LiveReply(content: letter.text, isArriving: isSurfaceActive && LiveReplyPace.isArriving(reply)) { words in
+                            Text(words.map { HilanteText.revealed(AttributedString(letter.text), words: $0, holdsPlace: true) } ?? AttributedString(letter.text))
+                                .accessibilityLabel(letter.text)
+                        }
+                            .font(.subheadline).foregroundStyle(Theme.Colors.textPrimary).lineSpacing(2).lineLimit(8)
+                            .accessibilityIdentifier("capture.result")
+                    }
+                } else if reply.actionLabels.isEmpty {
                     Text(AssistantBrand.displayName)
                         .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
                     let excerpt = HilanteText.blocks(reply.content.ownClock).prefix(2)
@@ -1333,15 +1348,18 @@ struct NovaFeedbackView: View {
                         .accessibilityIdentifier("capture.done")
                     savedLines(reply, font: .subheadline.weight(.semibold))
                 }
-                let isErrand = store.isErrand(reply.id)
-                Button { if isErrand { nav.openErrands() } else { nav.openNova() } } label: {
-                    HStack(spacing: 4) {
-                        Text(isErrand ? "Ver lo que encontré" : "Ver la conversación").multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).leavesRoomForWords()
-                    }.font(.footnote.weight(.medium)).focusTapTarget()
+                // Un mensaje corto se lee entero acá, y ya trae sus botones.
+                if reply.letter.map({ $0.text.count > 280 }) ?? true {
+                    let isErrand = store.isErrand(reply.id)
+                    Button { if isErrand { nav.openErrands() } else { nav.openNova() } } label: {
+                        HStack(spacing: 4) {
+                            Text(isErrand ? "Ver lo que encontré" : "Ver la conversación").multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right").font(.caption2.weight(.semibold)).leavesRoomForWords()
+                        }.font(.footnote.weight(.medium)).focusTapTarget()
+                    }
+                    .foregroundStyle(Theme.Colors.focusAccent)
+                    .accessibilityIdentifier("capture.history")
                 }
-                .foregroundStyle(Theme.Colors.focusAccent)
-                .accessibilityIdentifier("capture.history")
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

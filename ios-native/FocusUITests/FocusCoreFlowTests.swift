@@ -655,16 +655,29 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
     func testTheBirthdayAsksForGiftIdeas() {
         app.terminate()
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=empty", "--birthday-preview=0", "--nova-preview-flow"]
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=empty", "--birthday-preview=0", "--nova-preview-flow", "--outside-apps=whatsapp"]
         app.launch()
         XCTAssertTrue(element("today.birthday.line").waitForExistence(timeout: 20))
         XCTAssertTrue(element("today.birthday.line").label.hasPrefix("Hoy cumple años Ana"), element("today.birthday.line").label)
         screenshot("Cumpleaños 5: el mismo día, sin nada en la agenda")
         openLine("today.birthday", in: app)
-        element("today.birthday.ask").tap()
+        // El saludo queda escrito en WhatsApp: la persona elige la conversación y lo manda.
+        let greet = element("today.birthday.greet"), whatsApp = app.buttons["WhatsApp"].firstMatch
+        greet.tap()
+        if !whatsApp.waitForExistence(timeout: 10) { greet.tap() }
+        XCTAssertTrue(whatsApp.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Cumpleaños 6: cómo saludar")
+        whatsApp.tap()
+        let opened = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS 'wa.me/?text=%C2%A1Feliz%20cumplea%C3%B1os%2C%20Ana%21'"), object: app.staticTexts["hilante.qa"].firstMatch)
+        XCTAssertEqual(XCTWaiter.wait(for: [opened], timeout: 20), .completed, "\(app.staticTexts["hilante.qa"].firstMatch.value ?? "nada")")
+        XCTAssertTrue(whatsApp.waitForNonExistence(timeout: 10))
+        greet.tap()
+        let ideas = app.buttons["Que Focus me dé ideas"].firstMatch
+        if !ideas.waitForExistence(timeout: 10) { greet.tap() }
+        ideas.tap()
         let asked = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Ayúdame a escribirle un saludo de cumpleaños a Ana, mi hermana'")).firstMatch
         XCTAssertTrue(asked.waitForExistence(timeout: 20), app.debugDescription)
-        screenshot("Cumpleaños 6: se lo pide al asistente")
+        screenshot("Cumpleaños 7: se lo pide al asistente")
     }
 
     /// Un toque mientras la lista todavía se mueve solo la detiene.

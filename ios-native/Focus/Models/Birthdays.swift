@@ -22,6 +22,17 @@ struct Birthday: Identifiable, Codable, Equatable {
         return "tu \(relation)"
     }
 
+    /// Lo que se le deja escrito para saludarla ese día. La persona lo cambia si quiere, y lo manda.
+    var greeting: String {
+        let words = name.split(separator: " ").map(String.init), own = ["mi", "tu", "mis"].contains(AboutMe.fold(words.first ?? ""))
+        // «Mi mamá» y «Mamá» se escriben «mamá» al hablarle.
+        let isKin = own || relation.map { AboutMe.fold($0) == AboutMe.fold(name) } ?? false
+        let said = (own ? Array(words.dropFirst()) : words).joined(separator: " ")
+        // «Don Pedro» y «Tía Marta» no se quedan en la primera palabra.
+        let titled = ["don", "dona", "tia", "tio", "sr", "sra", "dr", "dra", "la", "el"].contains(AboutMe.fold(words.first ?? "").filter(\.isLetter))
+        return "¡Feliz cumpleaños, \(isKin ? said.lowercased() : words.prefix(titled ? 2 : 1).joined(separator: " "))! Que lo pases muy bien hoy. Un abrazo grande."
+    }
+
     /// La clave con que el asistente la nombra: «cumple_ana».
     var key: String { Birthdays.prefix + NovaMemoryStore.answerKey(.gente, name).dropFirst("gente_".count) }
 }
