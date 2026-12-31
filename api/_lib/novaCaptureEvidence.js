@@ -22,7 +22,8 @@ const notAnHour = /^(?:el|dia|los|del|de|desde|entre|las?|numero|nro|pisos?|piez
 const weekdayName = /^(?:lunes|martes|miercoles|jueves|viernes|sabado|domingo)$/
 // «Clase 3 a las 5», «ensayo 2 a las 12»: el 3 es su número. «Clase 5 a 7» sí es un tramo.
 const serial = /^(?:clases?|sesion|ensayo|pruebas?|control|examen|certamen|solemne|taller|reunion|junta|partido|leccion|ayudantia|semana|ronda|fecha|etapa|fase|dosis|entrega|tarea|episodio|terapia|practica|laboratorio|charla|entrevista|cita|visita|vuelta|cuota)$/
-const counted = /^\s*(?:%|°|(?:anos?|personas?|mil|lucas?|pesos?|km|kilometros?|cuadras?|metros?|mts?|minutos?|mins?|horas?|dias?|semanas?|mes(?:es)?|kilos?|kg|gramos?|gr|veces|vueltas?|puntos?|goles?|hojas?|paginas?|niveles|pisos?|pasos?|estaciones?|repeticiones|series|alumnos?|ninos?|invitados?|de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sept?iembre|octubre|noviembre|diciembre))\b)/
+// «Entre 4 y 5 paso a buscar a Leo», «5 a 7 vuelta a casa»: en singular no cuentan nada.
+const counted = /^\s*(?:%|°|(?:anos?|personas?|mil|lucas?|pesos?|km|kilometros?|cuadras?|metros|mts?|minutos?|mins?|horas?|dias?|semanas?|mes(?:es)?|kilos?|kg|gramos?|gr|veces|vueltas|puntos|goles?|hojas?|paginas?|niveles|pisos?|pasos|estaciones?|repeticiones|series|alumnos?|ninos?|invitados?|de (?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|sept?iembre|octubre|noviembre|diciembre))\b)/
 export function bareRanges(text) {
   const value = norm(text), at = (hour, digits, word) => (Number(hour) % 12) * 60 + Number(digits || (word === 'media' ? 30 : word ? 15 : 0))
   return [...value.matchAll(/(?<![\w:.,$#])(\d{1,2})(?:[:.]([0-5]\d)|\s+y\s+(media|cuarto))?(?:\s*(?:am|pm|hrs?))?\s+a\s+(las?\s+)?(\d{1,2})(?:[:.]([0-5]\d)|\s+y\s+(media|cuarto))?(?![\w:]|[.,]\d)/g)].filter(m => {
@@ -94,9 +95,11 @@ export const saysClock = (text, time) => {
 export function clockRanges(text) {
   const minuteWords = '(?:[:.]([0-5]\\d)|\\s+y\\s+(media|cuarto))?', period = '(?:\\s*(?:am|pm|hrs?)\\b|\\s+de la (?:manana|tarde|noche|madrugada))?'
   // «Reunión a las 16 a 18» también es un tramo; «a las 4 a dos cuadras», no.
-  const range = new RegExp(`\\b(?:(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}${period}\\s+(?:a|y|hasta)|a\\s+las?\\s+(${hourWord})${minuteWords}${period}\\s+a)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}(?![\\w:]|\\s+(?:cuadras?|metros?|mts?|km|kilometros?|minutos?|mins?|horas?|pasos?|estaciones?)\\b)`, 'g')
+  const range = new RegExp(`\\b(?:(?:de|desde|entre)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}${period}\\s+(?:a|y|hasta)|a\\s+las?\\s+(${hourWord})${minuteWords}${period}\\s+a)\\s+(?:las?\\s+)?(${hourWord})${minuteWords}(?![\\w:])`, 'g')
   const at = (hour, digits, word) => (hourOf(hour) % 12) * 60 + Number(digits || (word === 'media' ? 30 : word ? 15 : 0))
-  return [...[...norm(text).matchAll(range)].map(m => ({ from: m[1] ? at(m[1], m[2], m[3]) : at(m[4], m[5], m[6]), to: at(m[7], m[8], m[9]) })), ...bareRanges(text).map(({ from, to }) => ({ from, to }))]
+  // «Entre 2 y 3 horas» es lo que dura y «entre 5 y 7 personas», cuántas son; «entre 14 y 16 horas» sí son horas del reloj.
+  const value = norm(text), isClock = m => { const rest = value.slice(m.index + m[0].length); return !counted.test(rest) || /^\s+horas?\b/.test(rest) && hourOf(m[1] || m[4]) > 12 }
+  return [...[...value.matchAll(range)].filter(isClock).map(m => ({ from: m[1] ? at(m[1], m[2], m[3]) : at(m[4], m[5], m[6]), to: at(m[7], m[8], m[9]) })), ...bareRanges(text).map(({ from, to }) => ({ from, to }))]
 }
 /** «De nueve a once estudio»: también dijo la hora en que empieza. */
 export const saysStart = (text, time) => {

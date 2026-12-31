@@ -6,6 +6,7 @@ import { sanitizePendingProposal } from './novaPendingProposal.js'
 import { sanitizeConnected } from './novaConnected.js'
 import { sanitizePast } from './novaPast.js'
 import { sanitizeAlerts } from './alertsAsk.js'
+import { asSaid } from './dictated.js'
 
 // One request budget shared by every provider. Only bounded, expected fields
 // reach a prompt; diagnostics never contain the user's input or provider body.
@@ -44,7 +45,7 @@ export function sanitizeNovaRequest(raw) {
   const { connected: links, past: before, ...own } = raw
   if (Buffer.byteLength(JSON.stringify(own), 'utf8') > 600_000) return { error: 'request_too_large' }
   const result = {
-    message: tidy(raw.message),
+    message: asSaid(tidy(raw.message)),
     clientNow: typeof raw.clientNow === 'number' && Number.isFinite(raw.clientNow) ? raw.clientNow : undefined,
     clientTimezone: text(raw.clientTimezone, 80),
     novaPersonality: text(raw.novaPersonality, 20),
@@ -72,7 +73,7 @@ export function sanitizeNovaRequest(raw) {
     decidesAndMore: raw.decidesAndMore === true,
     history: historyLimits(list(Array.isArray(raw.history) ? raw.history.slice(-HISTORY_MESSAGES) : [], HISTORY_MESSAGES)
       .filter(h => h && ['user', 'assistant'].includes(h.role) && typeof h.content === 'string')
-      .map(h => ({ role: h.role, content: tidy(h.content), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),
+      .map(h => ({ role: h.role, content: h.role === 'user' ? asSaid(tidy(h.content)) : tidy(h.content), ...(Number.isFinite(h.at) && Math.abs(h.at) < 8.64e15 ? { at: h.at } : {}) }))),
     events: list(raw.events, 80).filter(e => e && !e.done && !e.completed && !e.cancelled && text(e.title, 120)).map(e => ({
       id: text(e.id, 64), title: text(e.title, 120), subtitle: text(e.subtitle, 160), ...(text(e.location, 160) ? { location: text(e.location, 160) } : {}),
       time: text(e.time, 20), endTime: text(e.endTime, 20), date: text(e.date, 10), section: text(e.section, 20),

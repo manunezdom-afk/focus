@@ -961,6 +961,19 @@ const keepsNotices = action => {
   return !action.byClock || !action.time || was === null || now === null || was === now ? action : { ...action, byClock: action.time, reminderOffsetMinutes: move(action.reminderOffsetMinutes), alsoNotices: (action.alsoNotices || []).map(move) }
 }
 /** Avisa a esas mismas horas. Sin avisos propios, valen los de Ajustes. */
+/**
+ * «Ver a Ana entre la una y las dos», «de 3 a 4»: también dijo hasta cuándo, y la IA a veces trae solo el comienzo. Vale si va junto con la
+ * actividad: en «yoga a las 11, que duermo de 11 a 7», ese tramo es de otra cosa.
+ */
+const spanWords = /\b(?:entre|desde|hasta|como|tipo|media|cuarto|hoy|(?:pasado )?manana|tarde|noche|madrugada|dia|lunes|martes|miercoles|jueves|viernes|sabado|domingo|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce)\b/g
+function saidLength(action, text) {
+  const starts = clockMinutes(action.time) % 720
+  for (const part of String(text).split(/[,;\n]+|\.(?=\s|$)/)) {
+    const span = clockRanges(part).find(range => range.from === starts && range.to !== range.from)
+    if (span && (saysName(action.title, part) > 0 || !/[a-z]{4,}/.test(norm(part).replace(spanWords, ' ')))) return (span.to - span.from + 720) % 720
+  }
+  return 0
+}
 /** El evento tal como lo guarda la app. */
 function newEvent(a, { reminder, own, ends, context, history = [] }) {
   const event = { title: a.title.trim(), date: a.dateISO, time: to12h(a.time),
@@ -3981,6 +3994,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
         // «Recuérdame … a las 6» suena como alarma aunque el modelo escriba «evento».
         const reminder = a.type === 'create_reminder' || !a.durationMinutes && onlyRings(a.title) && (a.alert === 'alarm' || wakesUp(a, scopeNorm))
           || a.reminderOffsetMinutes == null && /^(?:por favor[, ]+)?(?:avis\w*|recuerd\w*|acuerd\w*)\b/.test(incoming.length === 1 ? scopeNorm : source)
+        if (!reminder && !planning && !(a.durationMinutes > 0)) a = { ...a, durationMinutes: saidLength(a, own) }
         const event = newEvent(a, { reminder, own, ends: durationAllowed, context: dateContext, history })
         // «Todos los martes a las 9 clases y a las 11 ayudantía»: la segunda sigue a la
         // primera mientras no nombre otro día. El resto del mensaje no se repite.
