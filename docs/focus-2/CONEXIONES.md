@@ -1,4 +1,4 @@
-# Conexiones con otras apps (builds 63 y 68)
+# Conexiones con otras apps (builds 63, 68 y 136)
 
 Ajustes → Conexiones. Focus **lee**: nunca cambia ni borra lo que la persona tiene en la otra app. Solo en el calendario del iPhone puede agregar algo, y solo si la persona elige uno: [sus actividades de Focus](#lo-de-focus-en-otro-calendario).
 
@@ -10,6 +10,7 @@ Ajustes → Conexiones. Focus **lee**: nunca cambia ni borra lo que la persona t
 | Todoist | Página de Todoist, permiso `data:read` | Tareas sin completar | Activa |
 | Notion | Página de Notion (servidor MCP oficial) | Busca cuando la persona pregunta | Activa |
 | Gmail | Página de Google, permiso `gmail.readonly` | Correos recientes | Escrita y **oculta** hasta tener el cliente de Google |
+| [Canvas, Moodle y otros](#un-calendario-con-su-enlace) | El enlace del calendario, pegado por la persona | Sus pruebas, entregas y eventos de los próximos 200 días | Activa desde la 136 |
 
 ## Cómo está hecho
 
@@ -34,6 +35,28 @@ Ajustes → Conexiones. Focus **lee**: nunca cambia ni borra lo que la persona t
 - Los correos con códigos o cambios de contraseña no se envían al asistente.
 - Lo que se crea a partir de otra app es una propuesta que la persona confirma.
 - No mostrar filas de «Próximamente»: App Review las rechaza (2.1).
+
+## Un calendario con su enlace
+
+Desde la build 136 (pedido del dueño, 31-12-2026). Canvas, Moodle, Blackboard, Google y Outlook dan una dirección con el calendario en formato iCalendar. La persona la pega una vez, en Ajustes › Conexiones › «Canvas, Moodle y otros» o en la conversación, y Focus la lee sola desde entonces. No hay cuenta que conectar ni nada que registrar.
+
+- **Qué trae.** Lo que tiene hora o fecha límite, de ayer a 200 días más; lo que se repite, hasta 60 días. Una entrega queda como «Entregar Ensayo 2», con su ramo aparte. Canvas manda como día entero lo que vence a las 23:59: así se muestra. Un control o un certamen conserva su hora. `Models/ICalendar.swift` lee el formato (zonas horarias, repeticiones, días quitados y movidos) y `Models/LinkedCalendar.swift` decide qué se muestra.
+- **Quién avisa.** Focus, porque no está en ninguna otra app: una entrega, el día antes a las 18:00 y otra vez ese día; una prueba, el día antes y una hora antes. Se apaga por calendario.
+- **Se marca hecha.** Una entrega se completa en Focus aunque la hora la ponga la universidad; «Deshacer» devuelve la de allá.
+- **Cuenta para estudiar.** Las pruebas entran al reparto de ratos de estudio, con su ramo (dos cursos pueden tener un «Control 3»), y cada entrega recibe un rato para avanzar.
+- **El enlace es secreto:** quien lo tenga ve ese calendario. Queda en el Llavero de ese iPhone, no va a la cuenta, no se escribe en la conversación (dice «enlace de canvas…») ni llega a la IA. `LinkedCalendarsTests` lo cuida.
+- **Se pone al día** al abrir Focus si pasó una hora, preguntando antes si cambió. Un corte no borra nada. Si el servicio ya no reconoce el enlace, se dice en Conexiones y en Ajustes.
+- **Límites.** Seis calendarios, 500 eventos y 8 MB cada uno. No lee notas, no entrega trabajos y no se elige un solo ramo: viene lo que el servicio ponga en el calendario. Una universidad puede tener apagado el enlace.
+
+| Dónde está el enlace | Fuente |
+|---|---|
+| Canvas: Calendario → «Calendar Feed», al final de la columna derecha | [Guía de Canvas](https://community.canvaslms.com/t5/Student-Guide/How-do-I-view-the-Calendar-iCal-feed-to-subscribe-to-an-external/ta-p/331) |
+| Moodle: Calendario → exportar, al final → «Get calendar URL» | [Moodle](https://docs.moodle.org/en/Calendar_export) |
+| Blackboard: Calendario → rueda → «Compartir calendario» | [Ejemplo de una universidad](https://upo.es/aula-virtual/estudiantes/in_out_calendarios/) |
+| Google: Configuración → el calendario → «Dirección secreta en formato iCal» | [Google](https://support.google.com/calendar/answer/37648?hl=es-419) |
+| Outlook: Configuración → Calendarios compartidos → «Publicar un calendario» | [Microsoft](https://support.microsoft.com/es-es/office/compartir-su-calendario-en-outlook-en-la-web-7ecef8ae-139c-40d9-bae2-a23977ee58d5) |
+
+Los nombres exactos de los botones cambian con el idioma y con cada universidad. Hasta ahora se probó con calendarios inventados: falta uno de verdad.
 
 ## Lo de Focus en otro calendario
 
@@ -98,11 +121,14 @@ No son conexiones: Focus no entra a ellas ni recibe nada, solo las abre con algo
 | Moovit | `moovit://directions?dest_lat=…&dest_lon=…&dest_name=…&auto_run=true&partner_id=Focus` | [Deep linking](https://moovit.com/developers/deeplinking/) |
 | WhatsApp | `https://wa.me/<número con código de país>?text=…`, o `https://wa.me/?text=…` para elegir la conversación allá | [Click to chat](https://faq.whatsapp.com/5913398998672934) |
 | Teléfono, FaceTime, Mensajes | `tel:`, `facetime:`, `sms:<número>&body=…` | Apple, URL Scheme Reference |
+| Spotify, Apple Music, YouTube Music y otras | El enlace que la persona copió de su lista, sin los datos de quién lo compartió (`FocusMusic`) | [Spotify](https://developer.spotify.com/documentation/ios/tutorials/content-linking) recomienda el enlace web |
 
 Cabify no publica un enlace así. En el simulador no están estas apps: se prueban en un iPhone. WhatsApp solo deja el mensaje escrito: lo manda la persona, y ninguna app puede leer sus conversaciones. Un asistente de uso general dentro de WhatsApp no está permitido desde el 15-01-2026.
 
 ## Fuera por ahora
 
-- **Outlook.com** directo: necesita registrar la app en Azure. El calendario de Outlook ya entra por el iPhone.
+- **Outlook.com** directo: necesita registrar la app en Azure. El calendario de Outlook ya entra por el iPhone o con su enlace.
+- **Google Classroom** directo: pide que Google verifique la app. Sus fechas entran con el enlace de Google Calendar.
+- **Poner música desde Focus:** [Spotify no permite](https://developer.spotify.com/policy) que otra app la controle con la voz ni que una IA use su catálogo. Focus solo abre la lista.
 - **Leer WhatsApp, Telegram, Slack, Spotify o Strava**: no permiten este uso o no dejan leer lo personal. WhatsApp solo se abre con algo escrito.
 - **Salud**: sus datos no se envían a la IA.
