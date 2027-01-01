@@ -464,21 +464,22 @@ final class NewsUITests: FocusUITestCase {
         shot("Día armado: probar")
     }
 
-    /// El aviso llega, se queda un par de segundos y se va hacia el lado; al tocar otra, sale el suyo.
+    /// El aviso llega, se queda un par de segundos y se va hacia el lado; al tocar otra, sale el suyo. Aquí se queda más: en un Mac
+    /// cargado se mira una vez cada siete segundos.
     func testTheNoticeExample() {
-        launch(["--whats-new=125", "--whats-new-until=126"])
+        launch(["--whats-new=125", "--whats-new-until=126", "--notice-seconds=12"])
         XCTAssertTrue(element("news.notice").waitForExistence(timeout: 30), app.debugDescription)
         XCTAssertEqual(app.buttons.matching(identifier: "news.try").count, 0, "Ya está puesto: no hay nada que probar")
         let card = element("scene.notice.card"), choices = app.buttons.matching(identifier: "scene.notice")
-        func wait(_ format: String, _ words: String, line: UInt = #line) {
+        func wait(_ format: String, _ words: String, timeout: TimeInterval = 20, line: UInt = #line) {
             let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: format, words), object: card)
-            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, app.debugDescription, line: line)
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: timeout), .completed, app.debugDescription, line: line)
         }
         for (index, title) in ["Yoga", "Cena con Ana", "Llamar al banco"].enumerated() {
             if index > 0 { choices.element(boundBy: index).tap() }
             wait("label BEGINSWITH %@", "Focus te lo agendó. \(title), hoy a las ")
             shot("Me hago a un lado: \(title)")
-            wait("label == %@", "El aviso ya se fue")
+            wait("label == %@", "El aviso ya se fue", timeout: 40)
             XCTAssertTrue((choices.element(boundBy: index).value as? String)?.hasPrefix("Hoy a las ") == true)
         }
         shot("Me hago a un lado: ya se fueron")

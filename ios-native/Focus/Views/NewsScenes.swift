@@ -294,7 +294,7 @@ private struct NoticeScene: View {
                 return tell(0)
             }
             guard told != nil else { return }
-            try? await Task.sleep(for: .seconds(2.5))
+            try? await Task.sleep(for: .seconds(PassingNotice.time(2.5)))
             guard !Task.isCancelled else { return }
             isLeaving = true
             try? await Task.sleep(for: .seconds(SlidesAway.time))

@@ -300,13 +300,16 @@ struct PassingNotice: ViewModifier {
     private static let asked: Double? = nil
     #endif
 
+    /// Lo que se queda a la vista, o lo que pidió la prueba que lo mira con calma.
+    static func time(_ seconds: Double) -> Double { asked ?? seconds }
+
     func body(content: Content) -> some View {
         content
             .modifier(SlidesAway(isLeaving: isLeaving))
             .task(id: isInSight) {
                 guard isInSight, !Self.stays else { return }
                 if !isLeaving {
-                    guard (try? await Task.sleep(for: .seconds(Self.asked ?? seconds))) != nil else { return }
+                    guard (try? await Task.sleep(for: .seconds(Self.time(seconds)))) != nil else { return }
                     isLeaving = true
                 }
                 guard (try? await Task.sleep(for: .seconds(SlidesAway.time))) != nil else { return }
