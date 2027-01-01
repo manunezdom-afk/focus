@@ -43,10 +43,13 @@ enum AlertBackup {
 }
 
 /// Las tarjetas que el iPhone de verdad dibujó. iOS no dice cuándo deja una en blanco, y pasa: después de actualizar una app, algunos
-/// iPhone no encuentran con qué dibujarlas hasta que se reinician. Por eso las anota la extensión, que es la que las dibuja. Junto a cada
-/// una queda si ella misma retiró el respaldo, y cuál salió en blanco: es lo que se mira cuando un aviso llegó dos veces o tarde.
+/// iPhone no encuentran con qué dibujarlas hasta que se reinician. Por eso las anota la extensión, que es la que las dibuja, y nadie
+/// más: la app solo lee, porque dos procesos que escriben la misma lista se borran lo del otro. Junto a cada una queda si ella misma
+/// retiró el respaldo: es lo que se mira cuando un aviso llegó dos veces.
 enum DrawnCards {
     private static let key = "focus.cards.drawn"
+    /// Pueden llegar varias al mismo segundo: perder una marca haría creer que quedó en blanco.
+    private static let turn = NSLock()
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
 
     /// La extensión terminó de dibujarla. Después y no antes: si se cayera al hacerlo, no quedaría anotada.
@@ -55,11 +58,13 @@ enum DrawnCards {
             add(id)
             // Si la dibuja antes de su hora, todavía no llegó.
             guard let alert, alert.at.timeIntervalSinceNow < 5 else { return }
-            Task { if await AlertBackup.withdraw(alert.request, of: alert.at) { add(id + "|respaldo retirado") } }
+            Task { @MainActor in if await AlertBackup.withdraw(alert.request, of: alert.at) { add(id + "|respaldo retirado") } }
         }
     }
 
     static func add(_ id: String, build: String = build, in defaults: UserDefaults? = WidgetBridge.defaults) {
+        turn.lock()
+        defer { turn.unlock() }
         let known = defaults?.stringArray(forKey: key) ?? [], new = "\(build)|\(id)"
         // Una build nueva la dibuja otra vez: lo que pudo la anterior no cuenta.
         if !known.contains(new) { defaults?.set(Array((known + [new]).suffix(40)), forKey: key) }

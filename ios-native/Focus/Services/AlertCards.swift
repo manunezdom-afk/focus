@@ -143,8 +143,7 @@ enum AlertCards {
     /// Quedó en blanco: el aviso llega igual, ahora, como los de cualquier app. Las que esperaban tampoco se verían, así que cada uno de
     /// esos avisos vuelve a su hora.
     private static func replace(_ card: Live, _ alert: DayActivityAttributes.Alert) async {
-        CardCheck.failed()
-        DrawnCards.add(card.id + "|en blanco")
+        CardCheck.failed(card.id)
         let center = UNUserNotificationCenter.current(), pending = await center.pendingNotificationRequests()
         // Si ya no está, sonó: la tarjeta había llegado hace rato.
         let backup = pending.first { $0.identifier == alert.request && AlertBackup.date(of: $0).map { abs($0.timeIntervalSince(alert.at)) < 1 } == true }

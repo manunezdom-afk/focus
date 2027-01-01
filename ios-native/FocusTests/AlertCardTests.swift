@@ -344,13 +344,19 @@ final class AlertCardTests: XCTestCase {
         XCTAssertTrue(DrawnCards.has("a", build: "141", in: defaults))
         XCTAssertFalse(DrawnCards.has("b", build: "141", in: defaults))
         XCTAssertFalse(DrawnCards.has("a", build: "142", in: defaults), "Recién actualizada, tiene que dibujarla de nuevo")
-        DrawnCards.add("b|en blanco", build: "141", in: defaults)
+        DrawnCards.add("b|respaldo retirado", build: "141", in: defaults)
         XCTAssertFalse(DrawnCards.has("b", build: "141", in: defaults), "Lo que se anota al lado no la da por dibujada")
         for number in 0..<60 { DrawnCards.add("otra \(number)", build: "141", in: defaults) }
         XCTAssertFalse(DrawnCards.has("a", build: "141", in: defaults), "Solo importan las últimas")
         XCTAssertTrue(DrawnCards.has("otra 59", build: "141", in: defaults))
         XCTAssertEqual(defaults.stringArray(forKey: "focus.cards.drawn")?.count, 40)
         XCTAssertFalse(DrawnCards.has("a", build: "141", in: nil))
+
+        // Llegan muchas al mismo segundo, cada una con sus dos anotaciones: ninguna borra a otra.
+        for round in 0..<20 {
+            DispatchQueue.concurrentPerform(iterations: 40) { DrawnCards.add("\(round)-\($0)", build: "141", in: defaults) }
+            XCTAssertEqual((0..<40).filter { !DrawnCards.has("\(round)-\($0)", build: "141", in: defaults) }, [], "Una marca perdida haría avisar dos veces")
+        }
 
         // Aparece mientras la espera, o no aparece nunca.
         let id = "prueba-\(UUID().uuidString)"
@@ -407,15 +413,16 @@ final class AlertCardTests: XCTestCase {
     func testAfterABlankCardTheUsualAlertsComeBack() throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: "en-blanco-\(UUID().uuidString)"))
         XCTAssertTrue(CardCheck.allows(in: defaults), "Sin motivo para dudar, llegan como tarjeta")
-        CardCheck.failed(in: defaults)
+        CardCheck.failed("una", in: defaults)
         XCTAssertFalse(CardCheck.allows(in: defaults))
         CardCheck.passed(in: defaults)
         XCTAssertTrue(CardCheck.allows(in: defaults))
-        CardCheck.failed(now: at(8), in: defaults)
+        CardCheck.failed("otra", now: at(8), in: defaults)
         XCTAssertFalse(CardCheck.allows(now: at(23), in: defaults))
         XCTAssertTrue(CardCheck.allows(now: at(8).addingTimeInterval(86_500), in: defaults), "Al otro día se prueba de nuevo")
         defaults.set(["90|Version 26.0": Date().timeIntervalSince1970], forKey: "focus.v2.cardsBlank")
         XCTAssertTrue(CardCheck.allows(in: defaults), "Lo que pasó con otra build no cuenta")
+        XCTAssertEqual(CardCheck.blank(in: defaults).map { $0.split(separator: "|").dropLast().last }, ["una", "otra"], "Aunque vuelvan, queda anotado cuáles fueron")
     }
 
     func testACardIsCountedOnceAndCanBeAnswered() throws {

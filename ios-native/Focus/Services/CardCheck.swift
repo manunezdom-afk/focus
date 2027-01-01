@@ -23,7 +23,12 @@ enum CardCheck {
         guard let since = defaults.dictionary(forKey: key)?[version] as? Double else { return true }
         return now.timeIntervalSince1970 - since > 24 * 3600
     }
-    static func failed(now: Date = Date(), in defaults: UserDefaults = .standard) { defaults.set([version: now.timeIntervalSince1970], forKey: key) }
+    /// Cuál fue y cuándo queda anotado aunque después vuelvan las tarjetas: es lo que se mira cuando un aviso llegó tarde.
+    static func failed(_ card: String, now: Date = Date(), in defaults: UserDefaults = .standard) {
+        defaults.set([version: now.timeIntervalSince1970], forKey: key)
+        defaults.set(Array((blank(in: defaults) + ["\(version)|\(card)|\(Int(now.timeIntervalSince1970))"]).suffix(20)), forKey: "focus.v2.cardsLeftBlank")
+    }
+    static func blank(in defaults: UserDefaults = .standard) -> [String] { defaults.stringArray(forKey: "focus.v2.cardsLeftBlank") ?? [] }
     static func passed(in defaults: UserDefaults = .standard) { defaults.removeObject(forKey: key) }
 
     /// `true`: las dibuja otra vez. Con Focus a la vista la de prueba no aparece en ninguna parte, y es la única forma de ponerla.
