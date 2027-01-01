@@ -130,7 +130,7 @@ const LINES = [
       named: /\b(?:sabes|ves|puedes (?:ver|saber|leer|mirar|medir|contar|decirme)|me dices|dime|miras|lees|mides|cuentas?|registras?)\b.{0,20}\b(?:(?:cuanto|como|cuantas horas|si) (?:he )?(?:dormi|duermo|dormido|entrene)|mis? (?:pasos|sueno)|app (?:de )?salud)\b|^\W*(?:cuanto|cuantas horas|como) dormi\b|\b(?:entrenamientos?|ejercicio|sueno)\b.{0,20}\breloj\b|\breloj\b.{0,30}\b(?:entrenamientos?|ejercicio|sueno)\b/ }],
   [/\bsiri\b|\bboton de accion\b|\bcentro de control\b|\batajos?\b/,
     'Con Siri: «Oye Siri, dile a Focus», «Oye Siri, qué tengo hoy en Focus» u «Oye Siri, hablar con Focus». El botón de acción se explica en Ajustes › «Siri y botón de acción»'],
-  [/\bdict\w*|\bmicrofono\b|\bpor voz\b|\bfotos?\b|\bcamara\b|\bimagen(?:es)?\b/, 'En la barra de abajo: el micrófono para dictarte, y la cámara para que leas una foto de un horario, una invitación o una lista'],
+  [/\bdict\w*|\bmicrofono\b|\bpor voz\b|\bfotos?\b|\bcamara\b|\bimagen(?:es)?\b/, 'En la barra de abajo: el micrófono para dictarte, y la cámara para que leas una foto de un horario, una invitación o una lista. Con una tabla de turnos de varias personas, que diga de quién son: agendas solo esos, en las fechas de la foto'],
   [/\btemporizador\w*|\btimers?\b|\bcuenta (?:regresiva|atras)\b/, 'Temporizador: pedírtelo («pon un temporizador de 10 minutos»); al cumplirse suena como una alarma, también con el iPhone en silencio desde iOS 26', { what: true }],
   [/\bconcentr\w*|\bsesion(?:es)? de foco\b|\bpomodoro\b|\btemporizador\b|\bcronometro\b/, 'Un rato para concentrarse, con reloj: Hoy › «+» › «Sesión de foco»'],
   [/\bvacacion\w*|\bmodo (?:pruebas|examen\w*|calma|vacaciones)\b|\b(?:los|unos|esos|que) modos\b/,

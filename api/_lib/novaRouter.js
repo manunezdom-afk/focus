@@ -13,6 +13,7 @@ import { asksErrand } from './errandAsk.js'
 import { pointsByMoment } from './pointedAt.js'
 import { askedToo } from './askedToo.js'
 import { saysWhat } from './onlySaid.js'
+import { talkedPhoto } from './shiftAsk.js'
 
 // The complexity labels (luna, terra, sol) are for analytics and context room. The
 // advanced model is chosen apart, in `needsDeepModel`.
@@ -35,15 +36,17 @@ export const NOVA_CHAT_LIMITS = Object.freeze({ ...profiles.sol, output: 4000, t
  * mismos, y el tope de costo por mensaje también.
  */
 const listRoom = body => Math.min(NOVA_CHAT_LIMITS.output, Math.max(String(body.message || '').length * 4,
+  // Una foto corta puede traer un mes entero («lunes», para cuatro fechas), y también cuando se habla de ella después.
+  isPhoto(body.message) || talkedPhoto(body.history, body.clientNow) ? NOVA_CHAT_LIMITS.output : 0,
   // Ajustar una propuesta obliga a escribirla completa otra vez.
   (body.pendingProposal?.actions?.length || 0) * 110))
 /**
  * El mensaje cuenta entero contra la entrada, así que trae entero su propio espacio. Antes lo traía recién desde los
  * 1200 bytes: uno de 900, con la nota de alguna función al lado, no cabía y se rechazaba.
  */
-const messageRoom = body => looseTokens(String(body.message || '')) + talkRoom(body.history || [])
-/** Si contesta algo sobre un mensaje largo, ese mensaje también trae su espacio: sin él, «a las 5» no se sabe de qué es. */
-const talkRoom = history => Math.max(0, looseTokens(String(history.findLast(item => item?.role === 'user')?.content || '')) - 500)
+const messageRoom = body => looseTokens(String(body.message || '')) + talkRoom(body.history || [], body.clientNow)
+/** Si contesta algo sobre un mensaje largo o una foto, eso también trae su espacio: sin él, «a las 5» no se sabe de qué es. */
+const talkRoom = (history, now) => [...new Set([history.findLast(item => item?.role === 'user')?.content, talkedPhoto(history, now)])].reduce((room, said) => room + Math.max(0, looseTokens(String(said || '')) - 500), 0)
 const normalize = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 const matches = (text, pattern) => [...text.matchAll(pattern)].length
 const setting = (name, fallback, ceiling) => {
@@ -99,13 +102,16 @@ export function novaTierRoute(complexity, repairing = false, room = 0) {
   if (!Object.hasOwn(profiles, complexity)) throw Object.assign(new Error('unsupported_model_tier'), { code: 'unsupported_model_tier' })
   const profile = profiles[complexity]
   // An ordinary capture gets a little more space only if it actually needs repair.
-  const output = Math.max(profile.output, repairing ? profiles.terra.output : 0, room)
+  const everyday = Math.max(profile.output, repairing ? profiles.terra.output : 0)
   const inputCap = setting('AI_NOVA_LUNA_MAX_INPUT_TOKENS', profile.input, profile.input)
-  const outputCap = setting('AI_NOVA_LUNA_MAX_OUTPUT_TOKENS', output, output)
+  const outputCap = setting('AI_NOVA_LUNA_MAX_OUTPUT_TOKENS', everyday, everyday)
+  // Esos topes son de una respuesta de todos los días. Una lista trae su propio espacio: con 1600 se cortaba en la
+  // actividad 16. Lo que puede costar lo siguen cuidando el tope por pedido y los presupuestos del día y del mes.
+  const output = Math.max(novaOutputTokenLimit(process.env.AI_MAX_OUTPUT_TOKENS, outputCap, outputCap), room)
   return { ...profile, provider: 'openai', tier: 'luna', model: NOVA_CHAT_MODEL,
     timeoutMs: room > profile.output ? Math.min(NOVA_CHAT_LIMITS.timeoutMs, Math.max(profile.timeoutMs, 8000 + output * 6)) : profile.timeoutMs,
     maxInputTokens: Math.min(inputCap, novaInputTokenLimit(profile.input)),
-    maxOutputTokens: novaOutputTokenLimit(process.env.AI_MAX_OUTPUT_TOKENS, outputCap, outputCap) }
+    maxOutputTokens: output }
 }
 
 export function selectNovaRoutes(body = {}) {
@@ -151,7 +157,7 @@ export function deepNovaRoutes(body = {}) {
   const [first, second] = selectNovaRoutes(body), extra = messageRoom(body) + connectedRoom(body.connected) + pastRoom(body.past)
   const wide = { events: profiles.sol.events, tasks: profiles.sol.tasks, memories: profiles.sol.memories, complex: true,
     maxInputTokens: Math.min(NOVA_CHAT_LIMITS.input, novaInputTokenLimit(profiles.terra.input) + extra), decision }
-  const room = String(body.message).length > 2500 ? 4000 : 3000, output = novaOutputTokenLimit(process.env.AI_MAX_OUTPUT_TOKENS, room, room)
+  const output = String(body.message).length > 2500 ? 4000 : 3000
   return {
     // Sin pausa para razonar: medido con pedidos inventados, da el mismo plan en 8 a 20 segundos en vez de 16 a 34, y con
     // un mensaje muy largo la pausa se comía la respuesta entera (un minuto pensando y ni una palabra).

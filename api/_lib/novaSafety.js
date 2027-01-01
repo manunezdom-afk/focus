@@ -8,18 +8,22 @@ import { sanitizePast } from './novaPast.js'
 import { sanitizeAlerts } from './alertsAsk.js'
 import { asSaid } from './dictated.js'
 import { OWN_STYLE_LIMIT, REPLY_LENGTHS } from './personality.js'
+import { isPhoto } from './photoNote.js'
 
 // One request budget shared by every provider. Only bounded, expected fields
 // reach a prompt; diagnostics never contain the user's input or provider body.
 /** Mensajes de conversación que se leen: unas diez idas y vueltas. */
 export const HISTORY_MESSAGES = 20
+/** Lo más largo que manda la app con una foto: su texto (3400) y la nota (400). */
+const PHOTO_LENGTH = 4000
 /**
  * De cada mensaje anterior bastan 1000 caracteres, salvo del último que escribió la
- * persona: si contesta una pregunta sobre un dictado largo, hay que verlo completo.
+ * persona (si contesta una pregunta sobre un dictado largo, hay que verlo completo) y
+ * de la última foto: cortada, a «también los de Leo» le faltaba media tabla.
  */
 const historyLimits = history => {
-  const last = history.findLastIndex(item => item.role === 'user')
-  return history.map((item, index) => ({ ...item, content: item.content.slice(0, index === last ? MESSAGE_LENGTH : 1000) }))
+  const last = history.findLastIndex(item => item.role === 'user'), photo = history.findLastIndex(item => item.role === 'user' && isPhoto(item.content))
+  return history.map((item, index) => ({ ...item, content: item.content.slice(0, index === last ? MESSAGE_LENGTH : index === photo ? PHOTO_LENGTH : 1000) }))
 }
 const text = (value, limit) => typeof value === 'string' ? value.trim().slice(0, limit) : ''
 /**

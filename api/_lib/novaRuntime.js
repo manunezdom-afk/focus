@@ -22,6 +22,7 @@ import { pastContext, pastNote } from './novaPast.js'
 import { followNote } from './topics.js'
 import { birthdayNote } from './birthdays.js'
 import { outOfAll, outOfAllNote } from './outOfAll.js'
+import { rosterOnly, shiftNote, shiftPlan } from './shiftAsk.js'
 import { errandNote } from './errandAsk.js'
 import { offerNote } from './offerAsk.js'
 import { letterAsk, letterNote, letterOf } from './letterAsk.js'
@@ -212,7 +213,7 @@ export function prepareNovaRoute(body, dateContext, route) {
   // Mientras cuenta de su vida, lo de otras apps sobra, salvo que pregunte por eso.
   const fixesPlan = photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : planFixNote(body.message, live)
   const linked = knowing && !connectedNote(body.message, body.connected, { items: [] }) ? null : body.connected, links = [...(linked?.items || [])]
-  const base = photo ? PHOTO_NOTE : knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
+  const base = photo ? PHOTO_NOTE + shiftNote(body.message, live, dateContext, body.clientNow) : knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
       + (planningNow ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (planningNow || knowing || photo ? '' : asksBlocks(body.message) ? NOVA_BLOCKS : preparesFor(body.message) ? NOVA_PREPARES : '') + (either ? eitherHalfNote(either) : '') + (building || planningNow || knowing || photo ? '' : betweenNote(body.message)) + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
@@ -233,7 +234,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (building || planningNow || body.pendingProposal || body.pendingReview || asksBlocks(body.message) ? testsNote(testsKnown({ message: body.message, history: live, events: body.events }, dateContext)) : '')
       + (body.repeats && !photo && !knowing && !body.part ? routineNote(body.message, live, dateContext) + monthOffNote(body.message, body.events, dateContext, body.history) : '')
       + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : decidedNote(body.also)) + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
-      + (!building && !knowing ? outOfAllNote(body.message) : '')
+      + (!building && !knowing ? outOfAllNote(body.message) + shiftNote(body.message, live, dateContext, body.clientNow) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
       + letterNote(letter) + mannerNote(body)
@@ -304,7 +305,8 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
   callProviders = { openai: callOpenAINova }, track = trackAIUsageEvent, forecast = null } = {}) {
   const started = Date.now()
   // «Borra a Ana de todo»: lo que hay de ella ya vino en el mensaje. Se contesta de inmediato, sin gastar una consulta.
-  const gone = sent.pendingReview || sent.pendingProposal ? null : outOfAll(sent, requestId)
+  // «Las cosas de Ana, agrégalas», con la foto de una tabla de turnos: también está todo ahí.
+  const gone = (sent.pendingReview || sent.pendingProposal ? null : outOfAll(sent, requestId)) || shiftPlan(sent, requestId)
   if (gone) {
     console.info('[nova_request]', JSON.stringify({ request_id: requestId, attempts: 0, mode: gone.mode, ios_build: sent.iosBuild || null, changes: size(gone), request_total_ms: Date.now() - started, status: 200, estimated_cost_usd: 0 }))
     return { httpStatus: 200, body: clientSafeAnswer(gone, sent) }
@@ -473,6 +475,7 @@ export async function executeNovaRequest({ admin, userId, requestId, body: sent,
       quotes = (payload.actions || []).map(action => action?.sourceText)
       const turns = body.pendingProposal || body.pendingReview || route.building ? null : splitConversation(body.history, body.clientNow).live
       if (turns) payload = keepsPromise(payload, body.message, body, dateContext, turns)
+      payload = rosterOnly(payload, body, dateContext)
       const review = { payload, userMessage: body.message,
         // Completa, no la recortada por presupuesto: ahí está lo que la persona pidió.
         history: body.history, events: body.events, doneEvents: body.doneEvents || [], recalled: body.recalled || [], tasks: body.tasks, memories: route.memories, known: [...body.userMemories, ...body.memories.map(memory => memory.content)], discussedEventIds: body.discussedEventIds,
