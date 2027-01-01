@@ -133,7 +133,9 @@ export function clientSafeAnswer(body, { message = '', pendingProposal = null, p
   const actions = received.filter(action => action.type !== 'save_memory' || canRemember(action.memory, message)).map(action =>
     ['add_event', 'add_recurring_event'].includes(action.type) ? { ...action, event: clientEvent(action.event, alertsFor, most, crosses) }
       : action.type === 'edit_event' && !crosses ? { ...action, updates: clientUpdates(action.updates, startOf(action)) }
-      : action.type === 'add_task' ? { ...action, task: { ...action.task, label: shorten(action.task.label, 80) } } : action)
+      : action.type === 'add_task' ? { ...action, task: { ...action.task, label: shorten(action.task.label, 80) } }
+      // La app no lee un olvido sin su texto: contestaba «No pude guardarlo: todavía no puedo hacerlo».
+      : action.type === 'forget_memory' ? { ...action, memory: { ...action.memory, value: action.memory?.value || action.memory?.key } } : action)
   if (!received.length) {
     const reply = clientText(body.reply, message, recap)
     return reply === body.reply ? body : { ...body, reply: reply || 'Esto todavía no está en tu agenda. ¿Qué quieres que agende o anote?' }

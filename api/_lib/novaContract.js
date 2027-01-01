@@ -31,6 +31,7 @@ import { namedPlace, remoteSpot, spokenSpot } from './place.js'
 import { besidesLoss, hoursTold, justOnce, rightHalf, speaksOfRepeating, stillHere } from './trueText.js'
 import { forgetsFirst, isTopicKey, topicIntent, topicValue, whichTopicChanges } from './topics.js'
 import { birthdayMemory, isBirthdayKey, mentionsBirthday } from './birthdays.js'
+import { forgetsEverything, isNamed, whoLeaves } from './outOfAll.js'
 import { dropsErrand, errandMemory, isErrandKey, owedErrand } from './errandAsk.js'
 import { endsMode, isModeKey, modeMemory } from './modeAsk.js'
 import { isSessionKey, sessionMemory, withoutTwin } from './sessionAsk.js'
@@ -2996,7 +2997,9 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
   // la IA, porque la lista completa se muestra y se confirma antes de borrar nada.
   const clearing = /\b(?:limpi|vaci|despej)\w*\b[^.!?]{0,40}\b(?:agenda|calendario|dia|semana|mes|hoy|manana|lunes|martes|miercoles|jueves|viernes|sabado|domingo|pendientes|tareas|lista)\b/.test(scopeNorm)
   const everything = clearing || wholePeriod || hasExplicitDeleteIntent(scope) && /\b(?:todo|todos|toda|todas|(?:mis|los|las) (?:cosas|eventos|pendientes|tareas|recordatorios|actividades|planes))\b/.test(scopeNorm)
-  const kept = title => !!spared && groundedTitle(title, spared, [])
+  // «Borra a Ana de todo»: ese «todo» es lo de Ana, no la agenda entera.
+  const leaving = everything ? whoLeaves(userMessage) : null
+  const kept = title => !!spared && groundedTitle(title, spared, []) || !!leaving && !isNamed(title, leaving)
   // «Borra todo lo que tengo del 4 al 8»: ese tramo, y nada de lo que hay después.
   const bulkSpan = everything && !clearing ? spanSaid(scope, dateContext?.todayISO) : null
   const bulkEventIds = new Set(bulkEventDate || everything ? events.filter(event => (bulkSpan ? event.date >= bulkSpan.from && event.date <= bulkSpan.to : bulkEventDate ? event.date === bulkEventDate : inBulkPeriod(event.date, scopeNorm, dateContext)) && !kept(event.title)).map(event => event.id) : [])
@@ -3883,7 +3886,7 @@ function validatePlan({ payload, userMessage = '', history = [], events = [], do
       action = { type: 'forget_memory', memory: { key: knownMemory(known, a.memoryKey).key } }
     } else if (a.type === 'forget_memory') {
       if (!forgetIntent(scope) || !bounded(a.memoryKey, 80)) { reject('invalid_forget_intent'); continue }
-      if (a.memoryKey === '__all__' && !/\b(?:todo|toda|memoria|recuerdos)\b/.test(scopeNorm)) { reject('missing_forget_all_intent'); continue }
+      if (a.memoryKey === '__all__' && !forgetsEverything(userMessage, history)) { reject('missing_forget_all_intent'); continue }
       destructive = true
       // La app busca lo que diga el recuerdo, y «gente_tomas» no aparece en «Tomás es tu hermano».
       // Hasta el build 61 borra todo lo que contenga ese texto: si está dentro de otro recuerdo, va la clave.

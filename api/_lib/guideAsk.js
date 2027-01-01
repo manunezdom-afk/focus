@@ -89,6 +89,7 @@ const LINES = [
   [/\bsabes? (?:de|sobre) mi\b|\brecuerdas\b|\bmemorias?\b|\bconoc(?:es|er|erme|ido)\b/,
     'Lo que sabes de la persona: Ajustes › «Lo que sabe de ti». Arriba lo lee de corrido, y abajo, en «Con eso, Focus», para qué te sirve; toca cualquier dato para corregirlo o borrarlo, y en «Contarle otra cosa» agrega lo que quiera',
     { since: 141, before: 'Lo que sabes de la persona: Ajustes › «Lo que sabe de ti»; ahí lo corrige, lo borra o te cuenta más' }],
+  [/\b(?:borr|elimin|sac|quit|olvid)\w*\b.*\b(?:alguien|persona|amig[oa]|ex|de todo|de todos lados|de todas partes)\b/, 'Sacar a alguien de todas partes: te lo pide aquí, «borra a Ana de todo». Le muestras lo que encontraste en su agenda, sus tareas y lo que sabes de ella, y se borra cuando toca Aplicar'],
   [/\bmetas?\b|\bobjetivos?\b/, 'Metas (hacer algo varias veces por semana): Agenda › «Libre», o Ajustes › «Lo que sabe de ti» › «Tus metas»'],
   [/\btemas? (?:que|de)\b|\bseguir a (?:mi|un)\b|\bequipo\b/, 'Temas que sigues en internet (su equipo, un artista): Ajustes › «Cuándo te escribe» › «Temas que sigues»'],
   // «¿Te conectas con Waze?», «¿cómo llego a la clínica?». Llegar a fin de mes o a un acuerdo no es un viaje.

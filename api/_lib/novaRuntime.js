@@ -21,6 +21,7 @@ import { connectedContext, connectedNote } from './novaConnected.js'
 import { pastContext, pastNote } from './novaPast.js'
 import { followNote } from './topics.js'
 import { birthdayNote } from './birthdays.js'
+import { outOfAll, outOfAllNote } from './outOfAll.js'
 import { errandNote } from './errandAsk.js'
 import { offerNote } from './offerAsk.js'
 import { letterAsk, letterNote, letterOf } from './letterAsk.js'
@@ -232,6 +233,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (building || planningNow || body.pendingProposal || body.pendingReview || asksBlocks(body.message) ? testsNote(testsKnown({ message: body.message, history: live, events: body.events }, dateContext)) : '')
       + (body.repeats && !photo && !knowing && !body.part ? routineNote(body.message, live, dateContext) + monthOffNote(body.message, body.events, dateContext, body.history) : '')
       + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : decidedNote(body.also)) + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
+      + (!building && !knowing ? outOfAllNote(body.message) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
       + letterNote(letter) + mannerNote(body)
@@ -301,6 +303,12 @@ const needsConversation = (result, body) => result?.validation?.ok === false && 
 export async function executeNovaRequest({ admin, userId, requestId, body: sent, plan,
   callProviders = { openai: callOpenAINova }, track = trackAIUsageEvent, forecast = null } = {}) {
   const started = Date.now()
+  // «Borra a Ana de todo»: lo que hay de ella ya vino en el mensaje. Se contesta de inmediato, sin gastar una consulta.
+  const gone = sent.pendingReview || sent.pendingProposal ? null : outOfAll(sent, requestId)
+  if (gone) {
+    console.info('[nova_request]', JSON.stringify({ request_id: requestId, attempts: 0, mode: gone.mode, ios_build: sent.iosBuild || null, changes: size(gone), request_total_ms: Date.now() - started, status: 200, estimated_cost_usd: 0 }))
+    return { httpStatus: 200, body: clientSafeAnswer(gone, sent) }
+  }
   if (!paidAICallsEnabled() || !process.env.OPENAI_API_KEY?.trim()) return unavailable(requestId)
   const dateContext = buildDateContext(sent.clientNow, sent.clientTimezone)
   // «Mañana despiértame a las 8», a las 00:40: es esta mañana, y no la del día siguiente.
