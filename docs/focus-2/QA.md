@@ -57,6 +57,7 @@ Avisos con tarjeta (build 140): `--settings-preview=alerts` abre Ajustes › Avi
 - El primer toque sobre varias tarjetas apiladas solo las separa.
 - Al llegar una tarjeta, iOS abre Focus atrás unos segundos, aunque la persona lo haya cerrado deslizándolo. Ahí no se pueden poner otras: las que siguen y todavía sirven se dejan como están. Para saber si sirven se compara con un segundo de margen, porque la agenda guardada pierde las décimas.
 - El simulador de iOS 26 no dibuja la imagen chica de ninguna notificación, tampoco las de otras apps (falla su generador de miniaturas): se ve solo al mantenerla apretada. La chica se mira en iOS 17.5 o en un iPhone. No usar `UNNotificationAttachmentOptionsThumbnailClippingRectKey`: en iOS 17 sale un pedazo borroso de otra parte.
+- El iPhone simulado de GitHub con iOS 27.2 no contesta cuando una app pide permiso: la pregunta aparece minutos después o nunca, así que ahí los avisos de verdad (`avisos=true`) fallan siempre y eso no dice nada de Focus. Se comprueban en iOS 17.5, 26.2 o en un iPhone.
 - Si quedaron tarjetas puestas en el simulador, iOS abre Focus por su cuenta al encenderlo y choca con las pruebas («test runner hung before establishing connection»). Con el simulador ya encendido pasan.
 
 Sesión de foco (build 91): `--session-preview=running|rest|paused|done` deja una de 45 minutos andando, en el descanso, detenida o recién terminada. Con `--live-preview` además sale en la pantalla de bloqueo del simulador, y con `--real-alerts` avisa de verdad.
