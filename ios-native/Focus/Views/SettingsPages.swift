@@ -615,6 +615,7 @@ struct AlertSettings: View {
     var body: some View {
         FocusForm {
             permission
+            AlertLookSection()
             activities
             morning
             DayCompanionSettings()

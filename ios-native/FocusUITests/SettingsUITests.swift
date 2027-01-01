@@ -136,6 +136,25 @@ final class SettingsUITests: FocusUITestCase {
         shot("Sin copiar")
     }
 
+    /// Arriba en Avisos se ve cómo llegan. El color se elige desde ahí, y el de prueba dice qué hacer para verlo.
+    func testHowTheAlertsLook() {
+        launch()
+        openSettings("settings.alerts", in: app)
+        XCTAssertTrue(element("alerts.look").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Cómo se ven")
+        element("alerts.look.color").tap()
+        let coral = app.buttons.matching(NSPredicate(format: "identifier == 'look.color' AND label == 'Coral'")).firstMatch
+        XCTAssertTrue(coral.waitForExistence(timeout: 20), app.debugDescription)
+        coral.tap()
+        XCTAssertTrue(coral.isSelected)
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        check("alerts.look.color", says: "Coral")
+        shot("Cómo se ven, en coral")
+        element("alerts.look.try").tap()
+        check("alerts.look.try", says: "Bloquea el iPhone")
+        shot("Uno de prueba, en camino")
+    }
+
     /// Bajar por una página con el dedo sobre un interruptor no lo cambia; un toque sí. Hasta iOS 18 también lo cambiaba.
     func testSlidingOverASwitchDoesNotChangeIt() {
         launch()

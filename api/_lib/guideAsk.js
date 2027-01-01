@@ -66,8 +66,10 @@ const LINES = [
   [/\b(?:oscur|noctur)\w*|\bmodo (?:clar|noche|dia)\w*|\bfondo (?:blanc|negr|clar)\w*|\btema (?:clar|oscur|de la app)\w*/, 'Claro u oscuro: Ajustes › «Tema»'],
   [/\bwidgets?\b|\bpantalla (?:de inicio|principal)\b/,
     'Widget: mantener presionado un espacio vacío de la pantalla de inicio › «Editar» (en iPhone más antiguos, «+») › «Agregar widget» › Focus. Hay dos: «Hoy» y «Tareas», donde se marcan sin abrir la app'],
-  [/\bpantalla (?:de )?bloque\w*|\bcuenta regresiva\b|\bisla\b|\bactividad(?:es)? en vivo\b/,
-    'La tarjeta de la pantalla de bloqueo con lo que viene: se enciende o se apaga en Ajustes › «Avisos» › «Mostrar lo de ahora». Deslizarla hacia la izquierda la quita solo esa vez', { what: true }],
+  // «¿Cómo hago que los avisos salgan con mi color?», «¿por qué este aviso se ve distinto?»
+  [/\bpantalla (?:de )?bloque\w*|\bcuenta regresiva\b|\bisla\b|\bactividad(?:es)? en vivo\b|\bavis\w*.*\b(?:tarjetas?|color(?:es)?|distint[oa]s?|diferentes?)\b|\b(?:tarjetas?|color(?:es)?)\b.*\b(?:avis|notific)\w*/,
+    'Desde iOS 26, un aviso llega como una tarjeta de Focus en el color que eligió en la app: dice cuánto falta y, a la hora, trae un botón para marcarlo («Ya las regué»). Queda en la pantalla de bloqueo. El iPhone deja preparar cinco a la vez: cada vez que abre Focus se ponen los próximos, y los demás llegan como los avisos de siempre. Se apaga en Ajustes › «Avisos» › «Avisos con tarjeta», y ahí mismo, arriba, «Enviarme uno de prueba» manda uno. Deslizarla hacia la izquierda la quita',
+    { what: true, since: 140, before: 'La tarjeta de la pantalla de bloqueo con lo que viene: se enciende o se apaga en Ajustes › «Avisos» › «Mostrar lo de ahora». Deslizarla hacia la izquierda la quita solo esa vez' }],
   [/\btareas?\b|\bpendientes?\b/, 'Hoy muestra solo las tareas de hoy; las demás están en Tareas, y las que no tienen día, en «Sin fecha»', { how: true, what: true }],
   [/\b(?:borr|elimin|quit|cambi|edit|muev|mov|mod|corri|correg)\w*.*\b(?:actividad|evento|reunion|cita|clase|tarea|hora|dia|aviso)\w*|\bdeshac\w*|\bdeshag\w*|\brecuper\w*/,
     'A mano: tocar la actividad o la tarea abre todo (día, hora, aviso, «Repetir») y se guarda con «Guardar». Para borrarla, deslizarla hacia la izquierda en Hoy o en Tareas › «Eliminar»; en Agenda, los tres puntos. «Deshacer» sale abajo unos segundos. También puede decírtelo y lo haces tú; lo que acabas de borrar tú vuelve como estaba si te dice «devuélvelo»',

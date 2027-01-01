@@ -169,7 +169,7 @@ final class PastMidnightTests: XCTestCase {
         XCTAssertEqual([live.title, state.later?.now.title], ["Fiesta", "Almuerzo"])
         XCTAssertEqual(DayActivityPlan.phase(of: live, at: now), .ongoing)
         XCTAssertEqual(DayActivityPlan.staleDate(try XCTUnwrap(state.live), now: now), end)
-        XCTAssertEqual(DayActivityText.counting(live, .ongoing), "hasta las " + DayActivityText.clock(end))
+        XCTAssertEqual(DayActivityText.when(try XCTUnwrap(state.live), .ongoing, at: now), "Ahora · hasta las " + DayActivityText.hands(end))
         XCTAssertEqual(DayActivityPlan.phase(of: live, at: end), .finished)
         let shown = WidgetFeed.snapshot(events: [party, lunch], tasks: [], owner: "prueba", name: nil, now: now, calendar: calendar).events
         XCTAssertEqual(shown.map(\.title), ["Fiesta", "Almuerzo"]); XCTAssertEqual(shown.first?.end, end)

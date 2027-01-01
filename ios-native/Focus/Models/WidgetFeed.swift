@@ -68,12 +68,12 @@ enum WidgetFeed {
 
     /// Lo que puede ir en la pantalla de bloqueo: actividades con hora, sin los recordatorios ni lo ya hecho.
     static func activity(_ events: [FocusEvent]) -> [WidgetSnapshot.Event] {
-        events.filter { $0.status != .done && $0.status != .cancelled && $0.isReminder != true }.map { event in
-            WidgetSnapshot.Event(
-                id: event.id, title: event.title, start: event.startTime, end: event.knownEnd, kind: event.section.rawValue,
-                pointInTime: event.knownEnd == nil, tint: event.effectiveSource == .local ? nil : event.externalCalendarColorHex
-            )
-        }
+        events.filter { $0.status != .done && $0.status != .cancelled && $0.isReminder != true }.map(activity)
+    }
+
+    static func activity(_ event: FocusEvent) -> WidgetSnapshot.Event {
+        .init(id: event.id, title: event.title, start: event.startTime, end: event.knownEnd, kind: event.section.rawValue,
+              pointInTime: event.knownEnd == nil, tint: event.effectiveSource == .local ? nil : event.externalCalendarColorHex)
     }
 
     /// La hora de `time` puesta en el día `day`.

@@ -11,6 +11,8 @@ struct HomePriorityPlan {
 
         enum Tone: Hashable {
             case urgent
+            /// Avisó recién: pide atención igual, y todavía no está vencido nada.
+            case now
             case today
             case important
         }
@@ -56,7 +58,7 @@ struct HomePriorityPlan {
                 ? "No hay nada urgente ahora."
                 : "Focus detectó algo útil para hoy."
         }
-        let urgentCount = items.filter { $0.tone == .urgent }.count
+        let urgentCount = items.filter { $0.tone == .urgent || $0.tone == .now }.count
         if urgentCount > 0 {
             return totalItemCount == 1
                 ? "Hay una cosa que requiere atención ahora."
@@ -104,6 +106,9 @@ enum HomePriorityPlanner {
         }
     }
 
+    /// Lo que dura «Ahora» en Lo importante, antes de quedar en rojo.
+    static let fresh: TimeInterval = 15 * 60
+
     /// `placed`: las que esperan un lugar y son de hoy, con lo que esperan («Al llegar a tu casa»).
     static func makePlan(
         tasks: [FocusTask],
@@ -126,9 +131,12 @@ enum HomePriorityPlanner {
         let representedEventIDs = Set(todays.filter { $0.isReminder == true }.map(\.id))
             .union(agenda(todays.filter { $0.isReminder != true }, now: now).map(\.id))
 
+        // El aviso recién llega y la persona entra a mirar: todavía no está vencido nada.
+        func isFresh(_ date: Date) -> Bool { now.timeIntervalSince(date) < fresh }
+
         var ranked: [RankedItem] = todays.filter { $0.isReminder == true && $0.startTime < now && !$0.isWakeUp }.map { event in
             RankedItem(
-                item: .init(content: .reminder(event), reason: "Aviso vencido · \(clock(event.startTime))", tone: .urgent),
+                item: .init(content: .reminder(event), reason: "\(isFresh(event.startTime) ? "Ahora" : "Aviso vencido") · \(clock(event.startTime))", tone: isFresh(event.startTime) ? .now : .urgent),
                 tier: 0,
                 date: event.startTime,
                 priority: 0,
@@ -169,8 +177,8 @@ enum HomePriorityPlanner {
                     return RankedItem(
                         item: .init(
                             content: .task(task),
-                            reason: "Venció \(NotificationCopy.atClock(dueAt, timeZone: calendar.timeZone))",
-                            tone: .urgent
+                            reason: isFresh(dueAt) ? "Vence ahora · \(clock(dueAt))" : "Venció \(NotificationCopy.atClock(dueAt, timeZone: calendar.timeZone))",
+                            tone: isFresh(dueAt) ? .now : .urgent
                         ),
                         tier: 0,
                         date: dueAt,

@@ -7312,7 +7312,8 @@ final class FocusDataStore: ObservableObject {
                 departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.agendaWithSystemEvents, now: Date()) : [],
                 style: style, name: name,
                 offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : [],
-                repeats: self.repeatRules ?? []
+                repeats: self.repeatRules ?? [],
+                cards: allowed && Self.showsLiveActivities && self.settings.liveActivityOn
             )
             let hasAlarms = !AlarmService.planned(self.events, now: Date()).isEmpty
             let asksFirst = hasAlarms && AlarmService.shared.access == .notDetermined

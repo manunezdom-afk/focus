@@ -132,16 +132,7 @@ private struct Part {
     private static func tooth(_ side: CGFloat) -> UIImage {
         let box = CGSize(width: side, height: side * 1.1)
         return UIGraphicsImageRenderer(size: box).image { _ in
-            func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.width * x, y: box.height * y) }
-            let path = UIBezierPath()
-            path.move(to: at(0.5, 0.19))
-            path.addCurve(to: at(0.9, 0.34), controlPoint1: at(0.66, 0.04), controlPoint2: at(0.9, 0.08))
-            path.addCurve(to: at(0.72, 0.93), controlPoint1: at(0.9, 0.58), controlPoint2: at(0.8, 0.93))
-            path.addCurve(to: at(0.5, 0.62), controlPoint1: at(0.62, 0.93), controlPoint2: at(0.62, 0.62))
-            path.addCurve(to: at(0.28, 0.93), controlPoint1: at(0.38, 0.62), controlPoint2: at(0.38, 0.93))
-            path.addCurve(to: at(0.1, 0.34), controlPoint1: at(0.2, 0.93), controlPoint2: at(0.1, 0.58))
-            path.addCurve(to: at(0.5, 0.19), controlPoint1: at(0.1, 0.08), controlPoint2: at(0.34, 0.04))
-            path.close()
+            let path = UIBezierPath(cgPath: Tooth().path(in: CGRect(origin: .zero, size: box)).cgPath)
             path.lineWidth = side * 0.078
             path.lineJoinStyle = .round
             UIColor.black.setStroke()

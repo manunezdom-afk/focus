@@ -141,6 +141,7 @@ final class FocusSessionCenter: ObservableObject {
         content.sound = .default
         content.threadIdentifier = "focus-session"
         content.userInfo = ["session": session.id.uuidString]
+        AlertPicture.mark(content, symbol: "timer")
         return UNNotificationRequest(identifier: FocusAlerts.sessionPrefix + String(index), content: content, trigger: FocusAlerts.trigger(at: alert.at))
     }
 
@@ -154,7 +155,7 @@ final class FocusSessionCenter: ObservableObject {
         let shown = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(FocusAlerts.sessionPrefix) }
         center.removeDeliveredNotifications(withIdentifiers: shown)
         guard let session, !alerts.isEmpty, await LocalNotificationService.shared.requestAuthorization() != .denied else { return }
-        for (index, alert) in alerts.enumerated() { try? await center.add(Self.request(alert, index, of: session)) }
+        for (index, alert) in alerts.enumerated() { try? await center.add(AlertPicture.adding(to: Self.request(alert, index, of: session))) }
     }
 
     private typealias Live = Activity<SessionActivityAttributes>

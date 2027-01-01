@@ -486,6 +486,29 @@ final class NewsUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'partes en hoy'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// Con su botón se marca y llega otro; con un color cambian los dos.
+    func testTheAlertsExample() {
+        launch(["--whats-new=139", "--whats-new-until=140"])
+        XCTAssertTrue(element("news.alerts").waitForExistence(timeout: 30), app.debugDescription)
+        let done = element("scene.alerts.done"), colors = app.buttons.matching(identifier: "scene.alerts.color")
+        func waitFor(_ word: String) {
+            let says = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", word), object: done)
+            XCTAssertEqual(XCTWaiter.wait(for: [says], timeout: 20), .completed, "\(word): \(app.debugDescription)")
+        }
+        for (index, word) in ["Ya las regué", "Ya la pagué", "Ya llamé"].enumerated() {
+            waitFor(word)
+            shot("Avisos: \(word)")
+            colors.element(boundBy: index + 2).tap()
+            XCTAssertTrue(colors.element(boundBy: index + 2).isSelected)
+            done.tap()
+        }
+        waitFor("Ya las regué")
+        shot("Avisos: otro color")
+        turnNews(to: "news.more", in: app)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Permitir siempre'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        shot("Avisos: los dos permisos")
+    }
+
     /// El camino se dibuja solo la primera vez, y de nuevo con cada app que se toca.
     func testTheRoutesExample() {
         launch(["--whats-new=133", "--whats-new-until=134"])

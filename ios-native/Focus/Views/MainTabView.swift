@@ -35,6 +35,12 @@ final class DeepLinkInbox: ObservableObject {
     @Published var pending: WidgetBridge.Link?
 
     func receive(_ url: URL) {
+        // Tocar una tarjeta de Focus es tocar ese aviso.
+        if let alert = AlertLink(url) {
+            let alerts = LocalNotificationService.shared
+            if alert.isTask { alerts.pendingTaskTap = .init(taskID: alert.id, owner: alert.owner) } else { alerts.pendingEventTap = .init(eventID: alert.id, owner: alert.owner) }
+            return
+        }
         guard let link = WidgetBridge.Link(url: url) else { return }
         pending = link
     }

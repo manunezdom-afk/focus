@@ -10,8 +10,48 @@ struct DayActivityAttributes: ActivityAttributes {
         var next: WidgetSnapshot.Event?
         /// «Llegar a la reunión», si hay que estar antes de que empiece. Las que puso una build anterior no lo traen.
         var before: WidgetSnapshot.Event?
+        /// El botón que aparece cuando llega la hora: «Ya las regué». Nada, si es algo que ocurre solo: una clase, una reunión.
+        var done: String?
+        /// Una tarea que vence, no algo que empieza.
+        var isTask: Bool?
+        /// Ya se marcó: se lee un momento y la tarjeta se va.
+        var isMarked: Bool?
+        /// Dejó libre la isla y espera en la pantalla de bloqueo. El iPhone ya no la vuelve a dibujar: solo dice lo que no envejece.
+        var isStill: Bool?
+    }
+    /// El aviso al que reemplaza: llega a su hora, con sonido.
+    struct Alert: Codable, Hashable {
+        /// El identificador del aviso del iPhone que llegaría en su lugar.
+        let request: String
+        let at: Date
+        /// Lo que dice, para cuando la persona le conteste.
+        let text: String
     }
     var owner: String
+    /// Nada, si solo acompaña en silencio a lo de ahora.
+    var alert: Alert?
+}
+
+/// Tocar la tarjeta abre en Focus eso mismo.
+struct AlertLink: Equatable {
+    let id: UUID
+    let owner: String
+    let isTask: Bool
+
+    init(id: UUID, owner: String, isTask: Bool) { (self.id, self.owner, self.isTask) = (id, owner, isTask) }
+
+    init?(_ url: URL) {
+        guard url.scheme == "focus", url.host == "alert", let id = UUID(uuidString: url.lastPathComponent),
+              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, let owner = items.first(where: { $0.name == "owner" })?.value else { return nil }
+        self.init(id: id, owner: owner, isTask: items.contains { $0.name == "task" })
+    }
+
+    var url: URL {
+        var parts = URLComponents()
+        (parts.scheme, parts.host, parts.path) = ("focus", "alert", "/\(id.uuidString)")
+        parts.queryItems = [URLQueryItem(name: "owner", value: owner)] + (isTask ? [URLQueryItem(name: "task", value: "1")] : [])
+        return parts.url ?? WidgetBridge.Link.today.url
+    }
 }
 
 /// Qué se muestra y cuándo hay que volver a dibujarlo. La vista solo se rehace sola una vez: al
@@ -24,6 +64,9 @@ enum DayActivityPlan {
     /// Lo que dura más que esto (un viaje, un turno de noche) no es algo para mirar cada rato; y el iPhone la quita a las ocho horas.
     static let longest: TimeInterval = 8 * 3600
 
+    /// Lo que no tiene término dice «Ahora» durante una hora. Es también cuándo se vuelve a dibujar.
+    static let fresh: TimeInterval = 3600
+
     enum Phase: Equatable { case upcoming, ongoing, finished }
 
     static func phase(of event: WidgetSnapshot.Event, at date: Date, isStale: Bool = false) -> Phase {
@@ -34,7 +77,7 @@ enum DayActivityPlan {
     }
 
     static func staleDate(_ state: DayActivityAttributes.ContentState, now: Date) -> Date {
-        now < state.now.start ? state.now.start : state.now.end ?? state.now.start.addingTimeInterval(3600)
+        now < state.now.start ? state.now.start : state.now.end ?? state.now.start.addingTimeInterval(fresh)
     }
 
     /// De qué es una llegada: «Llegar a la reunión», de la reunión; «Estar en el aeropuerto», del vuelo. El reloj cuenta hasta
@@ -131,32 +174,99 @@ struct DayMoment: Equatable {
     static func subject(_ title: String) -> String? { words(title).first { $0.count > 3 } }
 }
 
-/// Lo que dice la tarjeta. Cada hora con su palabra: «restantes», a secas, se leía como lo que faltaba para empezar.
+/// Lo que dice la tarjeta debajo del nombre, y lo que va a la derecha.
 enum DayActivityText {
+    typealias State = DayActivityAttributes.ContentState
+
+    /// Cuánto espera en la pantalla de bloqueo, desde su hora, algo que no se ha marcado. El iPhone no deja más.
+    static let rest: TimeInterval = 4 * 3600
+
     static func clock(_ date: Date) -> String { date.formatted(date: .omitted, time: .shortened) }
 
+    /// Sin «p. m.», para lo que es ahora: ya se sabe, y en una tarjeta angosta no cabía.
+    static func hands(_ date: Date) -> String {
+        let hour = clock(date), digits = hour.prefix { $0.isNumber || $0 == ":" }
+        return digits.isEmpty ? hour : String(digits)
+    }
+
     /// «las 11:00», «la 1:00 p. m.».
-    private static func the(_ date: Date) -> String {
-        let hour = clock(date)
+    private static func the(_ date: Date, isNow: Bool = false) -> String {
+        let hour = isNow ? hands(date) : clock(date)
         return (hour.hasPrefix("1:") || hour.hasPrefix("01:") ? "la " : "las ") + hour
     }
 
-    static func when(_ event: WidgetSnapshot.Event, _ phase: DayActivityPlan.Phase) -> String {
-        if phase != .finished, DayMoment(event) != nil { return "A \(the(event.start))" }
-        switch phase {
-        case .upcoming: return "Empieza a \(the(event.start))"
-        // Una hora mal anotada también se nota aquí.
-        case .ongoing: return "Empezó a \(the(event.start))"
-        case .finished: return event.end.map { "Terminó a \(the($0))" } ?? "Terminó"
+    /// «Hoy», «Mañana», «El viernes».
+    static func day(_ date: Date, from now: Date, _ calendar: Calendar) -> String {
+        switch calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: date)).day ?? 0 {
+        case ...0: return "Hoy"
+        case 1: return "Mañana"
+        default: return weekday(date, calendar)
         }
     }
 
-    /// Hasta cuándo cuenta el reloj que va encima.
-    static func counting(_ event: WidgetSnapshot.Event, _ phase: DayActivityPlan.Phase) -> String? {
+    /// La que espera en la pantalla de bloqueo se lee horas después: «Hoy» o «Mañana», solo si para entonces sigue siendo cierto.
+    private static func lasts(_ now: Date, _ calendar: Calendar) -> Bool { calendar.isDate(now, inSameDayAs: now.addingTimeInterval(rest)) }
+
+    private static func lasting(_ date: Date, from now: Date, _ calendar: Calendar) -> String {
+        if lasts(now, calendar) { return "\(day(date, from: now, calendar)), \(clock(date))" }
+        return calendar.isDate(date, inSameDayAs: now) ? "A \(the(date))" : "\(weekday(date, calendar)), \(clock(date))"
+    }
+
+    /// La hora, a la derecha y en su color, cuando no hay nada que contar ni que marcar todavía: falta más de una hora, o la tarjeta ya
+    /// quedó quieta. «En 2 h» dejaría de ser cierto si nadie vuelve a dibujarla.
+    static func besideHour(_ state: State, _ phase: DayActivityPlan.Phase, at now: Date) -> String? {
+        guard state.isMarked != true, state.isTask != true else { return nil }
+        // Quieta dura unas horas: el botón va solo si en ese rato llega su hora. «Ya llamé», el día antes, no calza.
+        let left = state.now.start.timeIntervalSince(now)
+        let isAlone = state.isStill == true ? state.done == nil || left > rest : phase == .upcoming && left > DayActivityPlan.ahead + 60
+        return isAlone ? clock(state.now.start) : nil
+    }
+
+    /// Lo que se lee bajo el nombre. Sin la hora, si ya está a la derecha.
+    static func detail(_ state: State, _ phase: DayActivityPlan.Phase, at now: Date, calendar: Calendar = .current) -> String {
+        guard besideHour(state, phase, at: now) != nil else { return when(state, phase, at: now, calendar: calendar) }
+        let start = state.now.start, day = state.isStill != true || lasts(now, calendar) ? day(start, from: now, calendar) : weekday(start, calendar)
+        return state.before.map { "\(day) · \(DayMoment($0)?.isLeaving == true ? "salir" : "llegar") a \(the($0.start))" } ?? day
+    }
+
+    private static func weekday(_ date: Date, _ calendar: Calendar) -> String {
+        var style = Date.FormatStyle.dateTime.weekday(.wide)
+        (style.calendar, style.timeZone) = (calendar, calendar.timeZone)
+        return "El " + date.formatted(style).lowercased()
+    }
+
+    /// «En 9 min», «En 2 h», «En 1 h 20 min».
+    static func left(until start: Date, from now: Date) -> String {
+        "En " + span(until: start, from: now)
+    }
+
+    /// «9 min», «2 h», «1 h 20 min».
+    static func span(until date: Date, from now: Date) -> String {
+        let minutes = max(1, Int((date.timeIntervalSince(now) / 60).rounded(.up)))
+        guard minutes >= 60 else { return "\(minutes) min" }
+        return "\(minutes / 60) h" + (minutes % 60 == 0 ? "" : " \(minutes % 60) min")
+    }
+
+    /// «Hoy, 20:00» · «Ahora · 20:00» · «Ahora · hasta las 16:00» · «Terminó a las 16:00». Lo que hay que cumplir antes se lee al
+    /// lado: «Hoy, 11:00 · llegar a las 10:45».
+    static func when(_ state: State, _ phase: DayActivityPlan.Phase, at now: Date, calendar: Calendar = .current) -> String {
+        let event = state.now, hour = clock(event.start)
+        let isDue = state.isTask == true
+        if state.isStill == true {
+            let when = lasting(event.start, from: now, calendar)
+            return isDue ? "Vence \(when.prefix(1).lowercased() + when.dropFirst())" : when
+        }
         switch phase {
-        case .upcoming: return DayMoment(event)?.purpose ?? "para empezar"
-        case .ongoing: return event.end.map { "hasta \(the($0))" }
-        case .finished: return nil
+        case .upcoming:
+            let when = "\(day(event.start, from: now, calendar)), \(hour)"
+            if isDue { return "Vence \(when.prefix(1).lowercased() + when.dropFirst())" }
+            return state.before.map { "\(when) · \(DayMoment($0)?.isLeaving == true ? "salir" : "llegar") a \(the($0.start))" } ?? when
+        case .ongoing:
+            // Se quedó esperando que la marquen: una hora después ya no es «ahora».
+            if event.end == nil, now.timeIntervalSince(event.start) >= DayActivityPlan.fresh - 1 { return "\(isDue ? "Vencía" : "Era") a \(the(event.start))" }
+            if isDue { return "Vence ahora · \(hands(event.start))" }
+            return event.end.map { "Ahora · hasta \(the($0, isNow: true))" } ?? "Ahora · \(hands(event.start))"
+        case .finished: return event.end.map { "Terminó a \(the($0))" } ?? "Terminó"
         }
     }
 }

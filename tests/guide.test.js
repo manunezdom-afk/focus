@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 139
+const BUILD = 140
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -24,7 +24,7 @@ const QUESTIONS = {
   '¿Dónde cambio el color de la app?': /Color e ícono/,
   '¿hay forma de poner la app en modo oscuro?': /Tema/,
   '¿Cómo pongo el widget en la pantalla de inicio?': /Agregar widget/,
-  '¿Cómo saco la cuenta regresiva de la pantalla de bloqueo?': /Mostrar lo de ahora/,
+  '¿Cómo saco la cuenta regresiva de la pantalla de bloqueo?': /Avisos con tarjeta/,
   '¿Dónde veo las tareas que no tienen fecha?': /Sin fecha/,
   '¿Cómo hago para que siempre me avises media hora antes?': /Avisos/,
   'no me llegan los avisos': /Permitir notificaciones/,
@@ -56,7 +56,8 @@ const QUESTIONS = {
   'me aparecen muchas cosas en la pantalla, me satura, ¿cómo lo dejo más simple?': /una sola cosa/,
   'la app me marea': /una sola cosa/,
   '¿funciona sin internet?': /a mano/,
-  '¿qué es eso que sale en la pantalla bloqueada?': /Mostrar lo de ahora/,
+  '¿qué es eso que sale en la pantalla bloqueada?': /Avisos con tarjeta/,
+  '¿cómo hago que los avisos salgan con mi color?': /tarjeta de Focus en el color que eligió/, '¿por qué unos avisos se ven distintos a otros?': /cinco a la vez/,
   '¿qué versión tengo?': new RegExp(`Tiene la build ${BUILD}`),
   '¿cómo marco una actividad como hecha?': /Dar algo por hecho:.*«Completar».*«Volver a pendiente»/, '¿cómo completo algo?': /Dar algo por hecho/,
   '¿qué hay de nuevo?': /Novedades/,
@@ -118,7 +119,7 @@ test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la ap
     '¿cómo hago el resumen para mañana?', '¿dónde pongo la reunión con Ana, el martes o el jueves?', '¿cómo pongo límites en el trabajo?', '¿cuál es la fecha límite del informe?', '¿qué versión de la canción es mejor?',
     '¿es gratis el museo?', '¿cómo reporto un robo?', '¿cuántas reuniones tengo mañana?', '¿puedo imprimir el certificado en la casa?', 'no me escucha mi jefe en la reunión', '¿cómo empiezo el informe?',
     '¿puedo llamar a Ana a las 5?', '¿puedo llamar al banco mañana?', '¿cómo llego a fin de mes?', '¿cómo llego a tiempo a la reunión?', '¿cómo llego a un acuerdo con Diego?', '¿cómo hago un mapa conceptual?', 'pide un uber para las 8', '¿cómo puedo dormir mejor?', '¿cómo hago ejercicio en la casa?', 'dormí pésimo, ¿qué puedo mover?', '¿cómo mejoro mi salud?', '¿a qué hora tengo entrenamiento?', '¿cómo organizo mis ejercicios de química?',
-    '¿cómo saco buenas notas en las pruebas de la universidad?', '¿dónde estudio música?', '¿cómo hago la entrega del informe?', '¿cuándo es la entrega del ensayo?', '¿qué música me recomiendas?', 'recuérdame poner música para la cena', 'mañana tengo que subir la tarea a Canvas', 'abre la reunión de mañana', 'tengo ensayo con la banda, llevar las canciones',
+    '¿cómo saco buenas notas en las pruebas de la universidad?', '¿dónde estudio música?', 'ponle color rojo a la tarjeta de Ana', 'avísame cuando llegue la tarjeta del banco', '¿cómo hago la entrega del informe?', '¿cuándo es la entrega del ensayo?', '¿qué música me recomiendas?', 'recuérdame poner música para la cena', 'mañana tengo que subir la tarea a Canvas', 'abre la reunión de mañana', 'tengo ensayo con la banda, llevar las canciones',
     'no alcancé a leer el capítulo, ¿cómo lo resumo?', 'mi agenda está llena, ¿qué muevo para mañana?', '¿por qué dura tanto la reunión?']) assert.equal(guideNote(message, BUILD), '', message)
 })
 test('los números del límite son los de la cuenta gratis', () => {
@@ -141,6 +142,8 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.match(about('¿puedo pedir un Uber desde aquí?', 134), /Tú no abres otras apps/)
   assert.match(about('¿te conectas con WhatsApp?', 134), /próxima actualización/)
   for (const message of ['¿te conectas con Salud?', '¿sabes cuánto dormí?']) { assert.match(about(message, 137), /próxima actualización/); assert.doesNotMatch(about(message, 137), /«Mirar en Salud»/); assert.match(about(message, 138), /«Mirar en Salud»/); assert.doesNotMatch(about(message, 138), /«Conectar con Salud»/) }
+  // Hasta la 139 solo había una tarjeta, sin sonido, con lo de ahora.
+  assert.match(about('¿cómo saco la tarjeta de la pantalla de bloqueo?', 139), /Mostrar lo de ahora/)
   // Desde la 139 tienen su página en Ajustes.
   assert.match(about('¿te conectas con Spotify?', 138), /«Abrir mi música»/)
   assert.match(about('¿cómo funciona esto?', 138), /«Cómo funciona Focus»/)

@@ -1565,6 +1565,18 @@ final class FocusCoreFlowTests: FocusUITestCase {
         return nil
     }
 
+    /// El aviso de algo con hora es una tarjeta de Focus: dentro de la app, si está abierta; si no, en la isla o en la pantalla de
+    /// bloqueo. Antes de iOS 26, con Focus cerrado es el cartel de siempre.
+    private func waitForCard(_ text: String, in system: XCUIApplication, isOpen: Bool, _ when: String) -> XCUIElement? {
+        if !isOpen { guard #available(iOS 26.0, *) else { return waitForBanner(text, in: system, when) } }
+        let here = NSPredicate(format: "label CONTAINS[c] %@", text), place = isOpen ? element("alert.banner") : system
+        let card = place.descendants(matching: .any).matching(here).firstMatch
+        if card.waitForExistence(timeout: patience) { return card }
+        screenshotOfThePhone("No llegó. \(when)")
+        XCTFail("\(when): no llegó la tarjeta\n" + (isOpen ? app : system).debugDescription)
+        return nil
+    }
+
     /// La primera vez, el iPhone pregunta si Focus puede avisar. En iOS 17.5 Focus se cerró sola
     /// una vez justo después de aceptar.
     func testAllowingNotificationsKeepsFocusOpen() throws {
@@ -1580,9 +1592,13 @@ final class FocusCoreFlowTests: FocusUITestCase {
         let system = try openForRealAlerts()
         ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Te aviso a esa hora")).firstMatch.waitForExistence(timeout: 40))
-        guard let notice = waitForBanner("hermano QA", in: system, "Con Focus abierto") else { return }
+        guard let notice = waitForCard("hermano QA", in: system, isOpen: true, "Con Focus abierto") else { return }
         screenshotOfThePhone("Aviso con Focus abierto", says: notice)
-        XCTAssertTrue(waitUntilGone(notice, timeout: 40))
+        XCTAssertFalse(banner("hermano QA", in: system).exists, "Un aviso, no dos")
+        // Se marca ahí mismo, y queda marcada de verdad.
+        element("alert.banner.done").tap()
+        XCTAssertTrue(waitUntilGone(element("alert.banner"), timeout: 40))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label BEGINSWITH 'Completaste'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
 
         app.terminate()
         app.launch()
@@ -1592,7 +1608,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         // Se cierra apenas lo dice: es lo que haría quien ya anotó lo suyo.
         XCUIDevice.shared.press(.home)
         app.terminate()
-        guard let late = waitForBanner("hermano QA", in: system, "Con Focus cerrado") else { return }
+        guard let late = waitForCard("hermano QA", in: system, isOpen: false, "Con Focus cerrado") else { return }
         screenshotOfThePhone("Aviso con Focus cerrado", says: late)
     }
 
@@ -1606,6 +1622,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         system = try openForRealAlerts(["--nova-preview-away"], answersIn: 8)
         ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system, firstTime: false)
         XCUIDevice.shared.press(.home)
+        // Con Focus atrás el iPhone no deja poner la tarjeta: llega el cartel de siempre.
         guard let notice = waitForBanner("hermano QA", in: system, "Al salir sin esperar la respuesta") else { return }
         screenshotOfThePhone("Aviso después de salir sin esperar", says: notice)
     }

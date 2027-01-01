@@ -103,7 +103,7 @@ struct MiDiaView: View {
     }
 
     private var agendaLeads: Bool {
-        !dayEvents.isEmpty && !priorityPlan.items.contains { $0.tone == .urgent }
+        !dayEvents.isEmpty && !priorityPlan.items.contains { $0.tone == .urgent || $0.tone == .now }
             && (priorityPlan.items.isEmpty || dayEvents[0].startTime.timeIntervalSince(homeNow) <= 90 * 60)
     }
 
@@ -904,7 +904,7 @@ struct MiDiaView: View {
             // Lo que espera un lugar dice cuál: «Al llegar a tu casa».
             todayTaskRow(task, reason: store.placeNote(task.id).flatMap { $0.isWaiting ? $0.text : nil } ?? item.reason, tone: item.tone)
         case .reminder(let event):
-            overdueReminderRow(event, reason: item.reason ?? "")
+            reminderRow(event, reason: item.reason ?? "", tone: item.tone)
         }
     }
 
@@ -942,17 +942,18 @@ struct MiDiaView: View {
         }
     }
 
-    private func overdueReminderRow(_ event: FocusEvent, reason: String) -> some View {
+    /// Un aviso que ya sonó: recién, en el color de la persona; después, en rojo hasta que se marca.
+    private func reminderRow(_ event: FocusEvent, reason: String, tone: HomePriorityPlan.Item.Tone) -> some View {
         HStack(spacing: 8) {
             Image(systemName: "bell.badge.fill")
                 .font(.body.weight(.medium))
-                .foregroundStyle(Theme.Colors.danger)
+                .foregroundStyle(priorityToneColor(tone))
                 .frame(width: 44, height: 52)
                 .accessibilityHidden(true)
             Button { editingEvent = event } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(event.title).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                    PartsText(reason).font(.footnote).foregroundStyle(Theme.Colors.danger)
+                    PartsText(reason).font(.footnote).foregroundStyle(priorityToneColor(tone))
                 }
                 .padding(.vertical, 6)
                 .frame(maxWidth: .infinity, minHeight: 52, alignment: .leading)
@@ -978,6 +979,7 @@ struct MiDiaView: View {
     private func priorityToneColor(_ tone: HomePriorityPlan.Item.Tone) -> Color {
         switch tone {
         case .urgent: return Theme.Colors.danger
+        case .now: return Theme.Colors.focusAccent
         case .today: return Theme.Colors.textSecondary
         case .important: return Theme.Colors.warning
         }

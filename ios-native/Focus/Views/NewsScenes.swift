@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .alerts: AlertsScene(isActive: isActive, onTouch: touch)
         case .apps: AppsScene(isActive: isActive, onTouch: touch)
         case .rest: RestScene(isActive: isActive, onTouch: touch)
         case .school: SchoolScene(isActive: isActive, onTouch: touch)
@@ -1103,30 +1104,17 @@ private struct LockScene: View {
 
     private var card: some View {
         let left = (phase == .upcoming ? Self.event.startTime : Self.end).timeIntervalSince(now)
-        return VStack(spacing: 14) {
-            HStack(spacing: 10) {
-                ActivityArtView(art: Self.event.art, tint: Self.event.artColor, size: 24)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(Self.event.title).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-                    TurningText(DayActivityText.when(Self.shown, phase)).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+        return AlertCardView(title: Self.event.title, detail: DayActivityText.when(.init(now: Self.shown), phase, at: now), symbol: Self.event.art.symbol) {
+            ZStack(alignment: .trailing) {
+                Group {
+                    if phase == .upcoming { Text("En \(Int(left / 60)) min") } else { Text(timerInterval: since...since.addingTimeInterval(left), countsDown: true).monospacedDigit() }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .trailing, spacing: 1) {
-                    ZStack(alignment: .trailing) {
-                        Text(timerInterval: since...since.addingTimeInterval(left), countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
-                            .font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-                            .id(moment).transition(.page())
-                    }
-                    TurningText(DayActivityText.counting(Self.shown, phase) ?? "").font(.caption2).foregroundStyle(Theme.Colors.textSecondary)
-                }
-                .frame(width: 92, alignment: .trailing)
+                .font(.headline).modifier(AlertCardTint()).multilineTextAlignment(.trailing).lineLimit(1).minimumScaleFactor(0.7)
+                .id(moment).transition(.page())
             }
-            .lineLimit(1).minimumScaleFactor(0.7)
-            // Su lugar está desde antes: al empezar, la tarjeta no crece.
-            FocusProgressLine(progress: now.timeIntervalSince(Self.event.startTime) / Self.end.timeIntervalSince(Self.event.startTime)).opacity(phase == .ongoing ? 1 : 0.35)
+            .frame(width: 86, alignment: .trailing)
         }
-        .padding(16)
-        .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .modifier(AlertCardSurface())
     }
 
     private func advance() {
@@ -1935,6 +1923,98 @@ private struct RouteScene: View {
                     .padding(12)
             }
         }
+    }
+}
+
+// MARK: - Los avisos, con su color
+
+/// Dos avisos como llegan de verdad. El de abajo se marca con su botón y se va; vuelve otro. Los colores son para mirar: el de la
+/// persona se elige en Ajustes.
+private struct AlertsScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var palette = FocusPalette.saved
+    @State private var minutes = 10
+    @State private var turn = 0
+    @State private var isDone = false
+    private static let hour = Calendar.current.date(bySettingHour: 18, minute: 0, second: 0, of: Date()) ?? Date()
+    private static let alerts = [(title: "Regar las plantas", when: "Ahora · "), (title: "Pagar la luz", when: "Vence ahora · "), (title: "Llamar a Ana", when: "Ahora · ")]
+
+    private static func symbol(_ title: String) -> String { ActivityArt.of(title, kind: EventSection.personal.rawValue).symbol }
+
+    var body: some View {
+        let alert = Self.alerts[turn % Self.alerts.count]
+        VStack(spacing: 12) {
+            card {
+                AlertCardView(title: "Dentista", detail: "Hoy, " + DayActivityText.clock(Self.hour.addingTimeInterval(600)), symbol: Self.symbol("Dentista")) {
+                    TurningText("En \(minutes) min").font(.headline).modifier(AlertCardTint()).monospacedDigit().lineLimit(1)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .arrives(isHere, reduceMotion: reduceMotion)
+            ZStack {
+                card {
+                    AlertCardView(title: alert.title, detail: alert.when + DayActivityText.hands(Self.hour), symbol: Self.symbol(alert.title)) {
+                        Button(action: mark) { AlertCardPill(text: DoneWord.of(alert.title), isOn: isDone) }
+                            .buttonStyle(.focusPress)
+                            .fixedSize()
+                            .accessibilityIdentifier("scene.alerts.done")
+                    }
+                }
+                .id(turn)
+                .transition(.asymmetric(insertion: .page(from: .offset(y: 30)), removal: .move(edge: .trailing).combined(with: .opacity)))
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+            HStack(spacing: 2) {
+                ForEach(FocusPalette.allCases) { color in
+                    let isOn = palette == color
+                    Button {
+                        onTouch()
+                        withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3)) { palette = color }
+                    } label: {
+                        Circle().fill(color.cardAccent).frame(width: 18, height: 18)
+                            .padding(4)
+                            .overlay { Circle().strokeBorder(color.cardAccent, lineWidth: 1.5).opacity(isOn ? 1 : 0) }
+                            .frame(width: 38, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(color.name)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                    .accessibilityIdentifier("scene.alerts.color")
+                }
+            }
+            .padding(.top, 6)
+            .arrives(isHere, 2, reduceMotion: reduceMotion)
+        }
+        .environment(\.cardPalette, palette)
+        .frame(maxWidth: 312)
+        .task(id: isActive) {
+            guard isActive else { return }
+            isHere = true
+            while minutes > 7 {
+                try? await Task.sleep(for: .seconds(2.2))
+                guard !Task.isCancelled else { return }
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.3)) { minutes -= 1 }
+            }
+        }
+        .task(id: isDone) {
+            guard isDone else { return }
+            try? await Task.sleep(for: .seconds(1.1))
+            guard !Task.isCancelled else { return }
+            withAnimation(reduceMotion ? nil : .spring(response: 0.6, dampingFraction: 0.86)) { (turn, isDone) = (turn + 1, false) }
+        }
+    }
+
+    private func mark() {
+        onTouch()
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { isDone = true }
+    }
+
+    private func card(@ViewBuilder _ content: () -> some View) -> some View {
+        content().modifier(AlertCardSurface())
     }
 }
 

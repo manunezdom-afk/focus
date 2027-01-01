@@ -135,7 +135,7 @@ struct DayCompanionSettings: View {
                 get: { store.settings.liveActivityOn },
                 set: { enabled in store.updateSettings { $0.liveActivityEnabled = enabled } }
             )) {
-                SettingsLabel("Mostrar lo de ahora", "Cuánto falta para lo próximo, cuánto queda y qué sigue")
+                SettingsLabel("Avisos con tarjeta", "Tus avisos y lo de ahora, en tu color")
             }
             .accessibilityIdentifier("settings.liveActivity")
         } header: {
@@ -146,7 +146,8 @@ struct DayCompanionSettings: View {
     }
 
     private static var startHint: String {
-        if #available(iOS 26.0, *) { return "Aparece sola media hora antes de tu próxima actividad. Si abres Focus, desde una hora antes." }
-        return "Aparece al abrir Focus desde una hora antes."
+        if #available(iOS 26.0, *) { return "El iPhone deja preparar cinco a la vez: cada vez que abres Focus se ponen los próximos. Los demás llegan como los avisos de siempre." }
+        return "Con iOS 26 o más nuevo, tus avisos llegan así. En este iPhone aparece lo de ahora al abrir Focus, desde una hora antes."
     }
+
 }

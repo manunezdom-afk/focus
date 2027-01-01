@@ -50,6 +50,8 @@ struct FocusApp: App {
 
     init() {
         _ = LocalNotificationService.shared
+        // También cuando el iPhone abre Focus solo porque llegó una tarjeta: ahí no hay pantalla que lo haga.
+        AlertCards.watch()
         Theme.Colors.softenTabBar()
         WhatsNew.prepare()
         #if DEBUG

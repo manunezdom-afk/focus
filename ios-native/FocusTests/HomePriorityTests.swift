@@ -314,6 +314,20 @@ final class HomePriorityTests: XCTestCase {
         }
     }
 
+    /// Recién avisado dice «Ahora», como la tarjeta que se acaba de tocar; en rojo queda después.
+    func testWhatJustRangIsNotLateYet() throws {
+        let hour = try date(day: 9, hour: 18)
+        let plants = FocusEvent(title: "Regar las plantas", startTime: hour, section: .personal, isReminder: true, reminderOffsets: [0])
+        let light = FocusTask(title: "Pagar la luz", priority: .media, category: .hoy, dueDate: calendar.startOfDay(for: hour), dueTime: hour)
+        func says(after minutes: Double) -> [HomePriorityPlan.Item] {
+            HomePriorityPlanner.makePlan(tasks: [light], events: [plants], now: hour.addingTimeInterval(minutes * 60), calendar: calendar).items
+        }
+        XCTAssertEqual(Set(says(after: 2).map(\.reason)), ["Ahora · \(clock(hour))", "Vence ahora · \(clock(hour))"])
+        XCTAssertEqual(Set(says(after: 2).map(\.tone)), [.now])
+        XCTAssertEqual(Set(says(after: 20).map(\.reason)), ["Aviso vencido · \(clock(hour))", "Venció \(NotificationCopy.atClock(hour, timeZone: calendar.timeZone))"])
+        XCTAssertEqual(Set(says(after: 20).map(\.tone)), [.urgent])
+    }
+
     /// Al levantarse, Hoy no parte con «Despertar · Aviso vencido» en rojo. La alarma de un remedio sí sigue hasta que se marca.
     func testAWakeUpAlarmThatAlreadyRangLeavesNothingToDo() throws {
         let morning = try date(day: 9, hour: 8)

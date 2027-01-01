@@ -123,10 +123,12 @@ enum FocusAlerts {
         content.userInfo[SeriesDay.key] = alert.rule.id.uuidString
         content.userInfo[SeriesDay.leadKey] = alert.lead
         content.threadIdentifier = alert.rule.id.uuidString
-        return UNNotificationRequest(
-            identifier: "\(eventReminderPrefix)\(alert.rule.id.uuidString)-siempre-\(alert.lead)-\(alert.beat.weekday ?? 0)", content: content,
-            trigger: UNCalendarNotificationTrigger(dateMatching: alert.beat, repeats: true))
+        return UNNotificationRequest(identifier: repeatingID(alert), content: content, trigger: UNCalendarNotificationTrigger(dateMatching: alert.beat, repeats: true))
     }
+
+    static func repeatingID(_ alert: Repeating) -> String { "\(eventReminderPrefix)\(alert.rule.id.uuidString)-siempre-\(alert.lead)-\(alert.beat.weekday ?? 0)" }
+    static func eventID(_ event: FocusEvent, at fireDate: Date) -> String { eventReminderPrefix + event.id.uuidString + "-" + String(Int(fireDate.timeIntervalSince1970)) }
+    static func taskID(_ task: FocusTask) -> String { TaskAlert.identifierPrefix + task.id.uuidString }
 
     static func isOurs(_ identifier: String) -> Bool {
         [eventReminderPrefix, snoozePrefix, TaskAlert.identifierPrefix, MorningSummary.identifierPrefix,
@@ -157,6 +159,7 @@ enum FocusAlerts {
         content.categoryIdentifier = category(for: payload)
         // Los avisos de una misma actividad se apilan juntos.
         content.threadIdentifier = payload.id.uuidString
+        AlertPicture.mark(content, AlertPicture.look(for: payload, firingAt: fireDate))
         return content
     }
 
@@ -176,7 +179,6 @@ enum FocusAlerts {
     static func eventRequest(for event: FocusEvent, at fireDate: Date, owner: String, style: NovaPersonality,
                              name: String?, closing: String? = nil, endsSeries: Bool = false, offersMore: Bool = true) -> UNNotificationRequest {
         let payload = payload(for: event, at: fireDate, owner: owner, style: style, name: name)
-        let id = eventReminderPrefix + event.id.uuidString + "-" + String(Int(fireDate.timeIntervalSince1970))
         let content = content(for: payload, firingAt: fireDate, closing: closing)
         if let series = event.seriesID { content.userInfo[SeriesDay.key] = series.uuidString }
         // Quien solo ve los avisos no se entera de que los de todos los días se acaban.
@@ -184,7 +186,7 @@ enum FocusAlerts {
             content.body = [content.body, "Es el último de esta serie" + (offersMore ? ": abre Focus si quieres seguir." : ".")]
                 .filter { !$0.isEmpty }.joined(separator: "\n")
         }
-        return UNNotificationRequest(identifier: id, content: content, trigger: trigger(at: fireDate))
+        return UNNotificationRequest(identifier: eventID(event, at: fireDate), content: content, trigger: trigger(at: fireDate))
     }
 
     /// Una de las veces que se repite una alarma, con el mismo texto que la primera.
@@ -215,7 +217,7 @@ enum FocusAlerts {
 
     static func taskRequest(for task: FocusTask, alert: TaskAlert, owner: String, style: NovaPersonality,
                             name: String?, closing: String? = nil) -> UNNotificationRequest {
-        UNNotificationRequest(identifier: TaskAlert.identifierPrefix + task.id.uuidString,
+        UNNotificationRequest(identifier: taskID(task),
                               content: content(for: payload(for: task, alert: alert, owner: owner, style: style, name: name), firingAt: alert.fireDate, closing: closing),
                               trigger: trigger(at: alert.fireDate))
     }
@@ -320,6 +322,7 @@ enum FocusAlerts {
         content.sound = .default
         content.userInfo = ["eventId": alert.eventID.uuidString, "owner": owner]
         content.categoryIdentifier = leaveCategory
+        AlertPicture.mark(content, symbol: "arrow.triangle.turn.up.right.diamond")
         return UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger(at: alert.fireDate))
     }
 
@@ -329,6 +332,7 @@ enum FocusAlerts {
         content.body = alert.body
         content.sound = .default
         content.userInfo = ["owner": owner]
+        AlertPicture.mark(content, symbol: "gift")
         return UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger(at: alert.fireDate))
     }
 
@@ -389,8 +393,9 @@ enum FocusAlerts {
     }
 
     /// El aviso que sigue ya no hace falta, y los demás días sí: hasta que se abra Focus, van uno por uno.
-    private static func spare(_ event: String, from request: UNNotificationRequest, calendar: Calendar = .current) {
-        let info = request.content.userInfo
+    private static func spare(_ event: String, from queued: UNNotificationRequest, calendar: Calendar = .current) {
+        // El que respalda a una tarjeta vuelve primero a su hora.
+        let request = AlertCard.restored(queued) ?? queued, info = request.content.userInfo
         guard info[SeriesDay.leadKey] != nil, let trigger = request.trigger as? UNCalendarNotificationTrigger, trigger.repeats,
               let next = trigger.nextTriggerDate(), SeriesDay.current(info, deliveredAt: next)["eventId"] as? String == event else { return }
         let center = UNUserNotificationCenter.current()
@@ -401,7 +406,9 @@ enum FocusAlerts {
             date = later
             let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
             content.userInfo = SeriesDay.current(info, deliveredAt: later)
-            center.add(UNNotificationRequest(identifier: "\(request.identifier)-\(Int(later.timeIntervalSince1970))", content: content, trigger: Self.trigger(at: later)))
+            // El archivo del dibujo es del que se quitó: cada uno lleva el suyo.
+            content.attachments = []
+            center.add(AlertPicture.adding(to: UNNotificationRequest(identifier: "\(request.identifier)-\(Int(later.timeIntervalSince1970))", content: content, trigger: Self.trigger(at: later))))
         }
     }
 
@@ -486,6 +493,8 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         var offeredSeries: Set<UUID> = []
         /// Lo que se repite para siempre: sus avisos los repite el iPhone, sin ocupar un lugar por día.
         var repeats: [RepeatRule] = []
+        /// Los próximos llegan como tarjeta de Focus, en el color de la persona (`AlertCards`).
+        var cards = false
     }
 
     private struct QueueSnapshot {
@@ -751,7 +760,26 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             desired.append(contentsOf: share.tips.map { Self.adviceRequest($0, owner: snapshot.owner) })
         }
 
-        let changes = Self.queueChanges(pending: scheduled, desired: desired)
+        // Los próximos llegan como tarjeta, con el color de la persona. El aviso del iPhone queda de respaldo, un poco después.
+        let phone = await center.notificationSettings()
+        let cards = plan.cards && AlertCard.isWelcome(previews: phone.showPreviewsSetting, lockScreen: phone.lockScreenSetting)
+            ? Self.cards(share, among: desired, events: byID, tasks: tasksByID, endings: endings) : []
+        let placed = await AlertCards.place(cards, owner: snapshot.markOwner, sounds: phone.soundSetting != .disabled) { id, isTask in
+            isTask ? tasksByID[id].flatMap { task in TaskAlert.dueMoment(of: task).flatMap { task.done ? nil : AlertCard.state(task, dueAt: $0) } }
+                : byID[id].flatMap { $0.status == .done || $0.status == .cancelled ? nil : AlertCard.state($0) }
+        }
+        guard current(snapshot) else { return }
+        for card in cards where placed.contains(card.request) {
+            guard let index = desired.firstIndex(where: { $0.identifier == card.request }), let backup = AlertCard.backup(of: desired[index], for: card.fireDate) else { continue }
+            desired[index] = backup
+        }
+        // Un respaldo cuya tarjeta no llegó se queda hasta que suene: si se quitara ahora, ese aviso se perdería.
+        let kept = Set(scheduled.filter { request in
+            guard let at = AlertCard.missed(request, now: now), !AlertLog.has(request.identifier, at: at) else { return false }
+            return FocusAlerts.snoozeStillValid(SeriesDay.current(request.content.userInfo, deliveredAt: at), owner: snapshot.markOwner, events: byID, tasks: tasksByID)
+        }.map(\.identifier))
+        desired.removeAll { kept.contains($0.identifier) }
+        let changes = Self.queueChanges(pending: scheduled.filter { !kept.contains($0.identifier) }, desired: desired)
         let add = changes.add.filter { $0.trigger is UNLocationNotificationTrigger || ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() != nil }
         var queued = Set(placeRequests.map(\.identifier))
         // Agregar un aviso con el mismo identificador reemplaza al anterior:
@@ -763,7 +791,10 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         // imminent reminder, including a request with the older identifier format.
         for request in add {
             guard current(snapshot) else { return }
-            do { try await center.add(request) }
+            // Se dibuja fuera del hilo principal: con otro color se vuelven a poner todos.
+            let ready = await Task.detached(priority: .userInitiated) { AlertPicture.adding(to: request) }.value
+            guard current(snapshot) else { return }
+            do { try await center.add(ready) }
             catch {
                 queued.remove(request.identifier)
                 if current(snapshot), request.identifier.hasPrefix(ProactiveAdvice.identifierPrefix) {
@@ -778,6 +809,27 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         guard current(snapshot) else { return }
         let old = Self.stale(delivered.map { ($0.request.identifier, $0.date) }, now: Date())
         if !old.isEmpty { center.removeDeliveredNotifications(withIdentifiers: old) }
+    }
+
+    /// Los avisos con hora que pueden llegar como tarjeta. Una alarma sigue sonando hasta que la detengan, y el último de una serie
+    /// trae algo más que decir: esos los muestra el iPhone.
+    static func cards(_ share: Share, among requests: [UNNotificationRequest], events: [UUID: FocusEvent], tasks: [UUID: FocusTask], endings: Set<UUID> = []) -> [AlertCard] {
+        let queued = Dictionary(requests.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+        func card(_ event: FocusEvent, _ id: String, _ date: Date) -> AlertCard? {
+            guard let request = queued[id], event.alarm != true, AlertCard.backup(of: request, for: date) != nil else { return nil }
+            return AlertCard(request, at: date, state: AlertCard.state(event))
+        }
+        return share.alerts.compactMap { alert -> AlertCard? in
+            switch alert {
+            case .event(let id, let date): return endings.contains(id) && events[id].map { date >= $0.startTime } == true ? nil : events[id].flatMap { card($0, FocusAlerts.eventID($0, at: date), date) }
+            case .task(let due):
+                guard let task = tasks[due.taskID], let request = queued[FocusAlerts.taskID(task)], AlertCard.backup(of: request, for: due.fireDate) != nil else { return nil }
+                return AlertCard(request, at: due.fireDate, state: AlertCard.state(task, dueAt: due.dueAt))
+            }
+        } + share.repeating.compactMap { alert -> AlertCard? in
+            let day = alert.next.addingTimeInterval(Double(alert.lead) * 60)
+            return events[SeriesDay.id(of: alert.rule.id, on: day)].flatMap { card($0, FocusAlerts.repeatingID(alert), alert.next) }
+        }
     }
 
     /// Lo que entra en los lugares libres del iPhone.
@@ -948,7 +1000,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
     func lastHeard(owner: String, now: Date = Date()) async -> NovaService.HeardAlert? {
         let shown = await UNUserNotificationCenter.current().deliveredNotifications()
             .compactMap { Self.heard($0.request.content.userInfo, saying: $0.request.content.body, at: $0.date) }
-        return Self.latest(shown + (touched.map { [$0] } ?? []), owner: owner, now: now)
+        return Self.latest(shown + AlertLog.heard() + (touched.map { [$0] } ?? []), owner: owner, now: now)
     }
 
     nonisolated static func heard(_ info: [AnyHashable: Any], saying text: String, at date: Date) -> (alert: NovaService.HeardAlert, owner: String)? {
@@ -971,6 +1023,12 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         identifier.hasPrefix(MorningSummary.identifierPrefix) ? [.banner, .list] : [.banner, .sound, .list]
     }
 
+    /// Lo que muestra Focus cuando suena con la app abierta. Una alarma no: se detiene desde su propio aviso.
+    nonisolated static func card(for info: [AnyHashable: Any], deliveredAt date: Date) -> (state: AlertCard.State, owner: String)? {
+        guard let payload = AlertPayload(userInfo: SeriesDay.current(info, deliveredAt: date)), !payload.isAlarm, payload.arrival == nil else { return nil }
+        return (AlertCard.state(payload), payload.owner)
+    }
+
     /// Lo llama iOS cuando un aviso está por mostrarse y Focus está abierto. Sin esto
     /// no se vería nada.
     nonisolated func userNotificationCenter(
@@ -978,9 +1036,12 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler(Self.presentation(for: notification.request.identifier))
+        // Lo que tiene hora se ve igual que afuera: la tarjeta de Focus, en el color de la persona.
+        let card = Self.card(for: notification.request.content.userInfo, deliveredAt: notification.date)
+        completionHandler(card == nil ? Self.presentation(for: notification.request.identifier) : [.sound, .list])
         // Refill the finite queue and write the day note into the conversation.
         Task { @MainActor in
+            if let card { AlertBanner.shared.show(card.state, owner: card.owner) }
             NotificationCenter.default.post(name: .focusNotificationDelivered, object: nil)
         }
     }
@@ -1008,7 +1069,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 Task { @MainActor in self.pendingEventTap = tap }
             }
             AlarmRings.silence(payload.id.uuidString, of: info[SeriesDay.key] as? String) {
-                for request in again { UNUserNotificationCenter.current().add(request, withCompletionHandler: nil) }
+                for request in again { UNUserNotificationCenter.current().add(AlertPicture.adding(to: request), withCompletionHandler: nil) }
                 completionHandler()
             }
             return
@@ -1016,13 +1077,17 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         // Los botones del aviso funcionan sin abrir Focus.
         if let minutes = FocusAlerts.snoozeMinutes(for: response.actionIdentifier) {
             if let later = FocusAlerts.snoozedRequest(from: info, minutes: minutes, now: Date()) {
-                center.add(later, withCompletionHandler: nil)
+                center.add(AlertPicture.adding(to: later), withCompletionHandler: nil)
             }
             completionHandler()
             return
         }
         if response.actionIdentifier == FocusAlerts.doneAction {
-            if let payload = AlertPayload(userInfo: info) { FocusAlerts.markDone(payload, now: Date()) }
+            if let payload = AlertPayload(userInfo: info) {
+                FocusAlerts.markDone(payload, now: Date())
+                // Lo mismo podía estar además en una tarjeta.
+                Task { @MainActor in await AlertCards.showDone(payload.id) }
+            }
             completionHandler()
             return
         }
@@ -1112,7 +1177,7 @@ extension LocalNotificationService {
                 identifier: Self.previewPrefix + payload.id.uuidString,
                 content: FocusAlerts.content(for: payload, firingAt: now.addingTimeInterval(seconds)),
                 trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false))
-            try? await center.add(request)
+            try? await center.add(AlertPicture.adding(to: request))
         }
         await add(AlertPayload(kind: .event, id: UUID(), owner: owner, title: "Ir a buscar a tu hermano",
                                moment: now.addingTimeInterval(6), section: .personal, isReminder: true,

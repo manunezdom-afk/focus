@@ -176,7 +176,7 @@ final class DayCompanionTests: XCTestCase {
         XCTAssertEqual(alone.appears, date(10, 16, 30))
         XCTAssertEqual(DayActivityPlan.phase(of: alone.state.now, at: alone.appears), .upcoming)
         XCTAssertEqual(DayActivityPlan.staleDate(alone.state, now: alone.appears), date(10, 17), "Al empezar se redibuja sola")
-        XCTAssertEqual(DayActivityText.counting(alone.state.now, .upcoming), "para empezar")
+        XCTAssertEqual(DayActivityText.when(alone.state, .upcoming, at: alone.appears), "Hoy, " + DayActivityText.clock(date(10, 17)))
 
         // Lo que termina justo antes se queda hasta que termina.
         XCTAssertEqual(try plan([event("Trabajo", date(10, 15), minutes: 105), lesson], date(10, 15, 30)).appears, date(10, 16, 45))
@@ -223,13 +223,11 @@ final class DayCompanionTests: XCTestCase {
 
     /// Salir a correr o llegar a la casa no es de lo que viene después: tiene su propia tarjeta, con sus palabras.
     func testAMomentOfItsOwnKeepsItsCard() throws {
-        let cases = [("Llegar a la casa", "para llegar"), ("Salir a correr", "para salir"), ("Salir a buscar a Leo", "para salir"), ("Salir con Diego", "para salir")]
-        for (title, purpose) in cases {
+        for title in ["Llegar a la casa", "Salir a correr", "Salir a buscar a Leo", "Salir con Diego"] {
             let own = event(title, date(10, 18), minutes: nil), dinner = event("Cena con Ana", date(10, 18, 45))
             let state = try XCTUnwrap(DayActivityPlan.states(WidgetFeed.activity([own, dinner]), now: date(10, 9)).later)
             XCTAssertEqual([state.now.title, state.next?.title, state.before?.title], [title, "Cena con Ana", nil])
-            XCTAssertEqual(DayActivityText.counting(state.now, .upcoming), purpose, title)
-            XCTAssertFalse(DayActivityText.when(state.now, .upcoming).contains("mpieza"), title)
+            XCTAssertEqual(DayActivityText.when(state, .upcoming, at: date(10, 9)), "Hoy, " + DayActivityText.clock(date(10, 18)), title)
         }
         // Ni la llegada al trabajo es de una reunión de más tarde, ni la salida al aeropuerto es del vuelo de la noche.
         for (first, second, gap) in [("Llegar a la oficina", "Reunión en la oficina", 150), ("Salir al aeropuerto", "Vuelo a La Serena", 150)] {
@@ -265,14 +263,30 @@ final class DayCompanionTests: XCTestCase {
     func testEachHourSaysWhatItIs() {
         let one = Calendar.current.date(bySettingHour: 13, minute: 0, second: 0, of: Date())!, noon = one.addingTimeInterval(-45 * 60)
         let lunch = WidgetSnapshot.Event(id: UUID(), title: "Almuerzo", start: noon, end: one, kind: "personal", pointInTime: false)
-        let end = DayActivityText.clock(one), isTwelve = end.hasPrefix("1:")
-        XCTAssertEqual(DayActivityText.when(lunch, .upcoming), "Empieza a las \(DayActivityText.clock(noon))")
-        XCTAssertEqual(DayActivityText.when(lunch, .ongoing), "Empezó a las \(DayActivityText.clock(noon))")
-        XCTAssertEqual(DayActivityText.counting(lunch, .ongoing), "hasta \(isTwelve ? "la" : "las") \(end)")
-        XCTAssertEqual(DayActivityText.when(lunch, .finished), "Terminó a \(isTwelve ? "la" : "las") \(end)")
-        XCTAssertNil(DayActivityText.counting(lunch, .finished))
+        let end = DayActivityText.clock(one), theEnd = (end.hasPrefix("1:") ? "la " : "las ") + end, start = DayActivityText.clock(noon)
+        func says(_ event: WidgetSnapshot.Event, _ phase: DayActivityPlan.Phase, before days: Int = 0, _ change: (inout DayActivityAttributes.ContentState) -> Void = { _ in }) -> String {
+            var state = DayActivityAttributes.ContentState(now: event)
+            change(&state)
+            return DayActivityText.when(state, phase, at: Calendar.current.date(byAdding: .day, value: -days, to: noon.addingTimeInterval(-600))!)
+        }
+        XCTAssertEqual([says(lunch, .upcoming), says(lunch, .ongoing), says(lunch, .finished)], ["Hoy, \(start)", "Ahora · hasta " + (end.hasPrefix("1:") ? "la " : "las ") + DayActivityText.hands(one), "Terminó a \(theEnd)"])
+        XCTAssertEqual(says(lunch, .upcoming, before: 1), "Mañana, \(start)")
+        XCTAssertEqual(says(lunch, .upcoming, before: 3), "El \(noon.formatted(.dateTime.weekday(.wide)).lowercased()), \(start)")
+        XCTAssertEqual(says(lunch, .ongoing) { $0.isMarked = true }, says(lunch, .ongoing), "Lo dice el botón: la línea no salta")
         let open = WidgetSnapshot.Event(id: UUID(), title: "Buscar a mi hermano", start: noon, end: nil, kind: "personal", pointInTime: false)
-        XCTAssertNil(DayActivityText.counting(open, .ongoing), "Sin término conocido no hay hasta cuándo")
+        XCTAssertEqual(says(open, .ongoing), "Ahora · \(DayActivityText.hands(noon))", "Sin término conocido no hay hasta cuándo")
+        // Una hora después ya no es «ahora»: sigue ahí por si falta marcarla.
+        let late = noon.addingTimeInterval(DayActivityPlan.fresh), theStart = (start.hasPrefix("1:") ? "la " : "las ") + start
+        XCTAssertEqual(DayActivityText.when(.init(now: open), .ongoing, at: late), "Era a \(theStart)")
+        XCTAssertEqual(DayActivityText.when(.init(now: open, isTask: true), .ongoing, at: late), "Vencía a \(theStart)")
+        // Una tarea no empieza: vence.
+        XCTAssertEqual([says(open, .upcoming) { $0.isTask = true }, says(open, .ongoing) { $0.isTask = true }], ["Vence hoy, \(start)", "Vence ahora · \(DayActivityText.hands(noon))"])
+        // Lo que hay que cumplir antes se lee al lado.
+        let arrive = WidgetSnapshot.Event(id: UUID(), title: "Llegar al almuerzo", start: noon.addingTimeInterval(-900), end: nil, kind: "personal", pointInTime: false)
+        let leave = WidgetSnapshot.Event(id: UUID(), title: "Salir de la casa", start: noon.addingTimeInterval(-900), end: nil, kind: "personal", pointInTime: false)
+        let earlier = DayActivityText.clock(arrive.start)
+        XCTAssertEqual([says(lunch, .upcoming) { $0.before = arrive }, says(lunch, .upcoming) { $0.before = leave }],
+                       ["Hoy, \(start) · llegar a las \(earlier)", "Hoy, \(start) · salir a las \(earlier)"])
     }
 
     func testWhatIsDoneOrTooLongDoesNotGoToTheLockScreen() {

@@ -1,167 +1,152 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// Lo de ahora en la pantalla de bloqueo y en la Dynamic Island. El reloj y la barra avanzan solos,
-/// sin que Focus esté abierto.
+/// Un aviso de Focus en la pantalla de bloqueo y en la Dynamic Island. La cuenta avanza sola, sin que Focus esté abierto; cuando
+/// llega la hora se vuelve a dibujar una vez y aparece el botón.
 struct DayActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: DayActivityAttributes.self) { context in
-            DayActivityCard(state: context.state, isStale: context.isStale)
-                .widgetURL(WidgetBridge.Link.today.url)
+            DayActivityCard(state: context.state, isStale: context.isStale, owner: context.attributes.owner)
+                .foregroundStyle(.white)
+                .environment(\.colorScheme, .dark)
+                .widgetURL(link(context))
+                .activityBackgroundTint(AlertCardLook.ink.opacity(0.72))
+                .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
-            let event = context.state.now, phase = DayActivityPlan.phase(of: event, at: .now, isStale: context.isStale)
+            let state = context.state, event = state.now, phase = DayActivityPlan.phase(of: event, at: .now, isStale: context.isStale)
             return DynamicIsland {
-                // El título va debajo de la cámara: a los lados no cabe entero junto al reloj.
-                DynamicIslandExpandedRegion(.leading) {
-                    DayActivityIcon(event: event, size: 36).padding(.leading, 4)
-                }
-                DynamicIslandExpandedRegion(.trailing) {
-                    DayActivityCount(event: event, phase: phase)
-                        .frame(maxWidth: 104, minHeight: 36, alignment: .trailing).padding(.trailing, 4)
-                }
+                // La misma tarjeta, entera debajo de la cámara: a los lados le come una esquina al botón.
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(event.title).font(.headline).lineLimit(1)
-                            Text(DayActivityText.when(event, phase)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
-                        }
-                        DayActivityFooter(state: context.state, phase: phase)
+                    AlertCardView(title: event.title, detail: DayActivityText.detail(state, phase, at: .now), symbol: DayActivityArt.symbol(state)) {
+                        DayActivityAside(state: state, phase: phase, owner: context.attributes.owner)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    // Las esquinas de la isla son redondas: sin margen se comen la primera letra.
-                    .padding(.horizontal, 10)
-                    .padding(.bottom, 6)
+                    // Las esquinas de la isla son redondas.
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 4)
                 }
             } compactLeading: {
-                DayActivityIcon(event: event, size: nil)
+                DayActivityMark(state: state)
             } compactTrailing: {
                 // Ahí no caben palabras: los números son siempre lo que falta para empezar, y ya empezada avanza un anillo.
                 if phase == .ongoing, let end = event.end, end > event.start {
                     ProgressView(timerInterval: event.start...end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                         .progressViewStyle(.circular)
-                        .tint(WidgetPalette(.fullColor).color(of: event))
+                        .tint(FocusPalette.saved.cardAccent)
                         .frame(width: 20, height: 20)
-                        .accessibilityLabel(DayActivityText.counting(event, phase) ?? "")
+                        .accessibilityLabel(DayActivityText.when(state, phase, at: .now))
                 } else {
-                    DayActivityClock(event: event, phase: phase).font(.caption2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.7).frame(maxWidth: 46)
+                    DayActivityLeft(event: event, phase: phase, isShort: true).font(.caption.weight(.semibold)).modifier(AlertCardTint())
+                        .lineLimit(1)
                 }
             } minimal: {
-                DayActivityIcon(event: event, size: nil)
+                DayActivityMark(state: state)
             }
-            .widgetURL(WidgetBridge.Link.today.url)
-            .keylineTint(WidgetPalette.blue)
+            .widgetURL(link(context))
+            .keylineTint(FocusPalette.saved.cardAccent)
         }
+    }
+
+    private func link(_ context: ActivityViewContext<DayActivityAttributes>) -> URL {
+        AlertLink(id: context.state.now.id, owner: context.attributes.owner, isTask: context.state.isTask == true).url
     }
 }
 
 struct DayActivityCard: View {
     let state: DayActivityAttributes.ContentState
     let isStale: Bool
+    var owner = ""
     var date = Date.now
 
     var body: some View {
         let phase = DayActivityPlan.phase(of: state.now, at: date, isStale: isStale)
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 12) {
-                DayActivityIcon(event: state.now, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(state.now.title).font(.headline).lineLimit(2)
-                    Text(DayActivityText.when(state.now, phase)).font(.subheadline).foregroundStyle(.secondary)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                if DayActivityText.counting(state.now, phase) != nil {
-                    DayActivityCount(event: state.now, phase: phase).frame(maxWidth: 104, alignment: .trailing)
-                }
-            }
-            DayActivityFooter(state: state, phase: phase)
+        AlertCardView(title: state.now.title, detail: DayActivityText.detail(state, phase, at: date), symbol: DayActivityArt.symbol(state)) {
+            DayActivityAside(state: state, phase: phase, owner: owner)
         }
-        .padding(16)
-        .accessibilityElement(children: .combine)
+        .padding(.horizontal, 16).padding(.vertical, 18)
     }
 }
 
-/// La barra de lo que va y lo que sigue.
-private struct DayActivityFooter: View {
+enum DayActivityArt {
+    static func symbol(_ state: DayActivityAttributes.ContentState) -> String { ActivityArt.of(state.now.title, kind: state.now.kind).symbol }
+}
+
+/// Un botón que es un interruptor: el iPhone dibuja de antemano cómo queda tocado y lo muestra al instante, sin esperar a que Focus responda.
+private struct AlertCardDone: ToggleStyle {
+    let text: String
+    func makeBody(configuration: Configuration) -> some View { AlertCardPill(text: text, isOn: configuration.isOn) }
+}
+
+/// A la derecha: cuánto falta y, cuando llega la hora, el botón para marcarlo.
+private struct DayActivityAside: View {
     let state: DayActivityAttributes.ContentState
     let phase: DayActivityPlan.Phase
+    let owner: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if phase == .ongoing, let end = state.now.end, end > state.now.start {
-                ProgressView(timerInterval: state.now.start...end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                    .tint(WidgetPalette(.fullColor).color(of: state.now))
-                    .accessibilityHidden(true)
-            }
-            if phase == .upcoming, let before = state.before {
-                line("Antes: ", before)
-            } else if let next = state.next {
-                line("Sigue: ", next)
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    /// Si el nombre no cabe, se corta el nombre: la hora se lee siempre.
-    private func line(_ word: String, _ event: WidgetSnapshot.Event) -> some View {
-        HStack(spacing: 0) {
-            (Text(word).foregroundColor(.secondary) + Text(event.title)).lineLimit(1)
-            Text(" · \(DayActivityText.clock(event.start))").foregroundStyle(.secondary).lineLimit(1).fixedSize()
-        }
-        .font(.footnote)
-    }
-}
-
-/// El reloj, y debajo hasta cuándo cuenta.
-private struct DayActivityCount: View {
-    let event: WidgetSnapshot.Event
-    let phase: DayActivityPlan.Phase
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 1) {
-            DayActivityClock(event: event, phase: phase).font(.title2.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
-            if let counting = DayActivityText.counting(event, phase) {
-                Text(counting).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-            }
+        if state.isMarked == true {
+            AlertCardPill(text: state.done ?? "Hecho", isOn: true).fixedSize()
+        } else if phase == .finished {
+            Image(systemName: "checkmark").font(.headline).modifier(AlertCardTint()).accessibilityHidden(true)
+        } else if let hour = DayActivityText.besideHour(state, phase, at: .now) {
+            Text(hour).font(.headline).modifier(AlertCardTint()).lineLimit(1)
+        } else if phase == .ongoing || state.isTask == true || state.isStill == true, let done = state.done {
+            Toggle(isOn: false, intent: MarkFromAlertIntent(id: state.now.id, owner: owner, isTask: state.isTask == true)) { Text(done) }
+                .toggleStyle(AlertCardDone(text: done))
+                .fixedSize()
+        } else if state.isStill != true, phase == .upcoming || state.now.end != nil {
+            DayActivityLeft(event: state.now, phase: phase).font(.headline).modifier(AlertCardTint()).lineLimit(1)
         }
     }
 }
 
-/// Lo que falta para empezar o para terminar.
-private struct DayActivityClock: View {
+/// «En 9 min» antes de empezar. Ya empezada, lo que queda.
+private struct DayActivityLeft: View {
     let event: WidgetSnapshot.Event
     let phase: DayActivityPlan.Phase
+    /// En la isla cerrada no cabe el «En».
+    var isShort = false
 
     var body: some View {
         switch phase {
-        case .upcoming where event.start > .now:
-            Text(timerInterval: Date.now...event.start, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
+        case .upcoming where event.start > .now: count(to: event.start, isShort ? "" : "En ")
         case .ongoing:
-            if let end = event.end, end > .now {
-                Text(timerInterval: Date.now...end, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
-            } else {
-                Text("Ahora")
-            }
+            // La línea de al lado dice hasta qué hora.
+            if let end = event.end, end > .now { count(to: end) } else { Text("Ahora") }
         case .upcoming: Text("Ahora")
         case .finished: Image(systemName: "checkmark").accessibilityLabel("Terminó")
         }
     }
+
+    /// «9 min» o «1 h, 20 min», avanzando solo. Hacia arriba, como cuenta una persona: a las 19:51 faltan 9 minutos para las 20:00, y nunca
+    /// se lee «0 min».
+    @ViewBuilder
+    private func count(to date: Date, _ word: String = "") -> some View {
+        let left = date.timeIntervalSinceNow, isLong = left > 3630, hours = Int(left / 3600)
+        if #available(iOS 18.0, *) {
+            // De las formas que trae el sistema, las que abrevian por su cuenta no avanzan en la pantalla de bloqueo. Esta sí, y sin idioma
+            // abrevia: en español escribe «9 minutos».
+            let format = SystemFormatStyle.DateOffset(to: isLong ? date : date.addingTimeInterval(59), allowedFields: isLong ? [.hour, .minute] : [.minute], maxFieldCount: 2, sign: .never)
+            asWide(word + (isLong ? "\(hours) h, 59 min" : "\(Int((left / 60).rounded(.up))) min"), Text(word) + Text(.currentDate, format: format))
+                .environment(\.locale, Locale(identifier: ""))
+        } else {
+            asWide(isLong ? "\(hours):00:00" : "00:00", Text(timerInterval: Date.now...date, countsDown: true))
+        }
+    }
+
+    /// Lo que avanza solo pide lugar para el texto más largo posible, y le quitaba una línea al nombre. Ocupa lo que se lee ahora: después solo
+    /// se acorta.
+    private func asWide(_ now: String, _ live: Text) -> some View {
+        Text(now).hidden().overlay(alignment: .trailing) { live.multilineTextAlignment(.trailing).minimumScaleFactor(0.8) }.monospacedDigit()
+    }
 }
 
-private struct DayActivityIcon: View {
-    let event: WidgetSnapshot.Event
-    /// `nil`: suelto, como lo pide la isla cuando está cerrada.
-    let size: CGFloat?
+/// Suelto, como lo pide la isla cuando está cerrada.
+private struct DayActivityMark: View {
+    let state: DayActivityAttributes.ContentState
 
     var body: some View {
-        let tint = WidgetPalette(.fullColor).color(of: event)
-        let symbol = Image(systemName: ActivityArt.of(event.title, kind: event.kind).symbol).foregroundStyle(tint)
-        Group {
-            if let size {
-                symbol.font(.system(size: size * 0.46, weight: .medium)).frame(width: size, height: size).background(tint.opacity(0.18), in: Circle())
-            } else {
-                symbol
-            }
-        }.accessibilityHidden(true)
+        AlertCardSymbol(name: state.isMarked == true ? "checkmark" : DayActivityArt.symbol(state)).modifier(AlertCardTint()).accessibilityHidden(true)
     }
 }
