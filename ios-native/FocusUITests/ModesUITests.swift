@@ -42,6 +42,7 @@ final class ModesUITests: FocusUITestCase {
         shot("Los ratos para estudiar")
         let start = app.buttons["mode.start"]
         XCTAssertTrue(start.label.contains("agendar"), start.label)
+        XCTAssertLessThan(element("mode.block").frame.maxY, start.frame.minY, "Lo que se va a agendar se ve sin bajar")
         let all = start.label
         element("mode.block").tap()
         XCTAssertNotEqual(start.label, all, "Se puede dejar uno fuera")

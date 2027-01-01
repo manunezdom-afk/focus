@@ -780,24 +780,24 @@ final class NewsUITests: FocusUITestCase {
             XCTAssertEqual(XCTWaiter.wait(for: [ready], timeout: 20), .completed, scene.label, line: line)
         }
         // En un Mac lento, cuando se alcanza a mirar ya empezó: se vuelve tocando, y desde ahí la hora la adelanta quien toca.
-        let before = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'para empezar' AND label CONTAINS 'Empieza a las'"), object: scene)
+        let before = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS 'Hoy, ' AND label CONTAINS 'En '"), object: scene)
         let isEarly = XCTWaiter.wait(for: [before], timeout: 3) == .completed
         func skipTwo() { for _ in 0..<2 { scene.tap(); Thread.sleep(forTimeInterval: 0.8) } }
         // Si ya se vio antes de empezar, no se mira otra vez: avanza sola mientras tanto.
-        if !isEarly { skipTwo(); waitFor("Empieza a las") }
+        if !isEarly { skipTwo(); waitFor("Hoy, ") }
         shot("Cuánto falta: antes")
         if !isEarly { skipTwo() }
         // Llega sola a la hora en que empieza.
-        waitFor("Empezó a las")
+        waitFor("Ahora")
         XCTAssertTrue(scene.label.contains("hasta las"), scene.label)
-        XCTAssertFalse(scene.label.contains("para empezar"), scene.label)
+        XCTAssertFalse(scene.label.contains("En "), scene.label)
         Thread.sleep(forTimeInterval: 0.8)
         shot("Cuánto falta: empezó")
         scene.tap()
         Thread.sleep(forTimeInterval: 0.8)
-        XCTAssertTrue(scene.label.contains("Empezó a las"), scene.label)
+        XCTAssertTrue(scene.label.contains("Ahora"), scene.label)
         scene.tap()
-        waitFor("para empezar")
+        waitFor("En 25 min")
     }
 
     /// Lo de Focus, también en el calendario del trabajo: al mover la hora, la copia la sigue. «Probar» lleva a elegirlo.

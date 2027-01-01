@@ -68,17 +68,18 @@ final class AdviceSettingsUITests: FocusUITestCase {
     /// «No me escribas después de las 8», en la barra: lo cambia al decirlo, cuenta cómo quedó y la página lo muestra igual.
     func testItIsChangedByAskingForIt() {
         launch("one", extra: ["--nova-preview-flow", "--nova-preview-delay=0.3", "--notices-stay"])
-        func ask(_ message: String, _ answer: String) {
+        // La hora se lee «20:00» u «8:00 p. m.», según el iPhone; cuántas veces al día depende de si ya dio permiso para la IA.
+        func ask(_ message: String, _ answer: String, or other: String) {
             let input = app.descendants(matching: .any)["capture.input"].firstMatch
             XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
             input.tap()
             input.typeText(message)
             app.buttons["capture.send"].tap()
-            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", answer)).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", answer, other)).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
             shot(message)
         }
-        ask("No me escribas después de las 8", "Te escribo hasta tres veces al día")
-        ask("Respóndeme más corto", "desde ahora te contesto más breve")
+        ask("No me escribas después de las 8", "y las 8:00", or: "y las 20:00")
+        ask("Respóndeme más corto", "desde ahora te contesto más breve", or: "Ya te contesto breve")
         openSettings("settings.writing", in: app)
         let until = app.descendants(matching: .any)["settings.hours.until"].firstMatch
         reveal(until)

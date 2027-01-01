@@ -47,8 +47,9 @@ struct ModeView: View {
         FocusForm {
             kinds
             if let kind {
-                dates(kind)
+                // Lo que se va a agendar se ve antes de aceptarlo: debajo de las fechas lo tapaba el botón.
                 if kind == .exams { study }
+                dates(kind)
                 if !wakeUps.isEmpty { alarms }
                 changes(kind)
             }
@@ -159,7 +160,7 @@ struct ModeView: View {
     @ViewBuilder private var study: some View {
         Section {
             if exams.isEmpty {
-                Text("No veo pruebas en tu agenda hasta ese día.").foregroundStyle(Theme.Colors.textSecondary)
+                Text("No veo pruebas en tu agenda para esos días.").foregroundStyle(Theme.Colors.textSecondary)
                     .accessibilityIdentifier("mode.exams.none")
                 Button("Contarle a Focus cuáles tengo") {
                     dismiss()
