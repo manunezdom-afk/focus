@@ -132,7 +132,7 @@ enum AlertCards {
         let center = UNUserNotificationCenter.current()
         guard let request = await center.pendingNotificationRequests().first(where: { $0.identifier == id && $0.content.userInfo[AlertCard.backupKey] != nil }) else { return }
         guard let again = AlertCard.restored(request) else { return center.removePendingNotificationRequests(withIdentifiers: [id]) }
-        try? await center.add(AlertPicture.adding(to: again))
+        AlertPicture.put([again])
     }
 
     // MARK: El botón
@@ -182,7 +182,7 @@ enum AlertCards {
         (content.title, content.body, content.sound) = (title, text, .default)
         AlertPicture.mark(content, AlertPicture.Look(symbol: ActivityArt.of(title, kind: EventSection.reminder.rawValue).symbol, detail: "Ahora", hour: DayActivityText.clock(at)))
         let request = UNNotificationRequest(identifier: sampleID, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false))
-        try? await UNUserNotificationCenter.current().add(AlertPicture.adding(to: request))
+        AlertPicture.put([request])
     }
 
     private static let sampleID = "focus-sample"

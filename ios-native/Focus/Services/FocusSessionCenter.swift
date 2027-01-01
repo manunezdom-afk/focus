@@ -155,7 +155,8 @@ final class FocusSessionCenter: ObservableObject {
         let shown = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(FocusAlerts.sessionPrefix) }
         center.removeDeliveredNotifications(withIdentifiers: shown)
         guard let session, !alerts.isEmpty, await LocalNotificationService.shared.requestAuthorization() != .denied else { return }
-        for (index, alert) in alerts.enumerated() { try? await center.add(AlertPicture.adding(to: Self.request(alert, index, of: session))) }
+        let requests = alerts.enumerated().map { Self.request($1, $0, of: session) }
+        await Task.detached(priority: .userInitiated) { AlertPicture.put(requests) }.value
     }
 
     private typealias Live = Activity<SessionActivityAttributes>

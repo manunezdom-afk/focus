@@ -401,7 +401,7 @@ enum FocusAlerts {
               let next = trigger.nextTriggerDate(), SeriesDay.current(info, deliveredAt: next)["eventId"] as? String == event else { return }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [request.identifier])
-        var date = next
+        var date = next, days: [UNNotificationRequest] = []
         for _ in 0..<14 {
             guard let later = calendar.nextDate(after: date, matching: trigger.dateComponents, matchingPolicy: .nextTime) else { break }
             date = later
@@ -409,8 +409,9 @@ enum FocusAlerts {
             content.userInfo = SeriesDay.current(info, deliveredAt: later)
             // El archivo del dibujo es del que se quitó: cada uno lleva el suyo.
             content.attachments = []
-            center.add(AlertPicture.adding(to: UNNotificationRequest(identifier: "\(request.identifier)-\(Int(later.timeIntervalSince1970))", content: content, trigger: Self.trigger(at: later))))
+            days.append(UNNotificationRequest(identifier: "\(request.identifier)-\(Int(later.timeIntervalSince1970))", content: content, trigger: Self.trigger(at: later)))
         }
+        AlertPicture.put(days)
     }
 
     /// «Listo» o «Hecho» en un aviso: deja la marca en la cola que la app
@@ -680,6 +681,47 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         await synchronize(QueuePlan(events: events, advice: advice))
     }
 
+    // MARK: Lo que se acaba de anotar
+
+    /// Si el iPhone deja avisar, según lo último que dijo.
+    var isAllowed = false
+    private var known: (owner: String, plan: QueuePlan)?
+
+    /// Lo nuevo y lo que cambió queda puesto en el mismo instante en que se guarda, sin su tarjeta ni su dibujo. El resto de la cola espera
+    /// a que la pantalla termine de moverse: en un iPhone lento, quien anotaba algo y cerraba Focus enseguida se quedaba sin su aviso.
+    func putNow(_ plan: QueuePlan, now: Date = Date()) {
+        let owner = FocusLocalStore.scopedStorageKey(for: "widget"), before = known
+        known = (owner, plan)
+        guard isAllowed, let before, before.owner == owner else { return }
+        let changes = Self.justChanged(plan, since: before.plan, owner: owner, now: now), center = UNUserNotificationCenter.current()
+        if !changes.remove.isEmpty { center.removePendingNotificationRequests(withIdentifiers: changes.remove) }
+        for request in changes.add { center.add(request, withCompletionHandler: nil) }
+    }
+
+    /// Los próximos avisos de lo que es nuevo, se movió, se marcó o se borró. De lo demás se encarga la cola.
+    static func justChanged(_ plan: QueuePlan, since old: QueuePlan, owner: String, now: Date) -> (remove: [String], add: [UNNotificationRequest]) {
+        guard plan.events != old.events || plan.tasks != old.tasks else { return ([], []) }
+        // Sincronizar cambia esa hora en todas, y eso no se oye en ningún aviso.
+        func same(_ one: FocusEvent?, _ other: FocusEvent) -> Bool {
+            guard var one else { return false }
+            one.lastSyncedAt = other.lastSyncedAt
+            return one == other
+        }
+        func alerts(of plan: QueuePlan, unlike other: QueuePlan) -> [UNNotificationRequest] {
+            let events = Dictionary(other.events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let tasks = Dictionary(other.tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let ownEvents = Dictionary(plan.events.filter { !same(events[$0.id], $0) }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let ownTasks = Dictionary(plan.tasks.filter { tasks[$0.id] != $0 }.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            return plannedWindow(events: Array(ownEvents.values), now: now, capacity: 8, standard: plan.standardAlerts).compactMap { alert in
+                ownEvents[alert.eventID].map { FocusAlerts.eventRequest(for: $0, at: alert.fireDate, owner: owner, style: plan.style, name: plan.name) }
+            } + TaskAlert.plan(tasks: Array(ownTasks.values), events: plan.events, now: now).prefix(8).compactMap { alert in
+                ownTasks[alert.taskID].map { FocusAlerts.taskRequest(for: $0, alert: alert, owner: owner, style: plan.style, name: plan.name) }
+            }
+        }
+        let before = alerts(of: old, unlike: plan), after = alerts(of: plan, unlike: old)
+        return (gone((before.map(\.identifier), after)), missing(after, among: before).map(AlertPicture.bare))
+    }
+
     private func current(_ snapshot: QueueSnapshot) -> Bool {
         snapshot.revision == revision && snapshot.owner == FocusLocalStore.scopedStorageKey(for: "advice")
     }
@@ -761,6 +803,25 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             desired.append(contentsOf: share.tips.map { Self.adviceRequest($0, owner: snapshot.owner) })
         }
 
+        // Un respaldo cuya tarjeta no llegó se queda hasta que suene: si se quitara ahora, ese aviso se perdería.
+        let kept = Set(scheduled.filter { request in
+            guard let at = AlertCard.missed(request, now: now), !AlertLog.has(request.identifier, at: at) else { return false }
+            return FocusAlerts.snoozeStillValid(SeriesDay.current(request.content.userInfo, deliveredAt: at), owner: snapshot.markOwner, events: byID, tasks: tasksByID)
+        }.map(\.identifier))
+        let before = scheduled.filter { !kept.contains($0.identifier) }
+        func drop(_ ids: [String]) { if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) } }
+        // Lo que ya no corre se va antes: el iPhone guarda 64, y uno nuevo podría quedar fuera.
+        let first = Self.queueChanges(pending: before, desired: desired.filter { !kept.contains($0.identifier) })
+        drop(Self.gone(first) + staleSnoozes.map(\.identifier))
+        // Lo primero es que el aviso quede puesto, y recién después la tarjeta y el dibujo: quien anota algo y cierra Focus enseguida lo
+        // recibe igual. El de un lugar va completo de una vez: puesto de nuevo, le avisaría otra vez a quien ya está ahí.
+        var early: [UNNotificationRequest] = []
+        for request in Self.missing(first.add, among: before) {
+            let ready = request.trigger is UNLocationNotificationTrigger ? await Self.drawn(request) : AlertPicture.bare(request)
+            guard current(snapshot) else { return }
+            if (try? await center.add(ready)) != nil { early.append(ready) }
+        }
+
         // Los próximos llegan como tarjeta, con el color de la persona. El aviso del iPhone queda de respaldo, un poco después.
         let phone = await center.notificationSettings()
         let cards = plan.cards && AlertCard.isWelcome(previews: phone.showPreviewsSetting, lockScreen: phone.lockScreenSetting)
@@ -774,29 +835,22 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             guard let index = desired.firstIndex(where: { $0.identifier == card.request }), let backup = AlertCard.backup(of: desired[index], for: card.fireDate) else { continue }
             desired[index] = backup
         }
-        // Un respaldo cuya tarjeta no llegó se queda hasta que suene: si se quitara ahora, ese aviso se perdería.
-        let kept = Set(scheduled.filter { request in
-            guard let at = AlertCard.missed(request, now: now), !AlertLog.has(request.identifier, at: at) else { return false }
-            return FocusAlerts.snoozeStillValid(SeriesDay.current(request.content.userInfo, deliveredAt: at), owner: snapshot.markOwner, events: byID, tasks: tasksByID)
-        }.map(\.identifier))
         desired.removeAll { kept.contains($0.identifier) }
-        let changes = Self.queueChanges(pending: scheduled.filter { !kept.contains($0.identifier) }, desired: desired)
+        let fresh = Set(early.map(\.identifier))
+        let changes = Self.queueChanges(pending: before.filter { !fresh.contains($0.identifier) } + early, desired: desired)
         let add = changes.add.filter { $0.trigger is UNLocationNotificationTrigger || ($0.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate() != nil }
         var queued = Set(placeRequests.map(\.identifier))
-        // Agregar un aviso con el mismo identificador reemplaza al anterior:
-        // quitarlo antes solo abriría una ventana en la que no hay ninguno.
-        let replaced = Set(add.map(\.identifier))
-        let remove = changes.remove.filter { !replaced.contains($0) } + staleSnoozes.map(\.identifier)
-        if !remove.isEmpty { center.removePendingNotificationRequests(withIdentifiers: remove) }
+        drop(Self.gone(changes))
         // Manual reminders are first. A task edit never removes an unchanged
         // imminent reminder, including a request with the older identifier format.
         for request in add {
             guard current(snapshot) else { return }
-            // Se dibuja fuera del hilo principal: con otro color se vuelven a poner todos.
-            let ready = await Task.detached(priority: .userInitiated) { AlertPicture.adding(to: request) }.value
+            let ready = await Self.drawn(request)
             guard current(snapshot) else { return }
             do { try await center.add(ready) }
             catch {
+                // Con su dibujo no lo aceptó: llega sin él.
+                if !ready.content.attachments.isEmpty, (try? await center.add(request)) != nil { continue }
                 queued.remove(request.identifier)
                 if current(snapshot), request.identifier.hasPrefix(ProactiveAdvice.identifierPrefix) {
                     reserved.removeValue(forKey: request.identifier)
@@ -914,6 +968,32 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 && [ProactiveAdvice.identifierPrefix, MorningSummary.identifierPrefix, DayNote.identifierPrefix,
                     LeaveAlert.identifierPrefix, BirthdayAlert.identifierPrefix].contains { item.id.hasPrefix($0) }
         }.map(\.id)
+    }
+
+    /// Se dibuja fuera del hilo principal: con otro color se vuelven a poner todos.
+    private static func drawn(_ request: UNNotificationRequest) async -> UNNotificationRequest {
+        await Task.detached(priority: .userInitiated) { AlertPicture.adding(to: request) }.value
+    }
+
+    /// Los que el iPhone todavía no tiene: nadie avisaría a esa hora, o diría otra cosa. Uno que solo cambia de color, o que espera detrás
+    /// de su tarjeta, ya está.
+    static func missing(_ wanted: [UNNotificationRequest], among pending: [UNNotificationRequest]) -> [UNNotificationRequest] {
+        let waiting = Dictionary(pending.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
+        return wanted.filter { request in
+            let next = (request.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()
+            guard next != nil || request.trigger is UNLocationNotificationTrigger else { return false }
+            guard let old = waiting[request.identifier], old.content.title == request.content.title, old.content.subtitle == request.content.subtitle,
+                  old.content.body == request.content.body else { return true }
+            if let next, let card = old.content.userInfo[AlertCard.backupKey] as? Double { return abs(next.timeIntervalSince1970 - card) >= 1 }
+            return !sameTrigger(old.trigger, request.trigger)
+        }
+    }
+
+    /// Los que ya no corren. Uno que sigue no se quita: con el mismo identificador el nuevo lo reemplaza, y quitarlo antes dejaría un rato
+    /// sin ninguno.
+    static func gone(_ changes: (remove: [String], add: [UNNotificationRequest])) -> [String] {
+        let replaced = Set(changes.add.map(\.identifier))
+        return changes.remove.filter { !replaced.contains($0) }
     }
 
     static func queueChanges(pending: [UNNotificationRequest], desired: [UNNotificationRequest])
@@ -1070,16 +1150,14 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
                 Task { @MainActor in self.pendingEventTap = tap }
             }
             AlarmRings.silence(payload.id.uuidString, of: info[SeriesDay.key] as? String) {
-                for request in again { UNUserNotificationCenter.current().add(AlertPicture.adding(to: request), withCompletionHandler: nil) }
+                AlertPicture.put(again)
                 completionHandler()
             }
             return
         }
         // Los botones del aviso funcionan sin abrir Focus.
         if let minutes = FocusAlerts.snoozeMinutes(for: response.actionIdentifier) {
-            if let later = FocusAlerts.snoozedRequest(from: info, minutes: minutes, now: Date()) {
-                center.add(AlertPicture.adding(to: later), withCompletionHandler: nil)
-            }
+            if let later = FocusAlerts.snoozedRequest(from: info, minutes: minutes, now: Date()) { AlertPicture.put([later]) }
             completionHandler()
             return
         }

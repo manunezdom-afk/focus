@@ -49,6 +49,24 @@ enum AlertPicture {
         return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
     }
 
+    /// El mismo aviso sin dibujo y sin decir cuál lleva: si Focus se cierra antes de dibujarlo, la próxima vez se nota que falta.
+    static func bare(_ request: UNNotificationRequest) -> UNNotificationRequest {
+        guard request.content.userInfo[key] != nil, let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return request }
+        content.userInfo[key] = nil
+        content.attachments = []
+        return UNNotificationRequest(identifier: request.identifier, content: content, trigger: request.trigger)
+    }
+
+    /// Primero quedan puestos y después se dibujan. Al revés, quien anotaba algo y cerraba Focus enseguida podía quedarse sin el aviso, y
+    /// uno que el iPhone no aceptara con su dibujo no llegaba.
+    static func put(_ requests: [UNNotificationRequest]) {
+        let center = UNUserNotificationCenter.current()
+        for request in requests { center.add(bare(request), withCompletionHandler: nil) }
+        for request in requests where request.content.userInfo[key] != nil {
+            center.add(adding(to: request)) { if $0 != nil { center.add(request, withCompletionHandler: nil) } }
+        }
+    }
+
     private static func attachment(_ look: Look) -> UNNotificationAttachment? {
         guard let data = image(look)?.jpegData(compressionQuality: 0.9) else { return nil }
         // El iPhone se lleva el archivo: cada aviso necesita el suyo.

@@ -7249,6 +7249,11 @@ final class FocusDataStore: ObservableObject {
         notificationRevision = revision
         // Pedir algo y bloquear el iPhone enseguida no deja el aviso a medio poner.
         let extraTime = BackgroundTime("Avisos de Focus")
+        // Lo que se acaba de anotar queda puesto ya: cuando se lee «Te aviso a esa hora», el iPhone ya lo tiene.
+        LocalNotificationService.shared.putNow(.init(
+            events: settings.remindersEnabled ? events : events.filter { $0.alarm == true }, standardAlerts: settings.eventAlerts.offsets,
+            tasks: settings.remindersEnabled ? tasks : [], style: settings.novaPersonality, name: personName
+        ))
         Task { [weak self] in
             defer { extraTime.end() }
             guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
@@ -7284,6 +7289,7 @@ final class FocusDataStore: ObservableObject {
             self.notificationPermissionDenied = resolved == .denied
                 && (hasReminders || !birthdays.isEmpty || !places.isEmpty || self.settings.proactiveAdviceEnabled == true || self.settings.morningSummaryEnabled == true || wantsNotes)
             let allowed = [.authorized, .provisional, .ephemeral].contains(resolved)
+            service.isAllowed = allowed
             let style = self.settings.novaPersonality
             let name = self.personName
             let summaries = allowed && wantsSummary ? MorningSummary.plan(

@@ -1,3 +1,4 @@
+import CoreLocation
 import UserNotifications
 import XCTest
 @testable import Focus
@@ -119,6 +120,100 @@ final class AlertCardTests: XCTestCase {
         XCTAssertEqual(AlertPicture.adding(to: drawn).content.attachments.count, 1)
         // Un aviso sin dibujo (un mensaje de Focus) queda como está.
         XCTAssertTrue(AlertPicture.adding(to: UNNotificationRequest(identifier: "b", content: UNMutableNotificationContent(), trigger: trigger)).content.attachments.isEmpty)
+    }
+
+    /// Primero queda puesto, y después llegan la tarjeta y el dibujo: quien anota algo y cierra Focus enseguida recibe el aviso igual.
+    func testAnAlertIsSetBeforeAnythingElse() throws {
+        let soon = Date().addingTimeInterval(3 * 3600)
+        func request(_ title: String = "Dentista", at date: Date, colour: FocusPalette = .rose) -> UNNotificationRequest {
+            let content = FocusAlerts.content(for: payload(title, soon), firingAt: date)
+            AlertPicture.mark(content, AlertPicture.look(for: payload(title, soon), firingAt: date, palette: colour))
+            return UNNotificationRequest(identifier: "a", content: content, trigger: FocusAlerts.trigger(at: date))
+        }
+        func missing(_ wanted: UNNotificationRequest, _ pending: [UNNotificationRequest]) -> Bool { !LocalNotificationService.missing([wanted], among: pending).isEmpty }
+        func changes(_ wanted: UNNotificationRequest, _ pending: [UNNotificationRequest]) -> Bool { !LocalNotificationService.queueChanges(pending: pending, desired: [wanted]).add.isEmpty }
+
+        let wanted = request(at: soon), bare = AlertPicture.bare(wanted)
+        XCTAssertTrue(missing(wanted, []))
+        XCTAssertNil(bare.content.userInfo[AlertPicture.key])
+        XCTAssertEqual([bare.identifier, bare.content.title, bare.content.body, bare.content.categoryIdentifier],
+                       [wanted.identifier, wanted.content.title, wanted.content.body, wanted.content.categoryIdentifier])
+        XCTAssertEqual((bare.trigger as? UNCalendarNotificationTrigger)?.dateComponents, (wanted.trigger as? UNCalendarNotificationTrigger)?.dateComponents)
+        // Ya avisaría. Falta dibujarlo, también si Focus se cerró antes de alcanzar a hacerlo.
+        XCTAssertFalse(missing(wanted, [bare]))
+        XCTAssertTrue(changes(wanted, [bare]))
+        XCTAssertFalse(missing(wanted, [wanted]))
+        XCTAssertFalse(changes(wanted, [wanted]))
+        // Otro color puede esperar; otra hora u otro nombre, no.
+        XCTAssertFalse(missing(request(at: soon, colour: .sea), [wanted]))
+        XCTAssertTrue(changes(request(at: soon, colour: .sea), [wanted]))
+        XCTAssertTrue(missing(request(at: soon.addingTimeInterval(600)), [wanted]))
+        XCTAssertTrue(missing(request("Ensayo", at: soon), [wanted]))
+        // Detrás de su tarjeta ya está puesto; detrás de la de otra hora, no.
+        let backup = try XCTUnwrap(AlertCard.backup(of: wanted, for: soon))
+        XCTAssertFalse(missing(wanted, [backup]))
+        XCTAssertTrue(missing(request(at: soon.addingTimeInterval(600)), [backup]))
+        // El que ya pasó no se pone.
+        XCTAssertFalse(missing(request(at: Date().addingTimeInterval(-60)), []))
+        // El de llegar a un lugar se pone una sola vez, con su dibujo.
+        let region = CLCircularRegion(center: .init(latitude: -33, longitude: -71), radius: 150, identifier: "b")
+        let place = UNNotificationRequest(identifier: "b", content: wanted.content, trigger: UNLocationNotificationTrigger(region: region, repeats: false))
+        XCTAssertTrue(missing(place, [wanted]))
+        XCTAssertFalse(missing(place, [AlertPicture.adding(to: place)]))
+        XCTAssertFalse(changes(place, [AlertPicture.adding(to: place)]))
+        // Lo que se borró se va enseguida; lo que cambió de hora, no: el nuevo lo reemplaza.
+        let moved = LocalNotificationService.queueChanges(pending: [wanted, place], desired: [request(at: soon.addingTimeInterval(600))])
+        XCTAssertEqual(LocalNotificationService.gone(moved), ["b"])
+    }
+
+    /// Lo que se acaba de guardar se pone en ese instante; lo que se movió, se marcó o se borró deja de avisar a su hora de antes.
+    func testWhatWasJustSavedIsSetAtOnce() throws {
+        let now = Date(), soon = now.addingTimeInterval(2 * 3600)
+        func event(_ title: String, _ date: Date) -> FocusEvent { FocusEvent(title: title, startTime: date, reminderOffsets: [0]) }
+        func plan(_ events: [FocusEvent], _ tasks: [FocusTask] = []) -> LocalNotificationService.QueuePlan { .init(events: events, tasks: tasks) }
+        func changes(_ old: LocalNotificationService.QueuePlan, _ new: LocalNotificationService.QueuePlan) -> (remove: [String], add: [UNNotificationRequest]) {
+            LocalNotificationService.justChanged(new, since: old, owner: "ana", now: now)
+        }
+        let dentist = event("Dentista", soon), rest = event("Ensayo", soon.addingTimeInterval(3600))
+
+        let saved = changes(plan([rest]), plan([rest, dentist]))
+        XCTAssertEqual(saved.add.map(\.identifier), [FocusAlerts.eventID(dentist, at: soon)], "Solo lo nuevo")
+        XCTAssertTrue(saved.remove.isEmpty)
+        XCTAssertEqual((saved.add.first?.trigger as? UNCalendarNotificationTrigger)?.nextTriggerDate()?.timeIntervalSince(soon) ?? 9, 0, accuracy: 1)
+        XCTAssertNil(saved.add.first?.content.userInfo[AlertPicture.key], "El dibujo llega después")
+        XCTAssertEqual(saved.add.first?.content.userInfo["owner"] as? String, "ana")
+
+        var moved = dentist
+        moved.startTime = soon.addingTimeInterval(1800)
+        let later = changes(plan([rest, dentist]), plan([rest, moved]))
+        XCTAssertEqual(later.add.map(\.identifier), [FocusAlerts.eventID(moved, at: moved.startTime)])
+        XCTAssertEqual(later.remove, [FocusAlerts.eventID(dentist, at: soon)], "A la hora de antes ya no avisa")
+        // Otro nombre se cambia en el mismo aviso. Lo que no se oye en el aviso no toca nada.
+        var renamed = dentist
+        renamed.title = "Control del dentista"
+        XCTAssertEqual(changes(plan([dentist]), plan([renamed])).add.map(\.identifier), [FocusAlerts.eventID(dentist, at: soon)])
+        XCTAssertTrue(changes(plan([dentist]), plan([renamed])).remove.isEmpty)
+        for edit in [{ $0.lastSyncedAt = now }, { $0.featured = true }] as [(inout FocusEvent) -> Void] {
+            var other = dentist
+            edit(&other)
+            XCTAssertTrue(changes(plan([dentist]), plan([other])).add.isEmpty)
+            XCTAssertTrue(changes(plan([dentist]), plan([other])).remove.isEmpty)
+        }
+        var done = dentist
+        done.status = .done
+        XCTAssertEqual(changes(plan([dentist]), plan([done])).remove, [FocusAlerts.eventID(dentist, at: soon)])
+        XCTAssertEqual(changes(plan([dentist, rest]), plan([rest])).remove, [FocusAlerts.eventID(dentist, at: soon)])
+        XCTAssertTrue(changes(plan([dentist, rest]), plan([rest])).add.isEmpty)
+
+        // Una tarea con hora, igual.
+        var bill = FocusTask(title: "Enviar el informe", dueDate: soon, dueTime: soon)
+        XCTAssertEqual(changes(plan([]), plan([], [bill])).add.map(\.identifier), [FocusAlerts.taskID(bill)])
+        let open = bill
+        bill.done = true
+        XCTAssertEqual(changes(plan([], [open]), plan([], [bill])).remove, [FocusAlerts.taskID(bill)])
+        // De muchas cosas nuevas, las más próximas: del resto se encarga la cola.
+        let many = (1...40).map { event("Yoga", now.addingTimeInterval(Double($0) * 86_400)) }
+        XCTAssertEqual(changes(plan([]), plan(many.reversed())).add.map(\.identifier), many.prefix(8).map { FocusAlerts.eventID($0, at: $0.startTime) })
     }
 
     // MARK: Cuáles llegan como tarjeta
