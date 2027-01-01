@@ -79,13 +79,24 @@ private struct AlertCardDone: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View { AlertCardPill(text: text, isOn: configuration.isOn) }
 }
 
-/// A la derecha: cuánto falta y, cuando llega la hora, el botón para marcarlo.
+/// A la derecha: cuánto falta y, cuando llega la hora, el botón para marcarlo. Si queda en otra parte, antes de empezar está «Ir»: es un
+/// enlace a Focus, que abre el camino con la app de la persona.
 private struct DayActivityAside: View {
     let state: DayActivityAttributes.ContentState
     let phase: DayActivityPlan.Phase
     let owner: String
 
     var body: some View {
+        if DayActivityText.canGo(state, phase, at: .now) {
+            VStack(alignment: .trailing, spacing: 7) {
+                first
+                Link(destination: AlertLink(id: state.now.id, owner: owner, isRoute: true).url) { AlertCardPill(text: "Ir").fixedSize() }
+                    .accessibilityLabel("Cómo llegar")
+            }
+        } else { first }
+    }
+
+    @ViewBuilder private var first: some View {
         if state.isMarked == true {
             AlertCardPill(text: state.done ?? "Hecho", isOn: true).fixedSize()
         } else if phase == .finished {

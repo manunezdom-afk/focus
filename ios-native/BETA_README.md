@@ -105,7 +105,6 @@ Estas existen en el código pero **no se muestran** porque todavía no están li
 |---|---|
 | **Continuar con Google** | Requiere el SDK GoogleSignIn-iOS + URL Scheme en Info.plist. Mientras eso no esté integrado, tocar el botón daba error. Solo OTP por email en beta. |
 | **Importar Google Calendar / Apple Calendar / .ics** | Aparece en Ajustes como "Próximamente" sin acción real. La sincronización con calendarios externos llega en una versión siguiente. |
-| **Abrir ubicación en Maps / Waze** | El campo "ubicación" guarda texto pero no abre apps externas. |
 | **Tareas** | Modo SOLO-EVENTOS temporal: la creación de tareas está apagada; Nova convierte todo en eventos con hora (te pregunta la hora si falta). |
 
 Si ves algo más que parezca "a medias" o "Próximamente", **no es bug, es ocultado a propósito** — confírmalo por mensaje y seguimos.

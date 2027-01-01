@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 141
+const BUILD = 142
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -95,7 +95,7 @@ const QUESTIONS = {
   '¿cómo reporto un error?': /usefocus\.me\/soporte/,
   'el aviso de lo que anotaste se va muy rápido, ¿dónde lo veo?': /dos o tres segundos.*en la pestaña Focus/, 'no alcancé a leer lo que me dijiste, ¿dónde está?': /en la pestaña Focus/,
   '¿por qué desaparece tan rápido el mensaje?': /para no llenar la pantalla/, '¿cómo hago para que el aviso dure más?': /No hay una opción para que dure más/,
-  '¿te conectas con Waze?': /Abrir el camino en/, '¿Focus funciona con Google Maps?': /Abrir el camino en/, '¿cómo llego a la clínica?': /tocar el lugar de la actividad/, '¿cómo cambio la app de mapas?': /«Abrir el camino en»/,
+  '¿te conectas con Waze?': /Abrir el camino en/, '¿Focus funciona con Google Maps?': /Abrir el camino en/, '¿cómo llego a la clínica?': /tocar el lugar de la actividad abre esa app ya navegando/, '¿cómo cambio la app de mapas?': /«Abrir el camino en»/,
   '¿puedo pedir un Uber desde aquí?': /pídeme un Uber a la casa/,
   '¿te conectas con WhatsApp?': /con el botón «WhatsApp»/, '¿cómo llamo a alguien desde aquí?': /trae su botón/, '¿puedo mandar un WhatsApp desde la app?': /lo manda siempre la persona/, '¿se puede llamar desde Focus?': /Llamar y escribir/,
   '¿te conectas con Canvas?': /«Canvas, Moodle y otros»/, '¿cómo agrego el calendario de Moodle?': /pegando el enlace de su calendario/, '¿puedo pegar el link de mi calendario?': /«Dónde encontrarlo»/,
@@ -141,6 +141,8 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.match(about('¿por qué la agenda no vuelve a hoy?', 125), /próxima actualización/)
   assert.doesNotMatch(about('¿cómo hago que me organices el día?', 128), /Armar mi día/)
   assert.match(about('¿te conectas con Waze?', 133), /próxima actualización/)
+  // Hasta la 141, Waze buscaba el nombre en vez de partir: eso no se promete ahí.
+  assert.doesNotMatch(about('¿te conectas con Waze?', 141), /navegando|Ir a un lugar ahora/)
   // Creció dos veces: en la 134 se abre tocando el lugar, y desde la 135 también se pide.
   assert.match(about('¿puedo pedir un Uber desde aquí?', 134), /Tú no abres otras apps/)
   assert.match(about('¿te conectas con WhatsApp?', 134), /próxima actualización/)
@@ -156,7 +158,7 @@ test('los nombres entre «» son los que se leen en la app', () => {
   const files = directory => readdirSync(directory, { withFileTypes: true }).flatMap(entry => entry.isDirectory() ? files(new URL(`${entry.name}/`, directory)) : entry.name.endsWith('.swift') ? [new URL(entry.name, directory)] : [])
   const app = files(new URL('../ios-native/Focus/', import.meta.url)).map(file => readFileSync(file, 'utf8')).join('\n')
   // Del propio iPhone, o ejemplos de lo que la persona puede decir.
-  const others = new Set(['avísame media hora antes que lleve la toalla', 'en el aviso del yoga agrega llevar agua', '+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?', 'pon un temporizador de 10 minutos', 'llévame al dentista', 'pídeme un Uber a la casa', 'Escribirle a Diego', 'llama a mi mamá', 'avísale a Paula que no voy', 'conecta Spotify', 'conecta Salud', 'Pegar'])
+  const others = new Set(['la oficina', 'abre Waze', 'avísame media hora antes que lleve la toalla', 'en el aviso del yoga agrega llevar agua', '+', 'Editar', 'Agregar widget', 'Permitir notificaciones', 'mañana dentista a las 4', 'despiértame a las 7', 'cuando llegue a la casa, recuérdame…', 'ya llamé al banco', 'yoga todos los martes a las 7', 'quita el yoga de los martes', 'de 10 de la noche a 4 de la mañana', 'me pides algo, lo busco y te aviso', '¿cuándo fue la última vez que…?', 'pon un temporizador de 10 minutos', 'llévame al dentista', 'pídeme un Uber a la casa', 'Escribirle a Diego', 'llama a mi mamá', 'avísale a Paula que no voy', 'conecta Spotify', 'conecta Salud', 'Pegar'])
   const names = new Set(Object.keys(QUESTIONS).concat('¿cuándo es el cumpleaños de Ana y dónde lo veo?', '¿cómo te digo un lugar?', '¿cómo te pido vacaciones?', '¿cómo hago una sesión de foco?', '¿dónde veo la privacidad?', '¿dónde veo las novedades?', '¿dónde veo la agenda?', '¿cómo hago para que hables más formal?')
     .flatMap(message => guideFor(message, BUILD)).flatMap(line => [...line.matchAll(/«([^»]+)»/g)].map(match => match[1])))
   assert.ok(names.size > 40, String(names.size))

@@ -13,7 +13,7 @@ struct GuideView: View {
     static let themes: [(title: String, items: [(feature: WhatsNew.Feature, name: String)])] = [
         ("Tu día", [(.dayPlan, "Armar mi día"), (.late, "Se me atrasó todo"), (.session, "Sesión de foco"), (.together, "Anotar varias cosas de una vez"),
                     (.repeats, "Lo que se repite"), (.places, "Avisarme al llegar a un lugar"), (.quietDay, "Ideas para un día libre")]),
-        ("Con tus otras apps", [(.music, "Spotify y tu música"), (.rest, "Salud: sueño y ejercicio"), (.routes, "Waze y Google Maps"), (.reach, "WhatsApp y llamadas"),
+        ("Con tus otras apps", [(.music, "Spotify y tu música"), (.rest, "Salud: sueño y ejercicio"), (.waze, "Waze y Google Maps"), (.reach, "WhatsApp y llamadas"),
                                 (.school, "Canvas y Moodle"), (.copies, "Tu otro calendario")]),
         ("Lo hago por ti", [(.errands, "Buscar algo en internet"), (.report, "Un pedido grande"), (.birthdays, "Cumpleaños y regalos"), (.goals, "Metas de la semana"),
                             (.topics, "Seguir un tema")]),

@@ -103,7 +103,7 @@ struct WhatsNewView: View {
                 case .feature(.school): LinkedCalendarsView()
                 case .feature(.rest): HealthView()
                 case .feature(.music): MusicView()
-                case .feature(.routes): RoutesView()
+                case .feature(.routes), .feature(.waze): RoutesView()
                 case .feature(.reach): ReachHelpView()
                 case .feature(.alerts): AlertSettings()
                 case .feature(.apps): ConnectionsView()

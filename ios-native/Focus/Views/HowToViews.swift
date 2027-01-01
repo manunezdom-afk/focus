@@ -194,12 +194,10 @@ struct RoutesView: View {
     private var routes: [RouteApp] { OutsideApps.shared.routes }
 
     var body: some View {
+        let app = store.routeApp
         FocusList {
-            HowToHeader(symbol: "map", title: "Llega con tu app de siempre", detail: "Focus abre Waze, Google Maps o la que uses, con el destino ya puesto.")
-            Section("Cómo se usa") {
-                HowToSteps(steps: ["Ponle un lugar a tu actividad: «Dentista en Valparaíso mañana a las 10».", "En Hoy o en Agenda, toca ese lugar: se abre el camino.",
-                                   "También está en el aviso, si lo mantienes presionado. O escríbeme «llévame al dentista»."])
-            }
+            HowToHeader(symbol: "map", title: "Llega con \(app?.name ?? "tu app de siempre")",
+                        detail: app == .waze ? "Focus abre Waze y parte a navegar, con el destino ya puesto." : "Focus abre \(app?.name ?? "Waze, Google Maps o la que uses") con el destino ya puesto.")
             Section {
                 // Con Mapas sola no hay nada que elegir.
                 if routes.count > 1 {
@@ -214,11 +212,25 @@ struct RoutesView: View {
             } footer: {
                 if routes.count == 1 { Text("Si instalas Waze, Google Maps, Uber o Moovit, aquí eliges cuál.") }
             }
+            Section {
+                // Sirve para usarlo y para probarlo.
+                Button("Ir a un lugar ahora") { RouteDesk.shared.ask = RouteAsk(place: Destination("")) }
+                    .accessibilityIdentifier("routes.go")
+                NavigationLink { PlacesView() } label: { SettingsLabel("Tus lugares", "Tu casa, tu trabajo y los que elijas") }
+                    .accessibilityIdentifier("routes.places")
+            }
+            Section("Cómo se usa") {
+                HowToSteps(steps: ["Ponle un lugar a tu actividad: «Ensayo en el Teatro Municipal mañana a las 10».",
+                                   "Cuando sea hora de partir, toca «\(store.routeWords)» en Hoy o el botón de su aviso.",
+                                   "Si hay varios con ese nombre, eliges cuál una sola vez.",
+                                   "O escríbeme «llévame a la casa», «a la farmacia más cercana» o «abre \((app ?? .waze).name)»."])
+            }
             Section { ExampleRow(isShown: $showsExample) }
         }
         .navigationTitle("Cómo llegar")
         .navigationBarTitleDisplayMode(.inline)
-        .example(.routes, isShown: $showsExample)
+        .example(.waze, isShown: $showsExample)
+        .opensRoutes()
     }
 }
 

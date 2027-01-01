@@ -176,6 +176,8 @@ enum NovaActionValidator {
                 : "No pude guardar esos cambios. ¿Me los dices de nuevo con el día y la hora?"
         }
         if case .saveMemory = first.action { return "No lo guardé: \(first.reason)." }
+        // Decirlo de otra forma no cambia nada: la app no conoce esa orden.
+        if case .unsupported = first.action { return "Eso todavía no lo puedo hacer. No cambié nada." }
         guard let name = name(of: first.action) else { return "No pude guardarlo: \(first.reason). ¿Me lo dices de otra forma?" }
         return "No pude guardar «\(name)»: \(first.reason). ¿Me lo dices de nuevo?"
     }
@@ -184,6 +186,7 @@ enum NovaActionValidator {
         guard !rejected.isEmpty else { return nil }
         return rejected.map { item in
             if case .saveMemory = item.action { return "Una cosa no la guardé en mi memoria: \(item.reason)." }
+            if case .unsupported = item.action { return "Una parte quedó fuera: todavía no la puedo hacer." }
             guard let name = name(of: item.action) else { return "Una parte quedó fuera: \(item.reason). Dímela de otra forma." }
             return "«\(name)» quedó fuera: \(item.reason). Dímelo de nuevo."
         }.joined(separator: "\n")

@@ -38,6 +38,8 @@ final class OutsideApps: ObservableObject {
             return true
         }
         #endif
+        // Recién abierta desde un aviso, el iPhone todavía no la deja abrir otra.
+        for _ in 0..<30 where UIApplication.shared.applicationState != .active { try? await Task.sleep(for: .milliseconds(100)) }
         return await UIApplication.shared.open(url)
     }
 

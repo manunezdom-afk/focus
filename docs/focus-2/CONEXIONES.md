@@ -126,7 +126,7 @@ No son conexiones: Focus no entra a ellas ni recibe nada, solo las abre con algo
 |---|---|---|
 | Mapas | `https://maps.apple.com/?daddr=…&dirflg=d\|r\|w` | Apple, Map Links |
 | Google Maps | `comgooglemaps://?daddr=…&directionsmode=driving\|transit\|walking` | [iOS URL scheme](https://developers.google.com/maps/documentation/urls/ios-urlscheme) |
-| Waze | `https://waze.com/ul?q=…`, o `?ll=lat,lon&navigate=yes` si se sabe el punto | [Deep links](https://developers.google.com/waze/deeplinks) |
+| Waze | `waze://?ll=lat,lon&navigate=yes` (parte navegando); `waze://?favorite=home\|work&navigate=yes` (la casa o el trabajo que ya tiene en Waze); `waze://?q=…` solo busca: queda para cuando no hay internet o la persona lo pide | [Deep links](https://developers.google.com/waze/deeplinks) |
 | Uber | `uber://?action=setPickup&pickup=my_location&dropoff[latitude]=…&dropoff[longitude]=…&dropoff[nickname]=…&dropoff[formatted_address]=…` | [Deep links](https://developer.uber.com/docs/riders/ride-requests/tutorials/deep-links/introduction) |
 | Moovit | `moovit://directions?dest_lat=…&dest_lon=…&dest_name=…&auto_run=true&partner_id=Focus` | [Deep linking](https://moovit.com/developers/deeplinking/) |
 | WhatsApp | `https://wa.me/<número con código de país>?text=…`, o `https://wa.me/?text=…` para elegir la conversación allá | [Click to chat](https://faq.whatsapp.com/5913398998672934) |

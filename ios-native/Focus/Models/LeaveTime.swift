@@ -118,7 +118,7 @@ enum LeaveTime {
         }.max { $0.startTime < $1.startTime }?.placeLabel
     }
 
-    private static let common: Set<String> = Set("""
+    static let common: Set<String> = Set("""
     el la los las un una mi mis tu tus su sus de del en a al y por cerca donde mismo casa hogar departamento depto pieza patio living cocina \
     trabajo pega oficina colegio escuela liceo universidad u uni facultad campus biblioteca gimnasio gym cancha estadio pileta piscina parque plaza \
     playa mall tienda supermercado super banco notaria hospital clinica consulta doctor doctora dentista restaurante restaurant cafe bar iglesia \
@@ -141,6 +141,47 @@ enum LeaveTime {
         return place.split(whereSeparator: \.isWhitespace).filter { $0.count > 3 && $0.first?.isUppercase == true }.count > 1
     }
 
+    /// «La oficina», «casa de Ana», «el dentista»: se va, y solo la persona sabe dónde queda. «Sala 4», «en línea» o «la casa», donde ya
+    /// se está, no: eso no pide camino.
+    static func isSomewhere(_ place: String) -> Bool {
+        let said = words(place), there = said.filter { !["el", "la", "los", "las", "un", "una", "mi", "tu", "su", "en", "de", "del", "a", "al", "donde"].contains($0) }
+        guard there != ["casa"], there != ["hogar"], there != ["depto"], there != ["departamento"] else { return false }
+        return said.contains(where: goals.contains) && !said.contains(where: indoors.contains)
+    }
+
+    /// «Llévame a la farmacia»: sirve la que quede más cerca. «Al dentista» es uno, y solo la persona sabe cuál.
+    static func isAnyNearby(_ place: String) -> Bool { nearest(place) != nil || nearby.contains(plain(place)) }
+    private static let fuel: Set<String> = ["bencinera", "gasolinera", "servicentro", "bomba", "bomba de bencina", "estacion de servicio"]
+    private static let nearby: Set<String> = Set("""
+    supermercado super minimarket almacen farmacia banco cajero mall hospital cafe cafeteria restaurante restaurant panaderia ferreteria libreria \
+    estacionamiento playa parque plaza correo lavanderia cine bar pizzeria heladeria verduleria carniceria pasteleria botilleria kiosco comisaria optica
+    """.split(whereSeparator: \.isWhitespace).map(String.init)).union(fuel).union(["cajero automatico", "centro comercial", "registro civil"])
+    private static func plain(_ place: String) -> String { words(place).drop { ["el", "la", "los", "las", "un", "una", "algun", "alguna"].contains($0) }.joined(separator: " ") }
+
+    /// «La farmacia más cercana», «un cajero cerca»: pidió la que quede más cerca, así que no se le pregunta cuál. Devuelve de qué.
+    static func nearest(_ place: String) -> String? {
+        let tail = #",?\s+(?:que (?:me )?(?:quede|est[eé]) )?(?:m[aá]s )?(?:cercan[oa]s?|cerca)(?: (?:de|a) (?:aqu[ií]|ac[aá]|m[ií]|donde estoy))?[.!?\s]*$"#
+        guard let range = place.range(of: tail, options: [.regularExpression, .caseInsensitive]) else { return nil }
+        let name = place[..<range.lowerBound].replacingOccurrences(of: #"^(?:el|la|los|las|un|una|alg[uú]n|alguna) "#, with: "", options: [.regularExpression, .caseInsensitive])
+        return name.isEmpty ? nil : name.prefix(1).uppercased() + name.dropFirst()
+    }
+
+    /// Con qué palabras lo encuentra el mapa. «Bomba de bencina» trae una sola, y lejos; «centro comercial», una calle que se llama así.
+    static func searched(_ place: String) -> String {
+        let name = nearest(place) ?? place
+        return fuel.contains(plain(name)) ? "Bencinera" : plain(name) == "centro comercial" ? "Mall" : name
+    }
+
+    private static let goals: Set<String> = Set("""
+    casa departamento depto trabajo pega oficina oficinas colegio escuela liceo universidad uni facultad campus biblioteca gimnasio gym cancha estadio pileta \
+    piscina parque plaza playa mall tienda supermercado super banco notaria hospital clinica consulta doctor doctora dentista restaurante restaurant cafe bar \
+    iglesia taller
+    """.split(whereSeparator: \.isWhitespace).map(String.init))
+    private static let indoors: Set<String> = Set("""
+    sala piso torre living cocina patio pieza online virtual zoom meet teams whatsapp facetime telefono videollamada llamada internet linea lab laboratorio box \
+    aula salon auditorio bloque pabellon modulo anexo remoto distancia confirmar definir asignar pendiente aca aqui afuera
+    """.split(whereSeparator: \.isWhitespace).map(String.init))
+
     /// Lo que encontró Apple Maps es lo que se buscaba: comparten alguna palabra propia.
     static func matches(_ place: String, found: [String?]) -> Bool {
         let wanted = words(place), own = wanted.filter { !common.contains($0) && $0.count > 2 && $0.contains(where: \.isLetter) }
@@ -161,19 +202,21 @@ enum LeaveTime {
 
     static let title = "Es hora de salir"
 
-    static func body(_ event: FocusEvent, _ trip: Trip, calendar: Calendar = .current) -> String {
+    /// Tocar el aviso abre el camino. `app`: con la que va siempre, si ya la eligió.
+    static func body(_ event: FocusEvent, _ trip: Trip, app: RouteApp? = nil, calendar: Calendar = .current) -> String {
         let title = SpokenTitle(event.title), at = NotificationCopy.atClock(event.startTime, timeZone: calendar.timeZone), what: String
         // «Llegar a la reunión» no empieza: «Tienes que llegar a la reunión a las 3:30».
         if case .action = title { what = "T" + title.obligation.dropFirst() } else { what = "\(title.cited) empieza" }
-        return NotificationCopy.closed("\(what) \(at)") + " Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found)."
+        return NotificationCopy.closed("\(what) \(at)") + " Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found). "
+            + (app.map { "Toca para ir con \($0.name)." } ?? "Toca para ver el camino.")
     }
 
     /// El aviso de cada viaje que todavía sirve. Uno que ya pasó no suena: se ve en Hoy.
-    static func alerts(_ trips: [Trip], events: [FocusEvent], now: Date) -> [LeaveAlert] {
+    static func alerts(_ trips: [Trip], events: [FocusEvent], app: RouteApp? = nil, now: Date) -> [LeaveAlert] {
         let byID = Dictionary(events.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return trips.compactMap { trip in
             guard let event = byID[trip.eventID], trip.fits(event), trip.minutes >= shortest, trip.leaveAt > now else { return nil }
-            return LeaveAlert(eventID: event.id, fireDate: trip.leaveAt, title: title, body: body(event, trip))
+            return LeaveAlert(eventID: event.id, fireDate: trip.leaveAt, title: title, body: body(event, trip, app: app))
         }.sorted { $0.fireDate < $1.fireDate }
     }
 }

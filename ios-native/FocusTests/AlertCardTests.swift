@@ -570,6 +570,31 @@ final class AlertCardTests: XCTestCase {
         XCTAssertNil(WidgetBridge.Link(url: AlertLink(id: UUID(), owner: "qa", isTask: false).url))
     }
 
+    /// Lo que queda en otra parte lleva «Ir» desde tres horas antes y hasta que empieza. Tocarlo vuelve a Focus con el pedido del camino.
+    func testWhatIsElsewhereOffersTheWay() throws {
+        func going(_ place: String?, _ now: Date, _ phase: DayActivityPlan.Phase = .upcoming, marked: Bool = false) -> Bool {
+            var event = event("Dentista", end: at(21))
+            event.location = place
+            var state = AlertCard.state(event)
+            state.isMarked = marked ? true : nil
+            return DayActivityText.canGo(state, phase, at: now)
+        }
+        // También «la oficina»: no está en ningún mapa, pero la persona elige una vez dónde queda.
+        for place in ["Clínica del Parque", "Av. Principal 123", "la oficina"] { XCTAssertTrue(going(place, at(19, 50)) && going(place, at(17)), place) }
+        for place in [nil, "Zoom", "Videollamada"] { XCTAssertFalse(going(place, at(19, 50)), place ?? "—") }
+        XCTAssertFalse(going("Clínica del Parque", at(9)))
+        XCTAssertFalse(going("Clínica del Parque", at(20, 10), .ongoing))
+        XCTAssertFalse(going("Clínica del Parque", at(19, 50), marked: true))
+        let link = AlertLink(id: UUID(), owner: "qa", isRoute: true)
+        XCTAssertEqual(AlertLink(link.url), link)
+        XCTAssertEqual(AlertLink(AlertLink(id: link.id, owner: "qa").url)?.isRoute, false)
+        // Con Focus abierto, el aviso ofrece lo mismo.
+        var far = event("Dentista", end: at(21))
+        far.location = "Clínica del Parque"
+        let request = FocusAlerts.eventRequest(for: far, at: at(20), owner: "qa", style: .focus, name: nil)
+        XCTAssertEqual(LocalNotificationService.card(for: request.content.userInfo, deliveredAt: at(20))?.state.isAway, true)
+    }
+
     /// Con Focus abierto se ve la misma tarjeta. Una alarma y un aviso por lugar, no: traen lo suyo.
     func testWithFocusOpenTheSameCardShows() throws {
         let info = payload("Dentista", at(20)).userInfo

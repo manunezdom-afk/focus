@@ -472,6 +472,7 @@ struct PlacesView: View {
         let places = store.placeBook.places
         FocusList {
             if places.isEmpty, removed == nil { intro } else { known(places) }
+            if let chosen = store.placeBook.known, !chosen.isEmpty { chosenOnTheWay(chosen) }
             Section {
                 Button { editing = Editing(place: nil) } label: { Label("Agregar un lugar", systemImage: "plus") }
                     .accessibilityIdentifier("places.add")
@@ -546,6 +547,31 @@ struct PlacesView: View {
                 .frame(minHeight: 44)
             }
         }
+    }
+
+    /// «Jumbo»: eran varios y eligió uno. Si lo olvida, la próxima vez pregunta.
+    private func chosenOnTheWay(_ chosen: [KnownPoint]) -> some View {
+        Section {
+            ForEach(chosen.reversed(), id: \.name) { point in
+                HStack(spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(point.shortName).foregroundStyle(Theme.Colors.textPrimary)
+                        if let address = point.address, !point.shortName.contains(address) { Text(address).font(.footnote).foregroundStyle(Theme.Colors.textSecondary) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
+                    Spacer(minLength: 8)
+                    Button {
+                        HapticManager.shared.tick()
+                        withAnimation(.easeOut(duration: 0.2)) { store.forgetPoint(point.name) }
+                    } label: { Text("Olvidar").font(.subheadline).focusTapTarget() }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Olvidar dónde queda \(point.shortName)")
+                        .accessibilityIdentifier("places.forget")
+                }
+                .frame(minHeight: 44)
+            }
+        } header: { Text("Los que elegiste para llegar") } footer: { Text("Si olvidas uno, la próxima vez te pregunto cuál es.") }
     }
 
     /// «Sacar la ropa», «3 avisos esperando».

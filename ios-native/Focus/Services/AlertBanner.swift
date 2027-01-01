@@ -43,10 +43,10 @@ final class AlertBanner: ObservableObject {
         Task { await AlertCards.mark(item.state.now.id, owner: item.owner, isTask: item.state.isTask == true) }
     }
 
-    func open(_ item: Item) {
+    func open(_ item: Item, route: Bool = false) {
         leave(item.id, after: 0)
         guard item.owner != AlertCards.sampleOwner else { return }
-        DeepLinkInbox.shared.receive(AlertLink(id: item.state.now.id, owner: item.owner, isTask: item.state.isTask == true).url)
+        DeepLinkInbox.shared.receive(AlertLink(id: item.state.now.id, owner: item.owner, isTask: item.state.isTask == true, isRoute: route).url)
     }
 
     func leave(_ id: UUID, after seconds: TimeInterval) {
@@ -150,7 +150,16 @@ private struct AlertBannerCard: View {
                     .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: state.isMarked)
                     .accessibilityIdentifier("alert.banner.done")
             } else if phase == .upcoming {
-                Text(DayActivityText.besideHour(state, phase, at: now) ?? DayActivityText.left(until: event.start, from: now)).font(.headline).modifier(AlertCardTint()).lineLimit(1)
+                VStack(alignment: .trailing, spacing: 7) {
+                    Text(DayActivityText.besideHour(state, phase, at: now) ?? DayActivityText.left(until: event.start, from: now)).font(.headline).modifier(AlertCardTint()).lineLimit(1)
+                    if DayActivityText.canGo(state, phase, at: now) {
+                        Button { banner.open(item, route: true) } label: { AlertCardPill(text: "Ir") }
+                            .buttonStyle(.focusPress)
+                            .fixedSize()
+                            .accessibilityLabel("Cómo llegar")
+                            .accessibilityIdentifier("alert.banner.route")
+                    }
+                }
             }
         }
         .modifier(AlertCardSurface())

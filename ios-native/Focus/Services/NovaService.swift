@@ -1467,10 +1467,10 @@ private struct RawAction: Decodable {
             self.decoded = .remember
         case "save_memory":
             let mem = try? c.decode(MemoryDecoded.self, forKey: .memory)
-            if let mem, !mem.key.isEmpty, !mem.value.isEmpty {
+            if let mem, !mem.key.isEmpty, let value = mem.value, !value.isEmpty {
                 self.decoded = .saveMemory(
                     key: mem.key,
-                    value: mem.value,
+                    value: value,
                     category: mem.category ?? "preference"
                 )
             } else {
@@ -1491,7 +1491,8 @@ private struct RawAction: Decodable {
     /// Shape de memoria en action JSON: `{key, value, category}`.
     private struct MemoryDecoded: Decodable {
         let key: String
-        let value: String
+        /// Lo que hay que olvidar puede venir solo con su clave: exigir el texto botaba la orden («todavía no puedo hacerlo»).
+        let value: String?
         let category: String?
     }
 

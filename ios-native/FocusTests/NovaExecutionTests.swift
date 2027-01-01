@@ -2325,7 +2325,10 @@ extension NovaExecutionTests {
         // Quitarlo se confirma, y después se puede deshacer.
         store.receiveNovaResult(response([.forgetMemory(key: "cumple_ana")]), userText: "borra el cumpleaños de ana")
         XCTAssertNotNil(store.novaPendingProposal)
-        XCTAssertEqual(store.proposalLines(for: [.forgetMemory(key: "cumple_ana")]).first?.title, "Quitar el cumpleaños de Ana")
+        // Con la marca de lo que se va al lado, el verbo sobra.
+        let line = store.proposalLines(for: [.forgetMemory(key: "cumple_ana")]).first
+        XCTAssertEqual([line?.title, line?.detail], ["Cumpleaños de Ana", "Sale de tus cumpleaños"])
+        XCTAssertEqual(line?.kind, .removal)
         store.confirmNovaProposal()
         XCTAssertEqual(store.birthdayBook.people.map(\.name), ["Diego", "Papá"])
         XCTAssertEqual(store.pendingChange?.text, "Quité el cumpleaños de Ana")
@@ -2657,6 +2660,17 @@ extension NovaExecutionTests {
         XCTAssertEqual(sent.count, 3)
         XCTAssertEqual(Set(sent.map { $0.value(forHTTPHeaderField: "X-Request-Id") }).count, 1)
         XCTAssertEqual(Set(sent.map(\.httpBody)).count, 1)
+    }
+
+    /// La falla de «borra a … de todo» (01-01-2027): el servidor manda qué olvidar con su clave, y la app botaba la orden porque le faltaba el texto.
+    func testWhatToForgetIsReadWithOnlyItsKey() async throws {
+        let session = capabilitySession()
+        defer { session.invalidateAndCancel() }
+        let actions = #"[{"type":"forget_memory","memory":{"key":"gente_pia"}},{"type":"forget_memory","memory":{"key":"gente_ana","value":"Ana es tu prima"}},{"type":"save_memory","memory":{"key":"gente_leo"}}]"#
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: "{\"reply\":\"Revisa.\",\"mode\":\"proposal\",\"actions\":[],\"proposed_actions\":\(actions)}")
+        let read = try await NovaService.send(message: "olvida a Pía y a Ana", events: [], tasks: [], history: [], accessToken: "synthetic-only", session: session, runtimeCheck: .init()).proposedActions
+        XCTAssertEqual(read.count, 3)
+        guard case .forgetMemory("gente_pia") = read[0], case .forgetMemory("gente_ana") = read[1], case .unsupported = read[2] else { return XCTFail("\(read)") }
     }
 
     /// El servidor sabe qué se repite, y la app entiende lo que contesta sobre una serie entera.
@@ -4161,4 +4175,91 @@ extension NovaExecutionTests {
         XCTAssertTrue(subject.systemEvents.isEmpty)
         XCTAssertEqual(subject.events.map(\.id), [own.id])
     }
+}
+
+/// «Borra a Ana de todo», y lo que la app tiene que poder leer para olvidar algo.
+@MainActor
+final class LeavesAllTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUp() async throws {
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent("LeavesAllTests-\(UUID().uuidString)", isDirectory: true)
+        FocusLocalStore.useTestingDirectory(directory)
+        NovaMemoryStore.shared.clearAll()
+    }
+
+    override func tearDown() async throws {
+        NovaMemoryStore.shared.clearAll()
+        NovaAIConsent.revoke()
+        FocusLocalStore.flush()
+        FocusLocalStore.clearAll()
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func makeStore() -> FocusDataStore {
+        FocusDataStore(syncTransport: .init(fetchEvents: { _, _ in [] }, fetchTasks: { _, _ in [] }, upsertEvent: { _, _ in }, upsertTask: { _, _ in },
+                                            deleteEvent: { _, _ in }, deleteTask: { _, _ in }), restoreAccount: false, schedulesNotifications: false)
+    }
+    private func event(_ title: String, _ days: Int, subtitle: String? = nil) -> FocusEvent {
+        let start = Calendar.current.startOfDay(for: NovaResponder.referenceNow).addingTimeInterval(Double(days) * 86_400 + 13 * 3600)
+        return FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(3600), section: .personal, subtitle: subtitle)
+    }
+
+    func testWhoLeaves() {
+        for text in ["borra a pía de todo", "Elimina a Pía de todos lados por favor", "borra todo lo de Pía", "bórrame todo lo que tenga que ver con Pía", "borra a Pía de todo, ya no es mi amiga", "saca a mi Pía de todas partes",
+                     "elimina todo lo relacionado con Pía", "quiero borrar a pia por completo"] {
+            XCTAssertEqual(LeavesAll(text)?.whom, ["pia"], text)
+        }
+        XCTAssertEqual(LeavesAll("borra a Pía y a Leo de todo")?.whom, ["pia", "leo"])
+        XCTAssertEqual(LeavesAll("olvida todo lo que sabes de Pía")?.memoryOnly, true)
+        XCTAssertEqual(LeavesAll("borra a Pía de todo")?.memoryOnly, false)
+        for text in ["borra todo lo de mañana", "borra todo lo del lunes", "borra a ella de todo", "bórrala de todo", "borra a Pía", "borra todo", "quita las alarmas de todo", "olvida que Pía es mi amiga",
+                     "borra a Pía de todo y agenda yoga a las 8", "borra a Pía de todo, y agéndame yoga mañana", "olvida todo lo que sabes de mí", "borra el almuerzo con Pía"] {
+            XCTAssertNil(LeavesAll(text), text)
+        }
+        let pia = LeavesAll("borra a Pía de todo")
+        XCTAssertEqual(["Cena con Pía y Ana", "Cena con Ana, Pía y Leo", "Juego con Leo, Pía e Inés", "Cena con Pía"].map { pia?.without($0) }, ["Cena con Ana", "Cena con Ana y Leo", "Juego con Leo e Inés", nil])
+    }
+
+    /// Lo que pidió: que salga de la agenda, de las tareas y de lo que Focus sabe. Se ve antes, y nada más se toca.
+    func testSomeoneLeavesEverything() throws {
+        let store = makeStore(), lunch = event("Almuerzo con Pía", 2), dinner = event("Cena con Ana y Pía", 3), dentist = event("Dentista", 2), before = event("Cine con Pía", -20), walk = event("Caminata", 4, subtitle: "Con Pía")
+        for one in [lunch, dinner, dentist, before, walk] { XCTAssertTrue(store.addEvent(one)) }
+        let gift = FocusTask(title: "Comprar regalo de Pía"), bread = FocusTask(title: "Comprar pan"), call = FocusTask(title: "Llamar a Leo y Pía")
+        for one in [gift, bread, call] { XCTAssertTrue(store.addTask(one)) }
+        _ = NovaMemoryStore.shared.upsert(NovaMemory(category: .personAlias, key: "gente_pia", value: "Pía es tu amiga"))
+        _ = NovaMemoryStore.shared.upsert(NovaMemory(category: .preference, key: "rutina_yoga", value: "Haces yoga los lunes"))
+        XCTAssertNotNil(store.saveBirthday(Birthday(name: "Pía", month: 1, day: 12, relation: "amiga")))
+        XCTAssertTrue(store.savePhone("600 123 456", for: "Pía"))
+
+        store.sendNovaMessage("borra a pía de todo")
+        let proposal = try XCTUnwrap(store.novaPendingProposal, store.novaErrorMessage ?? "sin propuesta")
+        XCTAssertEqual(Set(proposal.lines.map(\.title)), ["Almuerzo con Pía", "Cena con Ana", "Cine con Pía", "Caminata", "Comprar regalo de Pía", "Llamar a Leo", "Pía es tu amiga", "Cumpleaños de Pía"])
+        XCTAssertEqual(store.events.count, 5, "Nada se borra sin confirmarlo")
+        XCTAssertTrue(store.novaMessages.last?.content.contains("su teléfono") == true, store.novaMessages.last?.content ?? "")
+
+        store.confirmNovaProposal()
+        XCTAssertNil(store.novaErrorMessage)
+        XCTAssertEqual(Set(store.events.map(\.title)), ["Cena con Ana", "Dentista"])
+        XCTAssertEqual(Set(store.tasks.map(\.title)), ["Comprar pan", "Llamar a Leo"])
+        XCTAssertEqual(NovaMemoryStore.shared.activeMemories.filter { !$0.isOnlyAName }.map(\.value), ["Haces yoga los lunes"])
+        XCTAssertFalse(NovaMemoryStore.shared.activeMemories.contains { $0.value.contains("Pía") }, "Tampoco queda el nombre que leyó en un título")
+        XCTAssertTrue(store.birthdayBook.people.isEmpty)
+        XCTAssertNil(store.number(for: "Pía"))
+    }
+
+    func testByWhatSheIsToYou() throws {
+        let store = makeStore()
+        XCTAssertTrue(store.addEvent(event("Buscar a Tomás", 1)))
+        _ = NovaMemoryStore.shared.upsert(NovaMemory(category: .personAlias, key: "gente_tomas", value: "Tomás es tu hermano"))
+        store.sendNovaMessage("borra a mi hermano de todo")
+        XCTAssertEqual(Set(try XCTUnwrap(store.novaPendingProposal).lines.map(\.title)), ["Buscar a Tomás", "Tomás es tu hermano"])
+        store.cancelNovaProposal()
+        // De quien no hay nada, se dice. «El trabajo» no es alguien: eso lo entiende el asistente.
+        store.sendNovaMessage("borra a Nico de todo")
+        XCTAssertNil(store.novaPendingProposal)
+        XCTAssertTrue(store.novaMessages.last?.content.hasPrefix("No encontré nada con ese nombre") == true, store.novaMessages.last?.content ?? "")
+        XCTAssertNil(store.takeLeaving("borra todo lo del trabajo"))
+    }
+
 }

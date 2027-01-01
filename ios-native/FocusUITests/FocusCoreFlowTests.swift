@@ -240,6 +240,14 @@ final class FocusCoreFlowTests: FocusUITestCase {
         return app.descendants(matching: .any).matching(identifier: id).firstMatch
     }
 
+    /// «Deshacer» dura diez segundos, y un iPhone simulado y cargado tarda cuatro en cada mirada: aquí espera más.
+    private func openWithTimeToUndo(_ arguments: [String] = []) {
+        app.terminate()
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--notice-seconds=90"] + arguments
+        app.launch()
+        XCTAssertTrue(element("capture.input").waitForExistence(timeout: 30))
+    }
+
     private func tab(_ title: String) {
         let button = app.tabBars.buttons[title]
         XCTAssertTrue(button.waitForExistence(timeout: 20), "Falta tab \(title)")
@@ -520,9 +528,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
     }
 
     func testThePersonChoosesTopicsToFollow() {
-        app.terminate()
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--day-note-preview"]
-        app.launch()
+        openWithTimeToUndo(["--day-note-preview"])
         openSettings("settings.writing", in: app)
         openRow("settings.daynotes.topics", in: app)
         let name = app.textFields["topics.name"]
@@ -557,9 +563,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
     }
 
     func testThePersonKeepsBirthdays() {
-        app.terminate()
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--home-preview=one", "--birthday-preview=7"]
-        app.launch()
+        openWithTimeToUndo(["--home-preview=one", "--birthday-preview=7"])
         XCTAssertTrue(element("capture.input").waitForExistence(timeout: 30))
         // Una semana antes se prepara en la pestaña Focus. Hoy es solo de hoy.
         openTab("Focus", in: app)
@@ -1222,6 +1226,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
     /// Deslizar y soltar de más borraba la tarea sin vuelta atrás.
     func testADeletedTaskCanBeBroughtBack() {
+        openWithTimeToUndo()
         createTask("Recuperable QA")
         taskRow("Recuperable QA").swipeLeft()
         app.buttons["Eliminar"].firstMatch.tap()
@@ -1407,6 +1412,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
     func testAgendaCanUndoDeletionFromItsMenu() throws {
         try skipJustBeforeMidnight()
+        openWithTimeToUndo()
         tab("Agenda")
         element("event.new").tap()
         let field = element("event.title")
@@ -1451,6 +1457,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
     func testHomeSwipeDeleteUndoAndRestart() throws {
         try skipJustBeforeMidnight()
+        openWithTimeToUndo()
         tab("Agenda")
         element("event.new").tap()
         let title = element("event.title")

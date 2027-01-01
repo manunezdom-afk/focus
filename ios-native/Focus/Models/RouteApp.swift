@@ -52,8 +52,19 @@ enum RouteApp: String, Codable, CaseIterable, Identifiable {
         }
     }
 
-    /// Estas no buscan un nombre: hay que decirles el punto.
-    var needsPoint: Bool { self == .uber || self == .moovit }
+    /// Uber y Moovit no buscan un nombre. Waze sí, pero entonces muestra una lista en vez de partir a navegar: con el punto, parte sola.
+    var needsPoint: Bool { [.uber, .moovit, .waze].contains(self) }
+    /// Las que, sin el punto, igual pueden buscar lo que se les escribe.
+    var canSearch: Bool { ![.uber, .moovit].contains(self) }
+
+    /// La app sola, sin destino. «Abre Waze».
+    var front: URL? { URL(string: scheme.map { "\($0)://" } ?? "https://maps.apple.com/") }
+
+    /// «La casa» y «el trabajo» que la persona ya tiene guardados en Waze. Focus no los ve: Waze parte hacia ellos.
+    static func wazeOwn(_ place: String) -> URL? {
+        let favorite = ["casa": "home", "trabajo": "work"][PlaceName.key(place)]
+        return favorite.flatMap { link("waze://", [("favorite", $0), ("navigate", "yes")]) }
+    }
 
     /// `nil`: a esta app le falta saber dónde queda.
     func url(to place: Destination, mode: TravelMode) -> URL? {
@@ -66,8 +77,8 @@ enum RouteApp: String, Codable, CaseIterable, Identifiable {
             let way = switch mode { case .driving: "driving"; case .transit: "transit"; case .walking: "walking" }
             return Self.link("comgooglemaps://", [("daddr", place.point ?? words), ("directionsmode", way)])
         case .waze:
-            // Con el punto parte a navegar; con palabras, muestra lo que encontró cerca.
-            return Self.link("https://waze.com/ul", place.point.map { [("ll", $0), ("navigate", "yes")] } ?? [("q", words)])
+            // `waze://` la abre siempre. Con `https://waze.com/ul` terminaba en Safari quien alguna vez eligió quedarse en la página.
+            return Self.link("waze://", place.point.map { [("ll", $0), ("navigate", "yes")] } ?? [("q", words)])
         case .uber:
             guard let latitude = place.latitude, let longitude = place.longitude else { return nil }
             return Self.link("uber://", [("action", "setPickup"), ("pickup", "my_location"), ("dropoff[latitude]", Self.number(latitude)), ("dropoff[longitude]", Self.number(longitude)),
@@ -83,8 +94,11 @@ enum RouteApp: String, Codable, CaseIterable, Identifiable {
 
     /// Todo lo que no es letra ni número va codificado: un «&» o un «+» en el nombre de un lugar cortaba el enlace.
     static let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+    /// Un punto («-33.04,-71.62») va con su coma: así están los ejemplos de Waze y de Google para el iPhone.
     static func link(_ base: String, _ items: [(String, String)]) -> URL? {
-        func coded(_ text: String) -> String { text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? "" }
+        func coded(_ text: String) -> String {
+            text.range(of: #"^-?[\d.]+,-?[\d.]+$"#, options: .regularExpression) != nil ? text : text.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+        }
         let query = items.map { "\(coded($0.0))=\(coded($0.1))" }.joined(separator: "&")
         return URL(string: query.isEmpty ? base : "\(base)?\(query)")
     }

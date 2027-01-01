@@ -68,14 +68,21 @@ final class HomeCity: NSObject, CLLocationManagerDelegate {
     }
 
     /// Dónde está ahora, si ya lo permitió. No muestra ninguna pregunta.
-    func whereabouts() async -> CLLocation? {
+    func whereabouts(within seconds: Double = 20) async -> CLLocation? {
         guard !isSearching, [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) else { return nil }
         // Una de hace un rato basta: nadie cambia de barrio en dos minutos.
         if let last = manager.location, last.timestamp.timeIntervalSinceNow > -120, last.horizontalAccuracy >= 0, last.horizontalAccuracy < 500 { return last }
         isSearching = true
         manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
         defer { isSearching = false; manager.desiredAccuracy = kCLLocationAccuracyKilometer }
-        return await locate()
+        return await locate(within: seconds)
+    }
+
+    /// Para saber qué hay cerca. Basta con lo último que supo el iPhone, salvo `isNow`: «la más cercana» parte de donde está en este momento.
+    /// No muestra ninguna pregunta ni hace esperar: quien tocó «Ir con Waze» va saliendo.
+    func near(isNow: Bool = false) async -> CLLocation? {
+        if let last = lastKnown, !isNow || last.timestamp.timeIntervalSinceNow > -180 { return last }
+        return await whereabouts(within: 5)
     }
 
     /// Si el iPhone puede notar que llegó a un lugar. Con la ubicación aproximada no se entera.
@@ -91,7 +98,12 @@ final class HomeCity: NSObject, CLLocationManagerDelegate {
     }
 
     /// Lo último que supo el iPhone, para buscar cerca. No enciende el GPS.
-    var lastKnown: CLLocation? { [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) ? manager.location : nil }
+    var lastKnown: CLLocation? {
+        #if DEBUG
+        if OutsideApps.preview != nil { return CLLocation(latitude: -33.0458, longitude: -71.6197) }
+        #endif
+        return [.authorizedWhenInUse, .authorizedAlways].contains(manager.authorizationStatus) ? manager.location : nil
+    }
 
     /// El punto en que está ahora, para guardar un lugar suyo. `nil`: sin permiso, sin señal o con la aproximada.
     func spot() async -> PlaceFinder.Found? {
@@ -136,9 +148,9 @@ final class HomeCity: NSObject, CLLocationManagerDelegate {
         try? await CLGeocoder().reverseGeocodeLocation(place, preferredLocale: Locale(identifier: "es")).first
     }
 
-    private func locate() async -> CLLocation? {
+    private func locate(within seconds: Double = 20) async -> CLLocation? {
         let limit = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(20))
+            try? await Task.sleep(for: .seconds(seconds))
             if !Task.isCancelled { self?.finish(nil) }
         }
         defer { limit.cancel() }

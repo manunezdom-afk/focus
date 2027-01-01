@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .waze: WazeScene(isActive: isActive, onTouch: touch)
         case .manner: MannerScene(isActive: isActive, isTouched: touched, onTouch: touch)
         case .hours: HoursScene(isActive: isActive, isTouched: touched, onTouch: touch)
         case .portrait: PortraitScene(isActive: isActive, onTouch: touch)
@@ -1923,6 +1924,113 @@ private struct RouteScene: View {
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(Theme.Colors.surface, in: Capsule())
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(12)
+            }
+        }
+    }
+}
+
+// MARK: - Waze, directo al lugar
+
+/// Dos lugares con el mismo nombre: se toca cuál, y el camino va directo hacia él.
+private struct WazeScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var next = 0
+    @State private var chosen: Int?
+    /// Cuánto del camino está dibujado.
+    @State private var way: CGFloat = 0
+    @State private var turn = 0
+
+    private static let name = "Café Central"
+    private static let places: [(street: String, away: Double, stops: [(CGFloat, CGFloat)])] = [
+        ("Av. Brasil 240", 800, [(0.12, 0.919), (0.352, 0.898), (0.311, 0.416), (0.58, 0.393)]),
+        ("Av. Argentina 51", 3_100, [(0.12, 0.919), (0.908, 0.847), (0.884, 0.57)]),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            map.frame(height: 124).clipped()
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Mapa")
+                .accessibilityValue(chosen.map { "El camino a \(Self.places[$0].street), en Waze" } ?? "¿A cuál vas?")
+                .accessibilityIdentifier("scene.waze.map")
+            ForEach(Self.places.indices, id: \.self) { index in
+                row(index)
+            }
+        }
+        .background(Theme.Colors.surface.opacity(0.6))
+        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .focusHighlight()
+        .arrives(isHere, reduceMotion: reduceMotion)
+        .frame(maxWidth: 300)
+        .task(id: isActive ? turn : -1) { await go() }
+    }
+
+    private func row(_ index: Int) -> some View {
+        let place = Self.places[index], isOn = chosen == index
+        return Button {
+            onTouch()
+            next = index
+            turn += 1
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(Self.name).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                    Text(place.street).font(.caption).foregroundStyle(Theme.Colors.textSecondary)
+                }
+                Spacer(minLength: 8)
+                Text(PlaceFinder.Found.away(place.away)).font(.footnote.weight(.medium).monospacedDigit()).foregroundStyle(isOn ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .padding(.horizontal, 16)
+            .frame(minHeight: 52)
+            .background(Theme.Colors.focusAccent.opacity(isOn ? 0.1 : 0))
+            .overlay(alignment: .top) { Rectangle().fill(Theme.Colors.border.opacity(0.7)).frame(height: 0.5) }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.focusPress)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("scene.waze")
+    }
+
+    private func go() async {
+        guard isActive else { return }
+        let isFirst = !isHere
+        isHere = true
+        guard !reduceMotion else { (chosen, way) = (next, 1); return }
+        if isFirst { try? await Task.sleep(for: .seconds(1.6)) } else if way > 0, chosen != next {
+            withAnimation(.easeOut(duration: 0.2)) { way = 0 }
+            try? await Task.sleep(for: .seconds(0.22))
+        }
+        guard !Task.isCancelled else { return }
+        withAnimation(.easeOut(duration: 0.25)) { chosen = next }
+        withAnimation(.easeInOut(duration: 1.1)) { way = 1 }
+    }
+
+    private var map: some View {
+        GeometryReader { frame in
+            ZStack {
+                MapStreets().stroke(Theme.Colors.textTertiary.opacity(0.24), style: StrokeStyle(lineWidth: 8, lineCap: .round, lineJoin: .round))
+                if let chosen {
+                    MapRoute(stops: Self.places[chosen].stops).trim(from: 0, to: way).stroke(Theme.Colors.focusAccent.opacity(0.75), style: StrokeStyle(lineWidth: 4, lineCap: .round, lineJoin: .round))
+                }
+                ForEach(Self.places.indices, id: \.self) { index in
+                    Image(systemName: "mappin.circle.fill").font(.system(size: 24))
+                        .foregroundStyle(.white, chosen == index ? Theme.Colors.actionFill : Theme.Colors.textTertiary)
+                        .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+                        .scaleEffect(chosen == index ? 1.05 : 0.85)
+                        .position(MapRoute.point(at: 1, of: Self.places[index].stops, in: frame.size))
+                }
+                Circle().fill(Theme.Colors.actionFill).overlay(Circle().strokeBorder(.white, lineWidth: 3)).frame(width: 18, height: 18)
+                    .shadow(color: .black.opacity(0.22), radius: 4, y: 2)
+                    .position(MapRoute.point(at: 0, of: Self.places[0].stops, in: frame.size))
+                TurningText(chosen == nil ? "¿A cuál vas?" : "Waze").font(.caption.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(Theme.Colors.surface, in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(12)
             }
         }

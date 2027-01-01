@@ -16,6 +16,8 @@ struct DayActivityAttributes: ActivityAttributes {
         var isTask: Bool?
         /// Ya se marcó: se lee un momento y la tarjeta se va.
         var isMarked: Bool?
+        /// Queda en otra parte: trae «Ir», que abre el camino.
+        var isAway: Bool?
         /// Dejó libre la isla y espera en la pantalla de bloqueo. El iPhone ya no la vuelve a dibujar: solo dice lo que no envejece.
         var isStill: Bool?
     }
@@ -32,24 +34,25 @@ struct DayActivityAttributes: ActivityAttributes {
     var alert: Alert?
 }
 
-/// Tocar la tarjeta abre en Focus eso mismo.
+/// Tocar la tarjeta abre en Focus eso mismo. Su «Ir» abre el camino.
 struct AlertLink: Equatable {
     let id: UUID
     let owner: String
     let isTask: Bool
+    let isRoute: Bool
 
-    init(id: UUID, owner: String, isTask: Bool) { (self.id, self.owner, self.isTask) = (id, owner, isTask) }
+    init(id: UUID, owner: String, isTask: Bool = false, isRoute: Bool = false) { (self.id, self.owner, self.isTask, self.isRoute) = (id, owner, isTask, isRoute) }
 
     init?(_ url: URL) {
         guard url.scheme == "focus", url.host == "alert", let id = UUID(uuidString: url.lastPathComponent),
               let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems, let owner = items.first(where: { $0.name == "owner" })?.value else { return nil }
-        self.init(id: id, owner: owner, isTask: items.contains { $0.name == "task" })
+        self.init(id: id, owner: owner, isTask: items.contains { $0.name == "task" }, isRoute: items.contains { $0.name == "route" })
     }
 
     var url: URL {
         var parts = URLComponents()
         (parts.scheme, parts.host, parts.path) = ("focus", "alert", "/\(id.uuidString)")
-        parts.queryItems = [URLQueryItem(name: "owner", value: owner)] + (isTask ? [URLQueryItem(name: "task", value: "1")] : [])
+        parts.queryItems = [URLQueryItem(name: "owner", value: owner)] + (isTask ? [URLQueryItem(name: "task", value: "1")] : []) + (isRoute ? [URLQueryItem(name: "route", value: "1")] : [])
         return parts.url ?? WidgetBridge.Link.today.url
     }
 }
@@ -220,6 +223,11 @@ enum DayActivityText {
         let left = state.now.start.timeIntervalSince(now)
         let isAlone = state.isStill == true ? state.done == nil || left > rest : phase == .upcoming && left > DayActivityPlan.ahead + 60
         return isAlone ? clock(state.now.start) : nil
+    }
+
+    /// Lleva «Ir»: todavía no empieza, y falta poco. El día antes no es hora de partir.
+    static func canGo(_ state: State, _ phase: DayActivityPlan.Phase, at now: Date) -> Bool {
+        state.isAway == true && state.isMarked != true && phase == .upcoming && state.now.start.timeIntervalSince(now) <= 3 * 3600
     }
 
     /// Lo que se lee bajo el nombre. Sin la hora, si ya está a la derecha.

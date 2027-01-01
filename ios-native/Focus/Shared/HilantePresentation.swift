@@ -1253,6 +1253,15 @@ enum HilantePresentationFixture {
                         _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: isReminder ? nil : start.addingTimeInterval(1800), section: .personal, isReminder: isReminder))
                     }
                 }
+                // Alguien que está en varias partes: una tarea, algo a solas, algo con otra persona, y lo que Focus sabe de ella.
+                if mode == "person" {
+                    for title in ["Llamar a Ana", "Comprar pan"] { _ = store.addTask(FocusTask(title: title, priority: .alta, dueDate: day)) }
+                    for (title, hour) in [("Café con Ana", 16.0), ("Cena con Ana y Diego", 20.0)] {
+                        let start = day.addingTimeInterval(hour * 3600)
+                        _ = store.addEvent(FocusEvent(title: title, startTime: start, endTime: start.addingTimeInterval(3600), section: .personal))
+                    }
+                    try? NovaMemoryStore.shared.answer(.gente, options: [], own: "Ana es tu prima")
+                }
                 // Avisos que dicen qué llevar, uno corto y uno largo.
                 if mode == "noted" {
                     for (title, hour, section, note) in [("Yoga", 12.0, EventSection.entrenamiento, "Llevar la toalla"), ("Clase de inglés", 17, .estudio, "Llevar el libro nuevo y los apuntes de la última clase")] {

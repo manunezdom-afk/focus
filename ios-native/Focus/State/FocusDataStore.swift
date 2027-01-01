@@ -6776,13 +6776,21 @@ final class FocusDataStore: ObservableObject {
             return
         }
         let generation = accountGeneration, mode = settings.travelMode ?? .driving, known = trips
+        let points = Dictionary(agenda.compactMap(\.placeLabel).compactMap { place in destination(named: place).flatMap { $0.point == nil ? nil : (place, $0) } }) { first, _ in first }
         tripsTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(600))
             guard !Task.isCancelled else { return }
-            let found = await TravelTimes.shared.trips(for: next, among: agenda, mode: mode, known: known, now: now)
+            let found = await TravelTimes.shared.trips(for: next, among: agenda, mode: mode, known: known, points: points, now: now)
             guard let self, !Task.isCancelled, self.accountGeneration == generation, self.trips != found else { return }
             self.save(trips: found)
         }
+    }
+
+    /// Eligió otro punto para ese lugar: lo que se demoraba era hasta el anterior.
+    func forgetTrips(to place: String) {
+        guard trips.contains(where: { PlaceName.key($0.place) == PlaceName.key(place) }) else { return }
+        save(trips: trips.filter { PlaceName.key($0.place) != PlaceName.key(place) })
+        refreshTrips()
     }
 
     private func save(trips next: [Trip]) {
@@ -7089,13 +7097,13 @@ final class FocusDataStore: ObservableObject {
         // Hoy y Agenda comparten una única acción. Cambiar de pestaña no
         // reinicia el plazo ni permite recuperar un borrado anterior.
         let receipt = EventDeletionReceipt(event: removed, generation: accountGeneration,
-                                           expiresAt: Date().addingTimeInterval(10))
+                                           expiresAt: Date().addingTimeInterval(PassingNotice.time(10)))
         pendingTaskDeletion = nil
         pendingChange = nil
         pendingEventDeletion = receipt
         let receiptID = receipt.id
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .seconds(PassingNotice.time(10)))
             guard let self, self.pendingEventDeletion?.id == receiptID else { return }
             self.pendingEventDeletion = nil
         }
@@ -7255,6 +7263,7 @@ final class FocusDataStore: ObservableObject {
             #endif
             return
         }
+        LocalNotificationService.shared.nameRoute(routeWords)
         let generation = accountGeneration
         let revision = UUID()
         notificationRevision = revision
@@ -7332,7 +7341,7 @@ final class FocusDataStore: ObservableObject {
                 notes: allowed ? notes : [],
                 birthdays: allowed ? birthdays : [],
                 places: allowed ? places : [],
-                departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.agendaWithSystemEvents, now: Date()) : [],
+                departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.agendaWithSystemEvents, app: self.routeApp, now: Date()) : [],
                 style: style, name: name,
                 offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : [],
                 repeats: self.repeatRules ?? [],
@@ -7629,7 +7638,7 @@ final class FocusDataStore: ObservableObject {
     func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil, errand: Errand? = nil,
                           modes: ModeBook? = nil, plans: PlanBook? = nil, series: SeriesChange? = nil, fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
         // En el chat primero se lee el recibo: dura un poco más.
-        let seconds = fromAssistant ? max(seconds, 20) : seconds
+        let seconds = PassingNotice.time(fromAssistant ? max(seconds, 20) : seconds)
         let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, modes: modes, plans: plans, series: series, fromAssistant: fromAssistant,
                                     generation: accountGeneration, expiresAt: Date().addingTimeInterval(seconds), accepted: accepted)
         pendingEventDeletion = nil
@@ -7832,12 +7841,12 @@ final class FocusDataStore: ObservableObject {
         guard let index = tasks.firstIndex(where: { $0.id == id }) else { return nil }
         let task = tasks[index]
         guard deleteTask(id) else { return nil }
-        let receipt = TaskDeletionReceipt(task: task, index: index, expiresAt: Date().addingTimeInterval(10))
+        let receipt = TaskDeletionReceipt(task: task, index: index, expiresAt: Date().addingTimeInterval(PassingNotice.time(10)))
         pendingEventDeletion = nil
         pendingChange = nil
         pendingTaskDeletion = receipt
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(10))
+            try? await Task.sleep(for: .seconds(PassingNotice.time(10)))
             guard let self, self.pendingTaskDeletion?.id == receipt.id else { return }
             self.pendingTaskDeletion = nil
         }
@@ -9535,6 +9544,8 @@ final class FocusDataStore: ObservableObject {
             outcome.ignored = ["invalid_batch"]
             return outcome
         }
+        // Con quién habla se sabe antes de olvidarlo: «mi ex» también es «Pía».
+        let leaving = LeavesAll(userText).flatMap(known)
         // Cada acción conserva su identificador aunque otra haya quedado fuera.
         let actions = validation.safeActions
         let actionIDs = receivedIDs.count == received.count ? validation.safeIndices.map { receivedIDs[$0] } : []
@@ -10143,6 +10154,7 @@ final class FocusDataStore: ObservableObject {
         }
         // «Se me atrasó todo, el gimnasio a las 8»: esa hora ya la eligió.
         if lateDayAsked != nil { lateDayAsked?.keeps = Set(outcome.alerting.map(\.id)) }
+        if outcome.didMutate, let leaving, let told = forgetTheRest(leaving) { outcome.changes.append(.other(told, .removed)) }
         summarize(&outcome)
         return outcome
     }
@@ -11282,6 +11294,16 @@ final class FocusDataStore: ObservableObject {
         }
         // «Este es mi calendario: https://…»: el enlace es secreto. Lo lee el iPhone; ni la conversación ni la IA lo ven.
         if let address = CalendarAddress.found(in: trimmed) { return addCalendar(address, said: trimmed) }
+        // «Borra a Ana de todo»: dónde está ya lo sabe el iPhone. Lo muestra, y se borra al confirmar.
+        if !retrying, novaPendingProposal == nil, let result = takeLeaving(trimmed) {
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
+            forgetDraft(trimmed)
+            novaMessages.append(NovaMessage(role: .user, content: trimmed))
+            persistNovaMessages()
+            receiveNovaResult(result, userText: trimmed)
+            return
+        }
         // «Llama a mi mamá», «llévame al dentista»: es abrir otra app, y nada más.
         if !retrying, novaPendingProposal == nil, let door = AppDoor(trimmed) {
             let reply = takeDoor(door)
@@ -11780,8 +11802,19 @@ final class FocusDataStore: ObservableObject {
                 if PlaceAsk.isPlace(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: PlaceAsk(value)?.label) }
                 if LateAsk.isLate(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: "Te lo muestro antes de cambiar nada") }
                 if SessionAsk.isSession(key: key) { return ProposalLine(id: index, kind: .other, title: novaActionLabel(action), detail: "Con su reloj en la pantalla de bloqueo") }
-                return ProposalLine(id: index, kind: .other, title: value, detail: Birthdays.read(value) == nil ? "Focus lo va a recordar" : "Focus te avisa antes y ese día")
-            case .toggleTask, .saveMemory, .forgetMemory, .remember, .unsupported: break
+                let before = NovaMemoryStore.shared.activeMemories.first { $0.key == key && $0.value != value }
+                return ProposalLine(id: index, kind: before == nil ? .other : .change, title: value,
+                                    detail: Birthdays.read(value) != nil ? "Focus te avisa antes y ese día" : before.map { "Antes: «\($0.value)»" } ?? "Focus lo va a recordar")
+            case .forgetMemory(let key):
+                if key == "__all__" { return ProposalLine(id: index, kind: .removal, title: "Todo lo que sé de ti", detail: "Después no se puede recuperar") }
+                if Birthdays.isBirthday(key: key), let person = Birthdays.people(for: key, in: birthdayBook).first {
+                    return ProposalLine(id: index, kind: .removal, title: "Cumpleaños de \(person.who)", detail: "Sale de tus cumpleaños")
+                }
+                // «Olvidar información guardada» no decía cuál: al aplicar ya era tarde.
+                let found = FocusMode.isMode(key: key) || Errands.isErrand(key: key) || Birthdays.isBirthday(key: key) ? [] : NovaMemoryStore.shared.matching(key)
+                guard let first = found.first, !FollowedTopics.isTopic(key: first.key) else { break }
+                return ProposalLine(id: index, kind: .removal, title: first.value, detail: found.count == 1 ? "Lo olvido" : "Olvido esto y \(found.count == 2 ? "un dato más" : "\(found.count - 1) datos más")")
+            case .toggleTask, .saveMemory, .remember, .unsupported: break
             }
             return ProposalLine(id: index, kind: .other, title: novaActionLabel(action))
         }
@@ -13014,7 +13047,7 @@ final class FocusDataStore: ObservableObject {
             before.novaPersonality != settings.novaPersonality || before.preferredName != settings.preferredName ||
             before.morningSummaryEnabled != settings.morningSummaryEnabled || before.dayNotesEnabled != settings.dayNotesEnabled ||
             before.morningSummaryMinutes != settings.morningSummaryMinutes || before.eventAlertStyle != settings.eventAlertStyle ||
-            before.writingHours != settings.writingHours {
+            before.writingHours != settings.writingHours || before.routeApp != settings.routeApp {
             resyncAllLocalNotifications()
         }
         return true

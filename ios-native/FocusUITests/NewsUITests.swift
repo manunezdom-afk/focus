@@ -510,6 +510,25 @@ final class NewsUITests: FocusUITestCase {
         shot("Avisos: los dos permisos")
     }
 
+    /// Dos lugares con el mismo nombre: el camino va al que se toca. «Probar» lleva a donde se elige un lugar y se parte.
+    func testTheWazeExample() {
+        launch(["--whats-new=141", "--whats-new-until=142", "--outside-apps=waze"])
+        XCTAssertTrue(element("news.waze").waitForExistence(timeout: 30), app.debugDescription)
+        shot("Waze: cuál")
+        let map = element("scene.waze.map")
+        for (index, street) in [(0, "Av. Brasil 240"), (1, "Av. Argentina 51"), (0, "Av. Brasil 240")] {
+            if index != 0 || option("scene.waze", 1).isSelected { option("scene.waze", index).tap() }
+            let drawn = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value CONTAINS %@", street), object: map)
+            XCTAssertEqual(XCTWaiter.wait(for: [drawn], timeout: 20), .completed, app.debugDescription)
+            XCTAssertTrue(option("scene.waze", index).isSelected)
+            Thread.sleep(forTimeInterval: 1.4)
+            shot("Waze: \(street)")
+        }
+        element("news.try").tap()
+        XCTAssertTrue(element("routes.go").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Waze: probarlo")
+    }
+
     /// El camino se dibuja solo la primera vez, y de nuevo con cada app que se toca.
     func testTheRoutesExample() {
         launch(["--whats-new=133", "--whats-new-until=134"])

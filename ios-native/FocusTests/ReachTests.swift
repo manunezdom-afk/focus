@@ -120,7 +120,8 @@ final class ReachTests: XCTestCase {
         switch door {
         case nil: return "nada"
         case .reach(let reach)?: return show(reach)
-        case .route(let place, let app)?: return "ir \(place)" + (app.map { " [\($0)]" } ?? "")
+        case .route(let place, let app, let mode)?: return "ir \(place)" + (app.map { " [\($0)]" } ?? "") + (mode.map { " (\($0))" } ?? "")
+        case .next(let app)?: return "lo que sigue" + (app.map { " [\($0)]" } ?? "")
         case .page(let page)?: return page.rawValue
         case .wish(let wish)?: return "\(wish)"
         }
@@ -140,7 +141,7 @@ final class ReachTests: XCTestCase {
             ("Conecta mi calendario", "calendar"), ("sincroniza mi calendario del iPhone", "calendar"), ("¿cómo conecto Outlook?", "calendar"), ("conecta Google Calendar", "calendar"), ("conecta mi cuenta de Google", "calendar"), ("conecta mi cuenta de Notion", "notion"), ("conecta mis recordatorios", "reminders"), ("conecta Todoist", "todoist"),
             ("¿te conectas con Notion?", "notion"), ("vincula Notion con Focus", "notion"), ("¿te puedes conectar con Canvas?", "school"), ("¿cómo uso lo de Moodle?", "school"), ("¿cómo uso Waze en Focus?", "routes"), ("¿cómo uso lo de Waze?", "routes"),
             ("conecta WhatsApp", "reach"), ("¿con lo de WhatsApp qué hago?", "nada"), ("conecta otras apps", "connections"), ("¿cómo conecto mis apps?", "connections"),
-            ("Conecta Gmail", "nada"), ("¿cómo funciona Notion?", "nada"), ("¿cómo uso Uber?", "nada"), ("abre Waze", "nada"), ("busca en Google", "nada"), ("abre Google", "nada"), ("crear cuenta de Google", "nada"), ("conecta la impresora", "nada"), ("activa los recordatorios", "nada"), ("activa mi calendario", "nada"),
+            ("Conecta Gmail", "nada"), ("¿cómo funciona Notion?", "nada"), ("¿cómo uso Uber?", "nada"), ("abre Waze", "lo que sigue [waze]"), ("busca en Google", "nada"), ("abre Google", "nada"), ("crear cuenta de Google", "nada"), ("conecta la impresora", "nada"), ("activa los recordatorios", "nada"), ("activa mi calendario", "nada"),
             ("¿qué es Canvas?", "nada"), ("entrega en Canvas", "nada"), ("revisar Canvas", "nada"), ("¿dónde está mi calendario?", "nada"), ("conéctame con Ana", "nada"), ("Conectar el módem", "nada"),
         ] { XCTAssertEqual(told(AppDoor(text)), page, text) }
     }
@@ -169,7 +170,7 @@ final class ReachTests: XCTestCase {
             ("Llévame al dentista", "ir el dentista"), ("¿Cómo llego a la clínica?", "ir la clínica"), ("Cómo llego a la casa de Ana", "ir la casa de Ana"), ("abre Waze para ir a la oficina", "ir la oficina [waze]"), ("Pídeme un Uber a la casa", "ir la casa [uber]"),
             ("pide un uber para el aeropuerto", "ir el aeropuerto [uber]"), ("Llévame a Valdivia en Waze", "ir Valdivia [waze]"), ("¿Cómo llego a Plaza Ñuñoa con Google Maps?", "ir Plaza Ñuñoa [google]"), ("¿Cómo llego a fin de mes?", "nada"), ("¿Cómo llego a tiempo?", "nada"),
             ("¿Cómo llego a un acuerdo con Diego?", "nada"), ("¿cómo llegar a ser médico?", "nada"), ("pide un uber para las 8", "nada"), ("Ruta al aeropuerto", "ir el aeropuerto"), ("Camino a la reunión", "ir la reunión"), ("Llévame a la casa a las 8", "nada"),
-            ("Abre Google Maps", "nada"), ("Llévame el paraguas", "nada"), ("¿cómo llego a la reunión de mañana?", "ir la reunión de mañana"), ("Necesito un Uber para ir al teatro", "ir el teatro [uber]"), ("Uber a la casa", "nada"), ("llama un uber a la casa", "ir la casa [uber]"),
+            ("Abre Google Maps", "lo que sigue [google]"), ("Llévame el paraguas", "nada"), ("¿cómo llego a la reunión de mañana?", "ir la reunión de mañana"), ("Necesito un Uber para ir al teatro", "ir el teatro [uber]"), ("Uber a la casa", "nada"), ("llama un uber a la casa", "ir la casa [uber]"),
             ("¿Cómo se llega al Museo Artequín?", "ir el Museo Artequín"), ("¿cómo llego a la meta?", "nada"), ("Llévame a dormir temprano", "nada"), ("abre mapas para ir al hospital", "ir el hospital [maps]"),
         ] { XCTAssertEqual(told(AppDoor(text)), door, text) }
     }
@@ -183,17 +184,30 @@ final class ReachTests: XCTestCase {
         XCTAssertEqual(store.takeDoor(AppDoor("abre Waze para ir al supermercado")!), "Te abro el camino al supermercado en Waze.")
         XCTAssertEqual(store.takeDoor(AppDoor("Pídeme un Uber al aeropuerto")!), "Uber no está en este iPhone. ¿Con qué app quieres llegar al aeropuerto?")
         store.doorAsked = nil
-        XCTAssertEqual(store.takeDoor(AppDoor("Llévame a mi casa")!), "Todavía no sé dónde queda tu casa. Guarda ese lugar en Ajustes › «Tus lugares» y te abro el camino.")
-        XCTAssertEqual(store.takeDoor(AppDoor("Llévame al dentista")!), "Todavía no sé dónde queda el dentista. Ponle el lugar en tu agenda, o dime la dirección: «llévame a…».")
-        XCTAssertNil(store.doorAsked, "No abre un mapa vacío")
+        // Lo que solo sabe la persona se le pregunta ahí mismo. Antes la mandaba a guardarlo en otra parte.
+        XCTAssertEqual(store.takeDoor(AppDoor("Llévame a mi casa")!), "¿Dónde queda tu casa? Lo eliges una vez, y la próxima voy directo.")
+        XCTAssertEqual(store.doorAsked, .route("mi casa", nil))
+        XCTAssertEqual(store.takeDoor(AppDoor("Llévame al dentista")!), "¿Dónde queda el dentista? Lo eliges una vez, y la próxima voy directo.")
+        XCTAssertEqual(store.takeDoor(AppDoor("Llévame a otro Jumbo")!), "¿A cuál vas? Elígelo y te abro el camino.")
     }
 
     func testAPlaceIsReadFromTheAgendaFirst() {
         let store = makeStore(), start = NovaResponder.referenceNow.addingTimeInterval(3 * 3600)
         store.addEvent(FocusEvent(title: "Dentista", startTime: start, endTime: start.addingTimeInterval(3600), section: .personal, location: "Clínica del Parque"))
-        XCTAssertEqual(store.destination(said: "el dentista")?.name, "Clínica del Parque")
-        XCTAssertEqual(store.destination(said: "el aeropuerto")?.name, "Aeropuerto")
-        XCTAssertNil(store.destination(said: "la reunión de mañana"), "No dice dónde: no hay nada que abrir")
+        XCTAssertEqual(store.way(said: "el dentista"), .to(Destination("Clínica del Parque")))
+        XCTAssertEqual(store.way(said: "el aeropuerto"), .to(Destination("Aeropuerto")))
+        XCTAssertEqual(store.way(said: "la oficina de Diego"), .to(Destination("la oficina de Diego")), "Se pregunta dónde queda")
+        // Está en su agenda y ahí no dice dónde: se pregunta, y queda anotado en ella.
+        let meeting = FocusEvent(title: "Reunión de curso", startTime: start.addingTimeInterval(7200), endTime: nil, section: .personal)
+        store.addEvent(meeting)
+        guard case .unsaid(let event) = store.way(said: "la reunión de curso") else { return XCTFail("\(store.way(said: "la reunión de curso"))") }
+        XCTAssertEqual(event.id, meeting.id)
+        XCTAssertEqual(store.takeDoor(AppDoor("Llévame a la reunión de curso")!), "En tu agenda no dice dónde es «Reunión de curso». Elige el lugar y te abro el camino.")
+        let there = store.note(.init(name: "Sede Norte", address: "Calle Larga 45, La Serena", latitude: -29.9, longitude: -71.2), on: event)
+        XCTAssertEqual(there.name, "Sede Norte, Calle Larga 45, La Serena")
+        XCTAssertEqual(store.events.first { $0.id == meeting.id }?.location, "Sede Norte, Calle Larga 45, La Serena")
+        guard case .to(let known) = store.way(said: "la reunión de curso") else { return XCTFail() }
+        XCTAssertEqual(known.point, "-29.900000,-71.200000", "La próxima vez va directo")
     }
 
     // MARK: Lo que se deja escrito

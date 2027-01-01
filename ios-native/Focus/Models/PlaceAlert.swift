@@ -66,6 +66,21 @@ struct PlannedPlaceAlert: Equatable {
     }
 }
 
+/// Dónde queda algo que tiene nombre y no es suyo: «Jumbo», «Clínica del Parque». Lo eligió una vez, entre los que mostró el mapa.
+struct KnownPoint: Codable, Equatable {
+    /// Como lo dijo.
+    var name: String
+    var address: String?
+    var latitude: Double
+    var longitude: Double
+
+    /// El que quedó escrito en una actividad trae también su dirección, que va debajo.
+    var shortName: String {
+        guard let address, name.hasSuffix(", " + address) else { return name }
+        return String(name.dropLast(address.count + 2))
+    }
+}
+
 /// Los lugares y los avisos de esta cuenta en este iPhone.
 struct PlaceBook: Codable, Equatable {
     /// iOS sigue veinte lugares por app como mucho: quedan unos de sobra.
@@ -77,6 +92,11 @@ struct PlaceBook: Codable, Equatable {
     var alerts: [PlaceAlert] = []
     /// El iPhone que los tiene en su lista de avisos.
     var phone: String?
+    /// Los que ya eligió para «Cómo llegar», el último al final.
+    var known: [KnownPoint]?
+    /// «Casa» y «Trabajo», si dijo que Waze ya sabe dónde quedan.
+    var inWaze: [String]?
+    static let mostKnown = 60
 
     /// Con una copia de seguridad en otro iPhone hay que ponerlos de nuevo: ese nunca los tuvo.
     func on(_ phone: String?) -> PlaceBook {
@@ -92,6 +112,20 @@ struct PlaceBook: Codable, Equatable {
         return places.first { PlaceName.key($0.name) == key }
     }
     func alert(of taskID: UUID) -> PlaceAlert? { alerts.first { $0.taskID == taskID } }
+    func point(of place: String) -> KnownPoint? {
+        let key = Self.key(place)
+        return known?.last { Self.key($0.name) == key }
+    }
+    mutating func remember(_ point: KnownPoint) {
+        forget(point.name)
+        known = ((known ?? []) + [point]).suffix(Self.mostKnown)
+    }
+    mutating func forget(_ place: String) {
+        let key = Self.key(place)
+        known = known?.filter { Self.key($0.name) != key }
+    }
+    /// «Llévame al Jumbo» y «Jumbo», escrito en una actividad, son el mismo.
+    private static func key(_ place: String) -> String { PlaceName.key(place).replacingOccurrences(of: #"^(?:el|la|los|las) "#, with: "", options: .regularExpression) }
 
     /// Reemplaza al que tuviera esa tarea. Cambiar el lugar o el momento lo deja como nuevo.
     mutating func set(_ alert: PlaceAlert) {
@@ -225,7 +259,7 @@ enum PlaceName {
         return !own.contains(first) && !["pieza", "obra", "sala", "bodega", "parcela", "local", "negocio", "taller", "empresa", "sede"].contains(first)
     }
 
-    private static func isCommon(_ word: String) -> Bool {
+    static func isCommon(_ word: String) -> Bool {
         let plain = AboutMe.fold(word).trimmingCharacters(in: .punctuationCharacters)
         return feminine.contains(plain) || masculine.contains(plain) || same.contains { $0.words.contains(plain) }
     }

@@ -78,15 +78,17 @@ final class DayCompanionUITests: FocusUITestCase {
     /// La primera vez pregunta con qué app; después, un toque basta. Con otra app, dejándolo apretado.
     func testAPlaceOpensTheWayInTheChosenApp() {
         launch(["--home-preview=place", "--outside-apps=waze,comgooglemaps,uber"])
-        let place = app.buttons["event.route"].firstMatch.waitForExistence(timeout: 30) ? app.buttons["event.route"].firstMatch : app.buttons["Cómo llegar a Clínica Santa María"].firstMatch
-        XCTAssertTrue(place.waitForExistence(timeout: 20), app.debugDescription)
+        // Antes de elegir con cuál dice «Cómo llegar»; después, «Ir con Waze».
+        let place = app.buttons.matching(NSPredicate(format: "label ENDSWITH 'a Clínica Santa María'")).firstMatch
+        XCTAssertTrue(place.waitForExistence(timeout: 30), app.debugDescription)
         screenshot("El lugar se toca")
         revealed(place).tap()
         let waze = app.buttons["Waze"].firstMatch
         XCTAssertTrue(waze.waitForExistence(timeout: 20), app.debugDescription)
         screenshot("Con qué app")
         waze.tap()
-        opened("waze.com/ul?q=Cl%C3%ADnica%20Santa%20Mar%C3%ADa")
+        // Con el punto exacto: Waze parte a navegar. Con las palabras solo buscaba.
+        opened("waze://?ll=-33.045800,-71.619700&navigate=yes")
         // Ya sabe cuál.
         place.press(forDuration: 1.2)
         let uber = app.buttons["Ir con Uber"].firstMatch
@@ -96,7 +98,7 @@ final class DayCompanionUITests: FocusUITestCase {
         opened("uber://?action=setPickup")
         XCTAssertTrue(app.buttons["Ir con Uber"].firstMatch.waitForNonExistence(timeout: 10))
         place.tap()
-        opened("waze.com/ul?q=")
+        opened("waze://?ll=")
         XCTAssertFalse(app.buttons["Google Maps"].exists)
         // En Agenda se toca igual, y en Ajustes se cambia.
         openTab("Agenda", in: app)
@@ -107,6 +109,128 @@ final class DayCompanionUITests: FocusUITestCase {
         XCTAssertTrue(reveal("settings.route").isHittable)
         XCTAssertTrue(element("settings.route").label.contains("Waze") || (element("settings.route").value as? String)?.contains("Waze") == true, app.debugDescription)
         screenshot("Con qué app, en Ajustes")
+    }
+
+    private func say(_ text: String) {
+        let input = element("capture.input")
+        XCTAssertTrue(input.waitForExistence(timeout: 30), app.debugDescription)
+        openKeyboard(in: input)
+        input.typeText(text)
+        element("capture.send").tap()
+    }
+
+    /// Hay varios con ese nombre: se pregunta cuál, y la próxima vez va directo. Lo que solo sabe la persona, también, ahí mismo.
+    func testWazeAsksOnceAndThenGoesStraight() {
+        launch(["--home-preview=three", "--outside-apps=waze", "--notices-stay"])
+        say("Llévame al Jumbo")
+        let waze = app.buttons["Waze"].firstMatch
+        XCTAssertTrue(waze.waitForExistence(timeout: 20), app.debugDescription)
+        waze.tap()
+        XCTAssertTrue(app.buttons["where.result.1"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(app.staticTexts["¿A cuál vas?"].exists, app.debugDescription)
+        screenshot("A cuál vas")
+        app.buttons["where.result.1"].tap()
+        opened("waze://?ll=-33.026200,-71.639100&navigate=yes")
+        // «La oficina» no está en el mapa: se pregunta dónde queda, o se usa la que Waze ya tiene.
+        say("Abre Waze para ir a la oficina")
+        XCTAssertTrue(app.buttons["where.waze"].waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Dónde queda la oficina")
+        app.buttons["where.waze"].tap()
+        opened("waze://?favorite=work&navigate=yes")
+        // Ya sabe cuál: no vuelve a preguntar.
+        say("Llévame al Jumbo")
+        opened("waze://?ll=-33.026200,-71.639100&navigate=yes")
+        XCTAssertFalse(app.buttons["where.cancel"].exists)
+        say("Llévame a otro Jumbo")
+        XCTAssertTrue(app.buttons["where.result.2"].waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["where.result.0"].tap()
+        opened("waze://?ll=-33.047700,-71.602100&navigate=yes")
+    }
+
+    /// Mientras se escribe el lugar, el mapa propone cuál es: elegirlo deja el camino listo. Y «Elegir otro lugar», si no era.
+    func testThePlaceIsChosenWhileWritingTheActivity() {
+        launch(["--home-preview=place", "--outside-apps=waze"])
+        openTab("Agenda", in: app)
+        element("event.new").tap()
+        let title = element("event.title")
+        XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
+        openKeyboard(in: title)
+        title.typeText("Compras del mes")
+        for _ in 1...5 where !element("event.location").exists || !element("event.location").isHittable { app.swipeUp(velocity: .slow) }
+        let place = element("event.location")
+        openKeyboard(in: place)
+        place.typeText("Jumbo")
+        let second = app.buttons["event.location.result.1"].firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("El mapa propone el lugar")
+        if !second.isHittable { app.swipeUp(velocity: .slow) }
+        second.tap()
+        XCTAssertEqual(place.value as? String, "Jumbo, Gran Avenida 675, Valparaíso")
+        screenshot("El lugar elegido")
+        element("event.save").tap()
+        XCTAssertTrue(element("event.title").waitForNonExistence(timeout: 20), app.debugDescription)
+        // Ya se sabe cuál es: al tocarlo, Waze parte hacia él sin preguntar nada.
+        let route = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Cómo llegar a Jumbo'")).firstMatch
+        XCTAssertTrue(route.waitForExistence(timeout: 20), app.debugDescription)
+        for _ in 1...5 where !route.isHittable || route.frame.maxY > element("capture.input").frame.minY { app.swipeUp(velocity: .slow) }
+        screenshot("El lugar en la agenda")
+        route.tap()
+        let waze = app.buttons["Waze"].firstMatch
+        XCTAssertTrue(waze.waitForExistence(timeout: 20), app.debugDescription)
+        waze.tap()
+        openTab("Hoy", in: app)
+        opened("waze://?ll=-33.026200,-71.639100&navigate=yes")
+    }
+
+    /// Ajustes › Conexiones › Cómo llegar: se prueba ahí mismo.
+    func testGoingSomewhereNowFromItsPage() {
+        launch(["--home-preview=three", "--outside-apps=waze"])
+        openSettings("settings.connections", in: app)
+        openRow("connections.routes", in: app)
+        screenshot("Cómo llegar")
+        element("routes.go").tap()
+        let waze = app.buttons["Waze"].firstMatch
+        XCTAssertTrue(waze.waitForExistence(timeout: 20), app.debugDescription)
+        waze.tap()
+        let query = app.textFields["where.query"].firstMatch
+        XCTAssertTrue(query.waitForExistence(timeout: 20), app.debugDescription)
+        openKeyboard(in: query)
+        query.typeText("Café Turri")
+        XCTAssertTrue(app.buttons["where.result.0"].waitForExistence(timeout: 20), app.debugDescription)
+        screenshot("Ir a un lugar ahora")
+        app.buttons["where.result.0"].tap()
+        XCTAssertTrue(query.waitForNonExistence(timeout: 20), app.debugDescription)
+        screenshot("Cómo llegar, con Waze elegido")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Conexiones"].waitForExistence(timeout: 20), app.debugDescription)
+        backToSettings(in: app)
+        element("settings.close").tap()
+        opened("waze://?ll=-33.045800,-71.619700&navigate=yes")
+    }
+
+    /// La falla que mandó el dueño (01-01-2027): «borra a … de todo» contestaba que no podía. Se ve qué se va, y se va al aplicar.
+    func testSomeoneLeavesEverything() {
+        launch(["--home-preview=person", "--notices-stay"])
+        say("borra a ana de todo")
+        openConversation(in: app)
+        let plan = element("nova.proposal"), confirm = app.buttons["nova.confirm"].firstMatch
+        XCTAssertTrue(plan.waitForExistence(timeout: 20), app.debugDescription)
+        func line(_ text: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch }
+        for text in ["Llamar a Ana", "Café con Ana", "Cena con Diego", "Ana es tu prima"] { XCTAssertTrue(line(text).exists, "\(text)\n\(app.debugDescription)") }
+        XCTAssertFalse(line("Comprar pan").exists)
+        screenshot("Qué se va")
+        for _ in 1...5 where !confirm.isHittable { app.swipeUp(velocity: .slow) }
+        screenshot("Qué se va, abajo")
+        confirm.tap()
+        XCTAssertTrue(confirm.waitForNonExistence(timeout: 20), app.debugDescription)
+        screenshot("Ya no está")
+        openTab("Tareas", in: app)
+        XCTAssertTrue(line("Comprar pan").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(line("Llamar a Ana").exists, app.debugDescription)
+        openTab("Agenda", in: app)
+        XCTAssertTrue(line("Cena con Diego").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(line("Café con Ana").exists, app.debugDescription)
+        screenshot("La agenda sin ella")
     }
 
     /// El número se elige una vez, y desde ahí un toque llama o abre WhatsApp. También pidiéndolo.

@@ -10,12 +10,14 @@ final class TravelTimes {
     /// Volver a abrir la app un rato después repite la pregunta: el tráfico cambia.
     static let freshFor: TimeInterval = 10 * 60
     private var places: [String: MKMapItem] = [:]
+    private var located: [String: PlaceFinder.Found] = [:]
 
     private init() {}
 
     /// Los viajes de lo que viene. Los que siguen frescos se conservan; el que no se pudo calcular
     /// ahora se queda con lo último que se supo, si todavía es para esa hora y ese lugar.
-    func trips(for events: [FocusEvent], among agenda: [FocusEvent], mode: TravelMode, known: [Trip], now: Date) async -> [Trip] {
+    /// `points`: los lugares que la persona ya eligió. El tiempo es hasta ahí, no hasta otro con el mismo nombre.
+    func trips(for events: [FocusEvent], among agenda: [FocusEvent], mode: TravelMode, known: [Trip], points: [String: Destination] = [:], now: Date) async -> [Trip] {
         #if DEBUG
         if let minutes = Self.preview {
             return events.map { Trip(eventID: $0.id, start: $0.startTime, place: $0.placeLabel ?? "", found: $0.placeLabel ?? "", seconds: TimeInterval(minutes * 60), mode: mode, checkedAt: now) }
@@ -35,15 +37,21 @@ final class TravelTimes {
                 if let before { result.append(before) }
                 continue
             }
-            if let trip = await trip(to: event, from: from, near: here, mode: mode, now: now) { result.append(trip) } else if let before { result.append(before) }
+            if let trip = await trip(to: event, from: from, near: here, mode: mode, points: points, now: now) { result.append(trip) } else if let before { result.append(before) }
         }
         return result
     }
 
-    private func trip(to event: FocusEvent, from origin: String?, near here: CLLocation, mode: TravelMode, now: Date) async -> Trip? {
-        guard let place = event.placeLabel, let destination = await find(place, near: here) else { return nil }
+    private func trip(to event: FocusEvent, from origin: String?, near here: CLLocation, mode: TravelMode, points: [String: Destination], now: Date) async -> Trip? {
+        func item(_ place: String) async -> MKMapItem? {
+            guard let known = points[place], let latitude = known.latitude, let longitude = known.longitude else { return await find(place, near: here) }
+            let item = MKMapItem(placemark: MKPlacemark(coordinate: CLLocationCoordinate2D(latitude: latitude, longitude: longitude)))
+            item.name = place
+            return item
+        }
+        guard let place = event.placeLabel, let destination = await item(place) else { return nil }
         var start = MKMapItem(placemark: MKPlacemark(coordinate: here.coordinate)), from: String?
-        if let origin, let item = await find(origin, near: here) { start = item; from = origin }
+        if let origin, let item = await item(origin) { start = item; from = origin }
         // Sin transporte público en la zona, Apple no contesta: se da el tiempo en auto, y se dice.
         for way in mode == .transit ? [TravelMode.transit, .driving] : [mode] {
             guard let seconds = await seconds(from: start, to: destination, mode: way, arriving: event.startTime), seconds <= LeaveTime.longest else { continue }
@@ -63,13 +71,11 @@ final class TravelTimes {
 
     /// El lugar en el mapa, cerca de donde está. Si lo que aparece no se parece a lo que se buscó,
     /// es mejor no decir nada que mandar a la persona a otra parte.
-    private func find(_ place: String, near here: CLLocation?, city: String? = nil) async -> MKMapItem? {
+    private func find(_ place: String, near here: CLLocation) async -> MKMapItem? {
         if let found = places[place] { return found }
         let request = MKLocalSearch.Request()
         request.naturalLanguageQuery = place
-        if let here { request.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 60_000, longitudinalMeters: 60_000) }
-        // Sin saber dónde está, la ciudad en que vive evita el mismo nombre en otro país.
-        else if let city { request.naturalLanguageQuery = "\(place), \(city)" }
+        request.region = MKCoordinateRegion(center: here.coordinate, latitudinalMeters: 60_000, longitudinalMeters: 60_000)
         guard let items = try? await MKLocalSearch(request: request).start().mapItems else { return nil }
         let found = items.first { item in
             let mark = item.placemark
@@ -79,15 +85,22 @@ final class TravelTimes {
         return found
     }
 
-    /// Dónde queda, para las apps que no buscan por el nombre. No pide la ubicación. `nil`: no aparece, o lo que aparece no se parece.
-    func locate(_ place: Destination, city: String?) async -> Destination? {
-        guard place.point == nil else { return place }
-        #if DEBUG
-        if OutsideApps.preview != nil { return place.name.contains("Perdid") ? nil : Destination(place.name, latitude: -33.0458, longitude: -71.6197) }
-        #endif
-        guard let found = await find(place.address ?? place.name, near: await HomeCity.shared.whereabouts(), city: city) else { return nil }
-        let point = found.placemark.coordinate
-        return Destination(place.name, address: found.placemark.title, latitude: point.latitude, longitude: point.longitude)
+    /// Dónde queda, para las apps que parten a navegar con el punto. No pide la ubicación.
+    func locate(_ place: Destination, city: String?) async -> PlaceGuess {
+        let said = place.address ?? place.name
+        if let found = located[said] { return .sure(found) }
+        // Con el permiso ya dado, la primera vez el iPhone todavía no dice dónde está: sin eso, «Jumbo» sería cualquiera del país.
+        let nearest = LeaveTime.nearest(said), here = await HomeCity.shared.near(isNow: nearest != nil)
+        switch await PlaceFinder.look(for: LeaveTime.searched(said), city: city, limit: 25) {
+        case .results(let found):
+            let guess = PlaceGuess(found, for: said, here: here)
+            // «La farmacia más cercana»: ya dijo cuál. Mañana puede ser otra, así que no se guarda.
+            if nearest != nil, let here, case .unsure(let some) = guess, let first = some.first, first.distance(from: here) <= PlaceGuess.far { return .sure(first) }
+            if case .sure(let one) = guess, nearest == nil { located[said] = one }
+            return guess
+        case .offline: return .offline
+        default: return .nothing
+        }
     }
 
     #if DEBUG

@@ -459,10 +459,15 @@ extension FocusEvent {
         return shown.isEmpty ? nil : shown.joined(separator: " · ")
     }
 
-    /// El lugar que hace falta leer: «Cena en Casa Piedra» ya lo dice.
+    /// El lugar que hace falta leer: «Cena en Casa Piedra» ya lo dice. De una dirección entera, la calle: la región y el país sobran.
     var shownPlace: String? {
-        placeLabel.flatMap { AboutMe.fold(title).contains(AboutMe.fold($0)) ? nil : $0 }
+        guard var parts = placeLabel?.components(separatedBy: ", "), let first = parts.first else { return nil }
+        if AboutMe.fold(title).contains(AboutMe.fold(first)) { parts.removeFirst() }
+        return parts.isEmpty ? nil : parts.prefix(2).joined(separator: ", ")
     }
+
+    /// Hay que ir: tiene un lugar al que se llega, y no es una videollamada. Su aviso lleva el botón para ir.
+    var isAway: Bool { link?.service == nil && placeLabel.map { LeaveTime.isOnTheMap($0) || LeaveTime.isSomewhere($0) } == true }
 
     private static let callWords: Set<String> = [
         "reunión", "reunion", "meeting", "videollamada", "llamada", "online", "virtual", "en", "línea", "linea", "de", "por", "vía",

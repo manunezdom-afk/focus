@@ -42,6 +42,7 @@
 		D0A7697100000000000000A1 /* DayPlans.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7697100000000000000A2 /* DayPlans.swift */; };
 		D0A7693500000000000000A1 /* PlaceAlerts.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7693500000000000000A2 /* PlaceAlerts.swift */; };
 		D0A7698100000000000000A1 /* Routes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7698100000000000000A2 /* Routes.swift */; };
+		D0A7702300000000000000A1 /* LeavesAll.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7702300000000000000A2 /* LeavesAll.swift */; };
 		D0A7701700000000000000A1 /* OwnWishes.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7701700000000000000A2 /* OwnWishes.swift */; };
 		D0A7698500000000000000A1 /* Phones.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7698500000000000000A2 /* Phones.swift */; };
 		D0A7699000000000000000A1 /* LinkedCalendars.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7699000000000000000A2 /* LinkedCalendars.swift */; };
@@ -131,6 +132,7 @@
 		D0A763D400000000000000A1 /* ShortcutsHelpView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D400000000000000A2 /* ShortcutsHelpView.swift */; };
 		D0A763DC00000000000000A1 /* LeaveTimeViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763DC00000000000000A2 /* LeaveTimeViews.swift */; };
 		D0A7698000000000000000A1 /* RouteViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7698000000000000000A2 /* RouteViews.swift */; };
+		D0A7702200000000000000A1 /* WhereView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7702200000000000000A2 /* WhereView.swift */; };
 		D0A7698600000000000000A1 /* ReachViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7698600000000000000A2 /* ReachViews.swift */; };
 		D0A7694200000000000000A1 /* LateDayView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7694200000000000000A2 /* LateDayView.swift */; };
 		D0A7697200000000000000A1 /* DayPlanView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7697200000000000000A2 /* DayPlanView.swift */; };
@@ -176,6 +178,7 @@
 		D0A762B400000000000000A1 /* FreeTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A762B400000000000000A2 /* FreeTime.swift */; };
 		D0A7000156000000000000C1 /* ProposalPlan.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7000156000000000000C2 /* ProposalPlan.swift */; };
 		D0A763D900000000000000A1 /* LeaveTime.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D900000000000000A2 /* LeaveTime.swift */; };
+		D0D0A7702100000000000000A1 /* PlaceGuess.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7702100000000000000A2 /* PlaceGuess.swift */; };
 		D0A763E100000000000000A1 /* Goals.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763E100000000000000A2 /* Goals.swift */; };
 		7C1E5A2D9B3F4E60A1D2C3B4 /* HilanteInitiative.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C3B5 /* HilanteInitiative.swift */; };
 		7C1E5A2D9B3F4E60A1D2C3B6 /* HilanteInitiativeTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C3B7 /* HilanteInitiativeTests.swift */; };
@@ -350,6 +353,7 @@
 		D0A7697100000000000000A2 /* DayPlans.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayPlans.swift; sourceTree = "<group>"; };
 		D0A7693500000000000000A2 /* PlaceAlerts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceAlerts.swift; sourceTree = "<group>"; };
 		D0A7698100000000000000A2 /* Routes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Routes.swift; sourceTree = "<group>"; };
+		D0A7702300000000000000A2 /* LeavesAll.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeavesAll.swift; sourceTree = "<group>"; };
 		D0A7701700000000000000A2 /* OwnWishes.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OwnWishes.swift; sourceTree = "<group>"; };
 		D0A7698500000000000000A2 /* Phones.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Phones.swift; sourceTree = "<group>"; };
 		D0A7699000000000000000A2 /* LinkedCalendars.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LinkedCalendars.swift; sourceTree = "<group>"; };
@@ -440,6 +444,7 @@
 		D0A763D400000000000000A2 /* ShortcutsHelpView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShortcutsHelpView.swift; sourceTree = "<group>"; };
 		D0A763DC00000000000000A2 /* LeaveTimeViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeaveTimeViews.swift; sourceTree = "<group>"; };
 		D0A7698000000000000000A2 /* RouteViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RouteViews.swift; sourceTree = "<group>"; };
+		D0A7702200000000000000A2 /* WhereView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WhereView.swift; sourceTree = "<group>"; };
 		D0A7698600000000000000A2 /* ReachViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReachViews.swift; sourceTree = "<group>"; };
 		D0A7694200000000000000A2 /* LateDayView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LateDayView.swift; sourceTree = "<group>"; };
 		D0A7697200000000000000A2 /* DayPlanView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayPlanView.swift; sourceTree = "<group>"; };
@@ -484,6 +489,7 @@
 		D0A762B400000000000000A2 /* FreeTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FreeTime.swift; sourceTree = "<group>"; };
 		D0A7000156000000000000C2 /* ProposalPlan.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProposalPlan.swift; sourceTree = "<group>"; };
 		D0A763D900000000000000A2 /* LeaveTime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LeaveTime.swift; sourceTree = "<group>"; };
+		D0D0A7702100000000000000A2 /* PlaceGuess.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceGuess.swift; sourceTree = "<group>"; };
 		D0A763E100000000000000A2 /* Goals.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Goals.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C3B5 /* HilanteInitiative.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HilanteInitiative.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C3B7 /* HilanteInitiativeTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = HilanteInitiativeTests.swift; sourceTree = "<group>"; };
@@ -762,6 +768,7 @@
 				D0A763D400000000000000A2 /* ShortcutsHelpView.swift */,
 				D0A763DC00000000000000A2 /* LeaveTimeViews.swift */,
 				D0A7698000000000000000A2 /* RouteViews.swift */,
+				D0A7702200000000000000A2 /* WhereView.swift */,
 				D0A7698600000000000000A2 /* ReachViews.swift */,
 				D0A7694200000000000000A2 /* LateDayView.swift */,
 				D0A7697200000000000000A2 /* DayPlanView.swift */,
@@ -865,6 +872,7 @@
 				D0A762B400000000000000A2 /* FreeTime.swift */,
 				D0A7000156000000000000C2 /* ProposalPlan.swift */,
 				D0A763D900000000000000A2 /* LeaveTime.swift */,
+				D0D0A7702100000000000000A2 /* PlaceGuess.swift */,
 				D0A763E100000000000000A2 /* Goals.swift */,
 				7C1E5A2D9B3F4E60A1D2C3B5 /* HilanteInitiative.swift */,
 				7C1E5A2D9B3F4E60A1D2C4A1 /* FirstSteps.swift */,
@@ -938,6 +946,7 @@
 				D0A7697100000000000000A2 /* DayPlans.swift */,
 				D0A7693500000000000000A2 /* PlaceAlerts.swift */,
 				D0A7698100000000000000A2 /* Routes.swift */,
+				D0A7702300000000000000A2 /* LeavesAll.swift */,
 				D0A7701700000000000000A2 /* OwnWishes.swift */,
 				D0A7698500000000000000A2 /* Phones.swift */,
 				D0A7699000000000000000A2 /* LinkedCalendars.swift */,
@@ -1241,6 +1250,7 @@
 				D0A763D400000000000000A1 /* ShortcutsHelpView.swift in Sources */,
 				D0A763DC00000000000000A1 /* LeaveTimeViews.swift in Sources */,
 				D0A7698000000000000000A1 /* RouteViews.swift in Sources */,
+				D0A7702200000000000000A1 /* WhereView.swift in Sources */,
 				D0A7698600000000000000A1 /* ReachViews.swift in Sources */,
 				D0A7694200000000000000A1 /* LateDayView.swift in Sources */,
 				D0A7697200000000000000A1 /* DayPlanView.swift in Sources */,
@@ -1285,6 +1295,7 @@
 				D0A762B400000000000000A1 /* FreeTime.swift in Sources */,
 				D0A7000156000000000000C1 /* ProposalPlan.swift in Sources */,
 				D0A763D900000000000000A1 /* LeaveTime.swift in Sources */,
+				D0D0A7702100000000000000A1 /* PlaceGuess.swift in Sources */,
 				D0A763E100000000000000A1 /* Goals.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C3B4 /* HilanteInitiative.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4A0 /* FirstSteps.swift in Sources */,
@@ -1353,6 +1364,7 @@
 				D0A7697100000000000000A1 /* DayPlans.swift in Sources */,
 				D0A7693500000000000000A1 /* PlaceAlerts.swift in Sources */,
 				D0A7698100000000000000A1 /* Routes.swift in Sources */,
+				D0A7702300000000000000A1 /* LeavesAll.swift in Sources */,
 				D0A7701700000000000000A1 /* OwnWishes.swift in Sources */,
 				D0A7698500000000000000A1 /* Phones.swift in Sources */,
 				D0A7699000000000000000A1 /* LinkedCalendars.swift in Sources */,
@@ -1628,7 +1640,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 141;
+				CURRENT_PROJECT_VERSION = 142;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1661,7 +1673,7 @@
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				CODE_SIGN_ENTITLEMENTS = Focus/Focus.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 141;
+				CURRENT_PROJECT_VERSION = 142;
 				DEVELOPMENT_ASSET_PATHS = "";
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				ENABLE_PREVIEWS = YES;
@@ -1691,7 +1703,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 141;
+				CURRENT_PROJECT_VERSION = 142;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;
@@ -1717,7 +1729,7 @@
 			buildSettings = {
 				CODE_SIGN_ENTITLEMENTS = FocusWidget/FocusWidget.entitlements;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 141;
+				CURRENT_PROJECT_VERSION = 142;
 				DEVELOPMENT_TEAM = D8UM897B2T;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = FocusWidget/Info.plist;

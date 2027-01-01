@@ -614,6 +614,7 @@ struct NuevoEventoSheet: View {
     let onSave: (FocusEvent, FocusDataStore.EventSave) -> Bool
     @State private var title: String
     @State private var location: String
+    @State private var suggested: UUID?
     @State private var notes: String
     @State private var startTime: Date
     @State private var endTime: Date
@@ -778,11 +779,10 @@ struct NuevoEventoSheet: View {
                         guard original == nil, !sectionChosen else { return }
                         section = NovaResponder.guessSection(for: value) ?? .personal
                     }
-                    TextField("Ubicación o link (opcional)", text: $location)
-                        .accessibilityIdentifier("event.location")
+                    PlaceField(text: $location, last: $suggested)
                     if let original, original.location == location, let place = store.destination(of: original) {
                         RouteButton(place: place) {
-                            Label("Cómo llegar", systemImage: "arrow.triangle.turn.up.right.diamond").foregroundStyle(Theme.Colors.focusAccent)
+                            Label(store.routeWords, systemImage: RouteApp.symbol).foregroundStyle(Theme.Colors.focusAccent)
                                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                         }
                         .accessibilityIdentifier("event.location.route")
@@ -792,6 +792,7 @@ struct NuevoEventoSheet: View {
                         .accessibilityIdentifier("event.notes")
                 }
             }
+            .showsSuggestions(upTo: suggested)
             .scrollDismissesKeyboard(.immediately)
             .focusSheetTitle(original == nil ? "Nuevo evento" : "Editar evento")
             .toolbar {
@@ -808,6 +809,7 @@ struct NuevoEventoSheet: View {
         }
         // Un gesto hacia abajo cerraba la hoja y borraba lo escrito. «Cancelar» sigue cerrando.
         .interactiveDismissDisabled(hasChanges)
+        .opensRoutes()
         .alert("«\(original?.title ?? "")» se repite. ¿Qué cambio?", isPresented: $isAskingWhich) {
             Button("Solo este día") { finish(.alone) }.accessibilityIdentifier("event.save.one")
             Button("Este y los que siguen") { finish(following) }.accessibilityIdentifier("event.save.following")

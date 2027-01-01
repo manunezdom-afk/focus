@@ -38,7 +38,7 @@ final class DeepLinkInbox: ObservableObject {
         // Tocar una tarjeta de Focus es tocar ese aviso.
         if let alert = AlertLink(url) {
             let alerts = LocalNotificationService.shared
-            if alert.isTask { alerts.pendingTaskTap = .init(taskID: alert.id, owner: alert.owner) } else { alerts.pendingEventTap = .init(eventID: alert.id, owner: alert.owner) }
+            if alert.isTask { alerts.pendingTaskTap = .init(taskID: alert.id, owner: alert.owner) } else { alerts.pendingEventTap = .init(eventID: alert.id, owner: alert.owner, wantsRoute: alert.isRoute) }
             return
         }
         guard let link = WidgetBridge.Link(url: url) else { return }
@@ -358,7 +358,6 @@ struct MainTabView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var newsSeen = 0
     /// El camino que pidió desde un aviso.
-    @State private var route: RouteAsk?
 
     private var deskSight: FocusDataStore.DeskSight {
         guard nav.selectedTab == .nova, scenePhase == .active, !nav.showSettings, !nav.showNews else { return .away }
@@ -538,10 +537,10 @@ struct MainTabView: View {
             nav.openEvent(tap.eventID, events: isMine ? store.events + store.systemEvents : [])
             // «Cómo llegar» desde el aviso: Focus queda en ese día y se abre el camino. Si ya no tiene lugar, queda en el día.
             if tap.wantsRoute, isMine, let event = tap.eventID.flatMap({ (store.events + store.systemEvents).named($0) }), let place = store.destination(of: event) {
-                route = RouteAsk(place: place, mode: store.trip(to: event)?.mode)
+                RouteDesk.shared.ask = RouteAsk(place: place, mode: store.trip(to: event)?.mode)
             }
         }
-        .opensRoute($route)
+        .opensRoutes()
         .opensReach()
         // «Llamar» o «Escribir» desde el aviso.
         .onChange(of: notificationService.pendingReach, initial: true) { _, tap in
@@ -555,9 +554,18 @@ struct MainTabView: View {
             store.doorAsked = nil
             switch door {
             case .reach(let who): ReachDesk.shared.ask = ReachAsk(who: who.who, number: who.number, means: store.usualMeans(for: who))
-            case .route(let place, let app):
-                guard let there = store.destination(said: place) else { return }
-                route = RouteAsk(place: there, app: app.flatMap { OutsideApps.shared.routes.contains($0) ? $0 : nil })
+            case .route(let place, let app, let mode):
+                let app = store.app(app.flatMap { OutsideApps.shared.routes.contains($0) ? $0 : nil }, for: mode)
+                let another = FocusDataStore.another(place)
+                switch store.way(said: another ?? place) {
+                case .to(let there): RouteDesk.shared.ask = RouteAsk(place: there, mode: mode, app: app, isWrong: another != nil)
+                case .unsaid(let event): RouteDesk.shared.ask = RouteAsk(place: Destination(event.title), mode: mode, app: app, event: event)
+                }
+            case .next(let app):
+                let using = app.flatMap { OutsideApps.shared.routes.contains($0) ? $0 : nil } ?? store.routeApp
+                if let next = store.nextStop() { RouteDesk.shared.ask = RouteAsk(place: next.place, app: using) }
+                else if app == nil { RouteDesk.shared.ask = RouteAsk(place: Destination(""), app: using) }
+                else if let front = (using ?? .maps).front { Task { await OutsideApps.shared.open(front) } }
             case .page(let page): nav.openSettings(page)
             // Ya quedó cambiado al decirlo: no hay nada que abrir.
             case .wish: break

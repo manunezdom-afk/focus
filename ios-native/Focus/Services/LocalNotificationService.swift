@@ -69,7 +69,7 @@ enum FocusAlerts {
 
     /// Los botones de cada tipo de aviso. Abren Focus solo el «sí» a lo que ofrece, porque ahí se lee lo que contesta, y los que pasan de
     /// largo a otra app: «Cómo llegar», «Llamar» y «Escribir».
-    static func categories() -> Set<UNNotificationCategory> {
+    static func categories(route words: String = "Cómo llegar") -> Set<UNNotificationCategory> {
         func action(_ id: String, _ title: String, _ symbol: String) -> UNNotificationAction {
             UNNotificationAction(identifier: id, title: title, options: [],
                                  icon: UNNotificationActionIcon(systemImageName: symbol))
@@ -78,7 +78,7 @@ enum FocusAlerts {
         let later = action(snoozeLongAction, "Posponer 1 hora", "clock.arrow.circlepath")
         let opinions = [action(moreLikeThisAction, "Más así", "hand.thumbsup"), action(lessLikeThisAction, "Menos así", "hand.thumbsdown")]
         let yes = UNNotificationAction(identifier: yesAction, title: DayNote.yes, options: .foreground, icon: UNNotificationActionIcon(systemImageName: "checkmark"))
-        let route = UNNotificationAction(identifier: routeAction, title: "Cómo llegar", options: .foreground,
+        let route = UNNotificationAction(identifier: routeAction, title: words, options: .foreground,
                                          icon: UNNotificationActionIcon(systemImageName: "arrow.triangle.turn.up.right.diamond"))
         let done = action(doneAction, "Listo", "checkmark.circle"), made = action(doneAction, "Hecho", "checkmark.circle")
         let reaching = [Reach.Way.call, .write].flatMap { way in
@@ -173,7 +173,7 @@ enum FocusAlerts {
             section: event.section, isReminder: event.isReminder == true, style: style,
             name: PersonalGreeting.preferred(name), note: note?.isEmpty == false ? note : nil,
             location: place?.isEmpty == false ? place : nil, isAlarm: event.alarm == true,
-            isAway: event.link?.service == nil && place.map(LeaveTime.isOnTheMap) == true, canBeDone: AlertCard.canBeDone(event)
+            isAway: event.isAway, canBeDone: AlertCard.canBeDone(event)
         )
     }
 
@@ -534,7 +534,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let eventID: UUID?
         let owner: String?
         var isBirthday = false
-        /// Tocó «Cómo llegar».
+        /// Tocó «Cómo llegar», o el aviso de que es hora de salir.
         var wantsRoute = false
     }
     @Published var pendingEventTap: EventTap?
@@ -581,6 +581,14 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let center = UNUserNotificationCenter.current()
         center.delegate = self
         center.setNotificationCategories(FocusAlerts.categories())
+    }
+
+    private var routeWords = "Cómo llegar"
+    /// El botón dice con qué app va: «Ir con Waze».
+    func nameRoute(_ words: String) {
+        guard words != routeWords else { return }
+        routeWords = words
+        UNUserNotificationCenter.current().setNotificationCategories(FocusAlerts.categories(route: words))
     }
 
     // MARK: - Identifier convention
@@ -1231,8 +1239,10 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             completionHandler()
             return
         }
+        // «Es hora de salir» ya dice que se toca para ir: abre el camino, sin dejarlo apretado para buscar el botón.
+        let asked = response.notification.request.identifier
         let tap = EventTap(eventID: (info["eventId"] as? String).flatMap(UUID.init(uuidString:)), owner: info["owner"] as? String,
-                           isBirthday: response.notification.request.identifier.hasPrefix(BirthdayAlert.identifierPrefix))
+                           isBirthday: asked.hasPrefix(BirthdayAlert.identifierPrefix), wantsRoute: asked.hasPrefix(LeaveAlert.identifierPrefix))
         Task { @MainActor in self.pendingEventTap = tap }
         completionHandler()
     }

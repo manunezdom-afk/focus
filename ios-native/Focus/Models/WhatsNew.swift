@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 142, features: [.waze], note: "Si me pides «borra a Ana de todo», te muestro dónde está (agenda, tareas y lo que sé de ella) y lo borro de una vez."),
         Release(build: 141, features: [.manner, .hours, .portrait], note: "«Vacaciones, pruebas o calma» se elige con un toque: el fin de semana, una semana o lo que dure tu viaje."),
         Release(build: 140, features: [.alerts], note: "Cuando el iPhone pregunte por las actividades de Focus, toca «Permitir» y después «Permitir siempre»: así llegan de esta forma."),
         Release(build: 139, features: [.apps], note: "En Ajustes › «Qué puede hacer Focus» está todo por temas, con un ejemplo para tocar. Y conectar Salud es más claro."),
@@ -104,11 +105,12 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case manner, hours, portrait, alerts, apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case waze, manner, hours, portrait, alerts, apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .waze: return "Waze, directo al lugar"
             case .manner: return "Te hablo a tu manera"
             case .hours: return "Te escribo solo a tus horas"
             case .portrait: return "Así te veo yo"
@@ -154,6 +156,7 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .waze: return "Toca el lugar de una actividad y Waze parte navegando, sin que busques nada. Si hay varios con ese nombre, te pregunto cuál una sola vez. O escríbeme «llévame al Café Central»."
             case .manner: return "Además del tono, eliges cuánto me extiendo y agregas lo que quieras: con humor, sin exclamaciones. O escríbeme «respóndeme más corto» y lo cambio."
             case .hours: return "Elige desde y hasta qué hora te escribo, y si dejo libres sábado y domingo. O dime «no me escribas después de las 9». Tus recordatorios y alarmas llegan igual."
             case .portrait: return "En «Lo que sabe de ti» leo de corrido lo que me has contado y te digo para qué me sirve. Lo que no sea así, lo corriges o lo borras ahí mismo."
@@ -207,6 +210,7 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .waze: return "location"
             case .manner: return "quote.bubble"
             case .hours: return "clock"
             case .portrait: return "person.text.rectangle"
@@ -253,6 +257,7 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .waze: return "Toca el otro"
             case .manner: return "Pide otra cosa"
             case .hours: return "Toca otro horario"
             case .portrait: return "Toca un dato"
@@ -297,7 +302,7 @@ enum WhatsNew {
         enum Place { case page, focusTab, session, lateDay, dayPlan, settings }
         var place: Place? {
             switch self {
-            case .manner, .hours, .portrait, .alerts, .apps, .rest, .school, .music, .routes, .reach, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
+            case .waze, .manner, .hours, .portrait, .alerts, .apps, .rest, .school, .music, .routes, .reach, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .desk: return .focusTab
             case .session: return .session
             case .late: return .lateDay

@@ -25,7 +25,7 @@ struct AlertCard: Equatable {
 
     /// Una actividad: hasta cuándo, si se sabe, y el botón, si es algo que hace la persona.
     static func state(_ event: FocusEvent) -> State {
-        State(now: WidgetFeed.activity(event), done: canBeDone(event) ? DoneWord.of(event.title) : nil)
+        State(now: WidgetFeed.activity(event), done: canBeDone(event) ? DoneWord.of(event.title) : nil, isAway: event.isAway ? true : nil)
     }
 
     /// Las que llevan el botón: un recordatorio, y lo que hace la persona y no tiene hora de término, como «Buscar a mi hermano».
@@ -44,7 +44,7 @@ struct AlertCard: Equatable {
     static func state(_ alert: AlertPayload) -> State {
         if alert.kind == .task { return due(alert.id, alert.title, at: alert.moment) }
         return State(now: .init(id: alert.id, title: alert.title, start: alert.moment, end: alert.end, kind: alert.section.rawValue, pointInTime: alert.end == nil),
-                     done: alert.canBeDone ? DoneWord.of(alert.title) : nil)
+                     done: alert.canBeDone ? DoneWord.of(alert.title) : nil, isAway: alert.isAway ? true : nil)
     }
 
     private static func due(_ id: UUID, _ title: String, at date: Date) -> State {

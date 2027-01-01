@@ -5,8 +5,10 @@ import Foundation
 /// mañana», «dile a Diego que llego tarde»), se conversa como siempre.
 enum AppDoor: Equatable {
     case reach(Reach)
-    /// El lugar como lo dijo, y la app si la nombró.
-    case route(String, RouteApp?)
+    /// El lugar como lo dijo, y la app y en qué va, si lo nombró.
+    case route(String, RouteApp?, TravelMode? = nil)
+    /// «Abre Waze», «llévame a lo que sigue»: a lo próximo de su agenda que queda en otra parte.
+    case next(RouteApp?)
     /// La página de Ajustes donde se conecta o se explica.
     case page(SettingsPage)
     /// Cómo y cuándo quiere que le hablen: no abre nada, lo cambia.
@@ -66,29 +68,80 @@ enum AppDoor: Equatable {
         return nil
     }
 
-    private static func route(_ text: String) -> AppDoor? {
-        let apps = #"(waze|google maps|maps|uber|moovit|(?:el |los )?mapas?)"#
-        let patterns = [
-            #"^(?:llevame|guiame|navega|navegar|(?:me )?puedes llevar(?:me)?|(?:muestrame|abre(?:me)?|dame|ponme|pon) (?:el camino|la ruta)|(?:el )?camino|ruta|como llego|como llegar|como llegamos|como me voy|como puedo llegar|como se llega) (?:para (?:ir|llegar) )?(?:hasta |hacia )?(a la|a el|al|a|hasta|hacia) (.+?)(?: (?:en|con|por) \#(apps))?$"#,
-            #"^(?:abre(?:me)?|usa|pon|ponme) \#(apps) (?:para (?:ir|llegar|irme|llegar) )?(a la|al|a|hasta|hacia|para) (.+)$"#,
-            #"^(?:(?:me )?(?:puedes|podrias) )?(?:pide|pideme|pedir|pedirme|quiero|necesito|consigueme|llama) (?:un )?(uber) (?:para (?:ir|irme|llegar) )?(a la|al|a|hasta|hacia|para) (.+)$"#,
+    /// A dónde ir, dicho de las formas en que se dice. Cada una con el lugar de sus partes: cómo sigue («al», «a la»), a dónde, en qué va y
+    /// con qué app.
+    private static let ways: [(pattern: String, to: Int, place: Int, mode: Int?, app: Int?)] = {
+        let apps = "(waze|google maps|maps|uber|moovit|(?:el |los )?mapas?)", to = "(a la|a el|al|a|hasta|hacia|donde)"
+        let go = "(?:ir(?:me|nos)?|llegar|llevar(?:me|nos)?)", by = "(?:en|con|por|usando)"
+        let mode = "(en (?:auto|coche|carro|transporte publico|metro|micro|bus|tren)|manejando|caminando|andando|a pie)"
+        let show = "(?:muestrame|abre(?:me)?|dame|ponme|pon|calcula(?:me)?|busca(?:me)?|quiero|necesito|cual es)"
+        let order = """
+        (?:llevame|llevanos|guiame|guianos|(?:me|nos) llevas|(?:me |nos )?(?:puedes|podrias) (?:llevar|guiar)(?:me|nos)?|navega|navegar\
+        |(?:inicia|empieza|pon|ponme|abre) la navegacion|(?:(?:pon|ponme|prende|abre) el )?gps\
+        |(?:\(show) )?(?:el (?:mejor )?camino|la (?:mejor )?ruta|(?:las )?indicaciones|(?:las )?direcciones)|camino|ruta\
+        |(?:como|por donde) (?:llego|llegar|llegamos|voy|me voy|nos vamos|puedo (?:llegar|ir)|se (?:llega|va)|hago para (?:llegar|ir)))
+        """
+        return [
+            ("^\(order) (?:mas rapido )?(?:para \(go) )?(?:hasta |hacia )?\(to) (.+?)(?: (?:desde|de) (?:aqui|aca|donde estoy))?(?: \(mode))?(?: \(by) \(apps))?$", 1, 2, 3, 4),
+            ("^(?:abre(?:me)?|abrir|usa|pon|ponme|inicia) \(apps) (?:para \(go) |y (?:llevame|llevanos|guiame|vamos) )?(a la|al|a|hasta|hacia|para|donde) (.+)$", 2, 3, nil, 1),
+            // «Waze al Jumbo» es pedirlo; «Uber a la casa» puede ser algo que anotar.
+            ("^(waze|google maps|moovit) (a la|al|a|hasta|hacia|para|donde) (.+)$", 2, 3, nil, 1),
+            ("^(?:quiero|quisiera|necesito|tengo que|hay que|me gustaria) (?:ir(?:me|nos)?|llegar|viajar) \(to) (.+?) \(by) \(apps)$", 1, 2, nil, 3),
+            ("^(?:vamos|vamonos|voy|ir|irme) \(to) (.+?) \(by) (waze|google maps|moovit)$", 1, 2, nil, 3),
+            ("^(?:(?:me )?(?:puedes|podrias) )?(?:pide|pideme|pedir|pedirme|quiero|necesito|consigueme|llama) (?:un )?(uber) (?:para \(go) )?(a la|al|a|hasta|hacia|para|donde) (.+)$", 2, 3, nil, 1),
         ]
-        for (index, pattern) in patterns.enumerated() {
-            guard let regex = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { continue }
-            let plain = AboutMe.fold(text)
-            // Sin tildes el largo es el mismo letra a letra: el lugar se saca del texto como se escribió.
-            guard plain.count == text.count, let match = regex.firstMatch(in: plain, range: NSRange(plain.startIndex..., in: plain)) else { continue }
-            func part(_ group: Int, of source: String) -> String? {
-                guard let range = Range(match.range(at: group), in: plain) else { return nil }
+    }()
+
+    private static func route(_ text: String) -> AppDoor? {
+        if let next = next(text) { return next }
+        let plain = AboutMe.fold(text)
+        // Sin tildes el largo es el mismo letra a letra: el lugar se saca del texto como se escribió.
+        guard plain.count == text.count else { return nil }
+        for way in ways {
+            guard let regex = try? NSRegularExpression(pattern: way.pattern, options: [.caseInsensitive]), let match = regex.firstMatch(in: plain, range: NSRange(plain.startIndex..., in: plain)) else { continue }
+            func part(_ group: Int?, of source: String) -> String? {
+                guard let group, let range = Range(match.range(at: group), in: plain) else { return nil }
                 let from = plain.distance(from: plain.startIndex, to: range.lowerBound), length = plain.distance(from: range.lowerBound, to: range.upperBound)
                 let start = source.index(source.startIndex, offsetBy: from)
                 return String(source[start..<source.index(start, offsetBy: length)])
             }
-            let (article, place, app) = index == 0 ? (part(1, of: plain), part(2, of: text), part(3, of: plain)) : (part(2, of: plain), part(3, of: text), part(1, of: plain))
-            guard let place = place?.trimmingCharacters(in: .whitespaces), !place.isEmpty, isPlace(place, after: article ?? "") else { return nil }
-            return .route((article == "a la" ? "la " : ["al", "a el"].contains(article) ? "el " : "") + place, named(app))
+            let to = part(way.to, of: plain) ?? ""
+            guard let place = part(way.place, of: text)?.trimmingCharacters(in: .whitespaces), !place.isEmpty, isPlace(place, after: to) else { return nil }
+            return .route(whole(place, after: to), named(part(way.app, of: plain)), moving(part(way.mode, of: plain)))
         }
         return nil
+    }
+
+    /// «Abre Waze», «pídeme un Uber», «llévame a lo que sigue»: no dice a dónde, y lo próximo de su agenda sí.
+    private static func next(_ text: String) -> AppDoor? {
+        let plain = AboutMe.fold(text), coming = "(?:lo que (?:sigue|viene)(?: ahora)?|lo (?:proximo|siguiente)|(?:mi|la) (?:proxima|siguiente) (?:actividad|cita|reunion|clase|hora)|(?:mi|el) (?:proximo|siguiente) (?:evento|compromiso))"
+        func says(_ pattern: String) -> Bool { plain.range(of: "^(?:\(pattern))$", options: .regularExpression) != nil }
+        if says("(?:llevame|llevanos|guiame)(?: a \(coming))?|(?:como llego|ruta|camino|navega) a \(coming)") { return .next(nil) }
+        for app in ["waze", "google maps", "moovit", "(?:el )?mapas?", "uber"] {
+            let isUber = app == "uber", verb = isUber ? "(?:abre(?:me)?|abrir|pide(?:me)?|pedir|(?:me )?(?:puedes|podrias) pedir(?:me)?|quiero|necesito|consigueme|llama)(?: un)?" : "(?:abre(?:me)?|abrir|pon|ponme|inicia|(?:me )?(?:puedes|podrias) abrir(?:me)?)"
+            guard says("\(verb) \(app)(?: (?:para (?:ir|llegar) )?a \(coming))?\(app == "waze" ? "|waze" : "")") else { continue }
+            return .next(app.hasPrefix("(") ? .maps : named(app))
+        }
+        return nil
+    }
+
+    /// «Al dentista» → «el dentista»; «donde mi mamá» → «la casa de mi mamá».
+    private static func whole(_ place: String, after to: String) -> String {
+        switch to {
+        case "a la": return "la " + place
+        case "al", "a el": return "el " + place
+        case "donde": return AboutMe.fold(place).range(of: #"^(?:el|la|los|las) "#, options: .regularExpression) == nil ? "la casa de " + place : place
+        default: return place
+        }
+    }
+
+    private static func moving(_ said: String?) -> TravelMode? {
+        switch said {
+        case nil: return nil
+        case "manejando", "en auto", "en coche", "en carro": return .driving
+        case "caminando", "andando", "a pie": return .walking
+        default: return .transit
+        }
     }
 
     /// «Conecta Spotify», «¿cómo uso lo de Salud?», «pon mi música», «¿cuánto dormí?»: el mensaje es eso y nada más. «Pon música a las 8»,
@@ -147,8 +200,8 @@ enum AppDoor: Equatable {
         let plain = AboutMe.fold(place)
         // «A comer», «a dormir temprano»: es algo que hacer.
         if article == "a", let first = plain.split(separator: " ").first, first.count > 3, ["ar", "er", "ir"].contains(where: first.hasSuffix), place.first?.isUppercase != true { return false }
-        if plain.range(of: #"^(?:fin\b|final|tiempo|ser\b|un |una |acuerdo|esa?\b|eso\b|mi meta|mis metas|meta\b|hora\b|las? \d|\d|tener|estar|todo\b|cero|nada\b|conclusion|entender|poder\b|saber\b)"#, options: .regularExpression) != nil { return false }
-        // Dos pedidos en uno, o con su hora: eso se conversa.
-        return plain.range(of: #"\b(?:y (?:avisa|recuerda|agenda|anota|dile|despues|luego)|porque|si |que |cuando|a las? (?:\d|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce))"#, options: .regularExpression) == nil
+        if plain.range(of: #"^(?:fin\b|final|tiempo|ser\b|un |una |acuerdo|esa?\b|eso\b|mi meta|mis metas|meta\b|hora\b|las? \d|\d|tener|estar|todo\b|cero|nada\b|conclusion|entender|poder\b|saber\b|pie\b)"#, options: .regularExpression) != nil { return false }
+        // Dos pedidos en uno, con su hora, o que pregunta otra cosa: eso se conversa.
+        return plain.range(of: #"\b(?:y (?:avisa|recuerda|agenda|anota|dile|despues|luego)|porque|si |que |cuando|sin|gratis|temprano|antes|a las? (?:\d|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce))"#, options: .regularExpression) == nil
     }
 }

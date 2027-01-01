@@ -1048,7 +1048,7 @@ struct MiDiaView: View {
         // iPhone chico partía las palabras: va arriba.
         let layout = inList ? AnyLayout(HStackLayout(alignment: .top, spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: featured ? 12 : 2))
         // Si ya dice a qué hora salir, esa línea es la que abre el camino.
-        let way = store.trip(to: event) != nil && event.startTime > homeNow ? nil : store.destination(of: event)
+        let there = store.destination(of: event), way = featured || store.trip(to: event) != nil && event.startTime > homeNow ? nil : there
         return layout {
             VStack(alignment: .leading, spacing: 4) {
                 ZStack(alignment: .leading) {
@@ -1085,6 +1085,7 @@ struct MiDiaView: View {
                 }
                 .frame(minHeight: 44)
                 LeaveTimeRow(event: event, now: homeNow)
+                if featured, let there { RouteLine(place: there, mode: store.trip(to: event)?.mode) }
                 if offersSession(event) {
                     Button { nav.openSession(SessionDraft(title: event.title, source: .event(event.id))) } label: {
                         Label("Empezar sesión de foco", systemImage: "timer").font(.subheadline.weight(.medium)).focusTapTarget()
