@@ -15,7 +15,7 @@ import { isPhoto } from './photoNote.js'
 /** Mensajes de conversación que se leen: unas diez idas y vueltas. */
 export const HISTORY_MESSAGES = 20
 /** Lo más largo que manda la app con una foto: su texto (3400) y la nota (400). */
-const PHOTO_LENGTH = 4000
+const PHOTO_LENGTH = 7500
 /**
  * De cada mensaje anterior bastan 1000 caracteres, salvo del último que escribió la
  * persona (si contesta una pregunta sobre un dictado largo, hay que verlo completo) y

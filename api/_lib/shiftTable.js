@@ -49,6 +49,7 @@ function rowOf(line) {
   const [start, day, number, month] = plain(line).match(ROW) || []
   return start ? { day: DAYS.indexOf(day), number: Number(number) || null, month: Number(month) || null, cells: line.slice(start.length).split(/\s*\|\s*/).map(cell => cell.trim()) } : null
 }
+const OWN = /^(\p{L}[^:|]{0,39}):\s+(\S.*)$/u
 /** El día 8 que cae lunes: el del mes que dice la foto o, si no dice ninguno, el que esté más cerca. */
 function dateOf(row, context, today, previous) {
   const month = row.month || context.month
@@ -59,7 +60,10 @@ function dateOf(row, context, today, previous) {
   return after && weekday(after) === row.day ? after : null
 }
 
-/** Cada tabla de la foto: el nombre de sus columnas y sus filas, con las fechas de cada una. `isDated`: la foto dice qué días son. */
+/**
+ * Cada tabla de la foto: el nombre de sus columnas y sus filas, con las fechas de cada una. `isDated`: la foto dice qué días son. `isByPerson`: los
+ * nombres iban a la izquierda y los días arriba; el iPhone escribe «lunes 1: Ana: Tienda 9-15 | Leo: Libre», y aquí queda una fila por persona.
+ */
 export function tablesIn(text, today) {
   const lines = String(text || '').normalize('NFC').split('\n').map(line => line.trim()).filter(Boolean), tables = []
   const outside = lines.filter(line => !rowOf(line) && !hasClock(plain(line))).map(plain)
@@ -82,6 +86,8 @@ export function tablesIn(text, today) {
     if (goesOn && place(each.rows[0]) > place(last.rows.at(-1))) each.ranges = last.ranges
     // El primer nombre es el de los días («Día», «Fecha»), salvo que no lo hayan escrito.
     const fits = width => each.rows.some(row => row.cells.length === width), isDay = head && /^(?:dias?|fechas?|semanas?)\b/.test(plain(head[0]))
+    each.isByPerson = each.rows.every(row => row.cells.every(cell => OWN.test(cell)))
+    if (each.isByPerson) { each.columns = null; each.rows = each.rows.flatMap(row => row.cells.map(cell => ({ ...row, cells: cell.match(OWN).slice(1) }))); continue }
     each.columns = goesOn ? last.columns : !head ? null : isDay || fits(head.length - 1) && !fits(head.length) ? head.slice(1) : fits(head.length) ? head : null
   }
   for (const each of tables) {
@@ -99,7 +105,7 @@ export function tablesIn(text, today) {
     for (const each of tables) { each.isMonth = each.isDated = true; for (const row of each.rows) row.dates = daysOf({ from, to }).filter(iso => weekday(iso) === row.day) }
   }
   const legend = legendIn(lines.filter(line => !rowOf(line) && !line.includes(' | ')))
-  return tables.map(({ columns, rows, isDated, isMonth }) => ({ columns, rows, isDated, isMonth: !!isMonth, legend }))
+  return tables.map(({ columns, rows, isDated, isMonth, isByPerson }) => ({ columns, rows, isDated, isMonth: !!isMonth, legend, isByPerson: !!isByPerson }))
 }
 
 const CLOCK = String.raw`(\d{1,2})(?:\s?[:.h]\s?(\d{2}))?\s?(?:hrs?\b\.?|horas\b|h\b)?\s?([ap]\.?\s?m\b\.?)?`
@@ -140,18 +146,20 @@ const hoursOf = (cell, legend) => { const spans = hoursIn(cell); return spans.le
 const withoutHours = cell => { let text = glued(cell); for (const { at, end } of hoursIn(cell).reverse()) text = `${text.slice(0, at)} ${text.slice(end)}`; return text }
 const clean = text => withoutHours(text).replace(/[*•·|()[\]]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.,:;–—-]+|[\s.,:;–—-]+$/g, '')
 
-const FREE = /^(?:dias? )?(?:libres?|descansos?|off|francos?|no trabaja\w*|vacaciones|licencia|permiso|feriado|cerrad[oa]|sin turno|ningun[oa]|nadie|n a|x)?$/
+const FREE = /^(?:dias? )?(?:libres?|descansos?|off|francos?|no trabaja\w*|vacaciones|licencia|permiso|feriado|cerrad[oa]|sin turno|ningun[oa]|nadie|n a|x)?$/, PART = /^(?:turno (?:de )?(?:la )?)?(?:dia|manana|tarde|noche|madrugada|am|pm)s?$/
 const EVERYONE = /^(?:amb[oa]s|compartid[oa]s?|tod[oa]s|l[oa]s dos|todo el (?:equipo|personal)|equipo|junt[oa]s)$/
 const SOMEONE = /^(?:turnos?|personas?|personal|nombres?|quien(?: va)?|encargad\w*|responsables?|a cargo|trabajador\w*|funcionari\w*|equipo|asignad\w*|titular\w*|colaborador\w*|vendedor\w*|vendedora?s?)$/
 const PLACE = /^(?:puestos?|lugar(?:es)?|sucursal(?:es)?|areas?|funcion(?:es)?|cargos?|rol(?:es)?|actividad(?:es)?|tareas?|local(?:es)?|salas?|seccion(?:es)?|sector(?:es)?|estacion(?:es)?)$/
 // «Asignatura», «Ramo»: lo que hay debajo no son personas.
 const THING = /^(?:asignaturas?|ramos?|materias?|cursos?|clases?|modulos?|talleres?|pruebas?|examen(?:es)?|evaluacion(?:es)?|contenidos?|temas?|detalles?|observacion(?:es)?|notas?|comentarios?)$/
 const said = text => wordsIn(text).join(' ')
-const OFF = /^(?:libres?|descansos?|off|francos?|vacaciones|licencia|permiso|feriado|cerrad[oa])$/, SPLIT = /\s*[/,+&;]\s*|\s+[ye]\s+/i
+const OFF = /^(?:libre\w?|descansos?|off|francos?|vacaciones|licencia|permiso|feriado|cerrad[oa])$/, SPLIT = /\s*[/,+&;]\s*|\s+[ye]\s+/i
+/** ¿Esa casilla dice que no trabaja? «L», si la foto explica las demás letras, también. */
+const isOff = (cell, legend) => { const words = wordsIn(withoutHours(cell)); return words.length > 0 && words.every(word => OFF.test(word) && !/^cerrad/.test(word) || legend?.size > 0 && /^(?:l|li|lib)$/.test(word)) }
 /** «Ana», de «Ana M» o de «Ana libre». */
 const nameIn = (part, legend) => clean(clean(part).split(' ').filter(word => !OFF.test(said(word)) && !legend?.has(said(word))).join(' '))
 /** «Ana / Leo», «Ana y Leo», «Ana*»: quiénes están en esa celda. */
-const peopleOf = (cell, legend) => withoutHours(cell).split(SPLIT).map(part => nameIn(part, legend)).filter(name => /\p{L}{2}/u.test(name) && !FREE.test(said(name)))
+const peopleOf = (cell, legend) => withoutHours(cell).split(SPLIT).map(part => nameIn(part, legend)).filter(name => /\p{L}{2}/u.test(name) && !FREE.test(said(name)) && !PART.test(said(name)))
 /** «Ana» y «Ana P.» son la misma; «Ana P.» y «Ana R.», no. */
 export const sameOne = (one, other) => { const a = wordsIn(one), b = wordsIn(other); return a.length > 0 && a[0] === b[0] && (a.length < 2 || b.length < 2 || a[1][0] === b[1][0]) }
 
@@ -159,7 +167,8 @@ export const sameOne = (one, other) => { const a = wordsIn(one), b = wordsIn(oth
 export function peopleIn(tables) {
   const found = []
   const add = name => { const known = found.find(other => said(other.name) === said(name)); known ? known.times++ : found.push({ name, times: 1 }) }
-  for (const { columns, rows, legend } of tables) for (const row of rows) for (const [index, cell] of row.cells.entries()) {
+  for (const { columns, rows, legend, isByPerson } of tables) for (const row of rows) for (const [index, cell] of row.cells.entries()) {
+    if (isByPerson && index) continue
     const title = columns?.length === row.cells.length ? said(clean(columns[index])) : ''
     if (!PLACE.test(title) && !THING.test(title) && !/^(?:hora|horario|jornada)/.test(title)) for (const name of peopleOf(cell, legend)) if (!EVERYONE.test(said(name)) && name.split(' ').length <= 4) add(name)
   }
@@ -176,7 +185,7 @@ export function peopleIn(tables) {
  * columna es de alguien o si, sin columnas, cada cual lleva su hora.
  */
 export const arePeople = (tables, names) => names.length > 0 && names.every(name => {
-  const under = new Set(tables.flatMap(({ columns, rows, legend }) => rows.flatMap(row => row.cells.flatMap((cell, index) => peopleOf(cell, legend).some(one => sameOne(one, name)) ? [columns?.length === row.cells.length ? said(clean(columns[index])) : row.cells.some(other => hoursOf(other, legend).length) ? 'turno' : `${index}`] : []))))
+  const under = new Set(tables.flatMap(({ columns, rows, legend, isByPerson }) => rows.flatMap(row => row.cells.flatMap((cell, index) => !(isByPerson && index) && peopleOf(cell, legend).some(one => sameOne(one, name)) ? [columns?.length === row.cells.length ? said(clean(columns[index])) : row.cells.some(other => hoursOf(other, legend).length) ? 'turno' : `${index}`] : []))))
   return under.size !== 1 || SOMEONE.test([...under][0])
 })
 
@@ -191,23 +200,26 @@ function titleOf(column, row, columns) {
 
 /**
  * Los turnos de alguien, uno por fecha, en orden. `noHour`: las fechas en que aparece sin una hora («domingo | Cerrado | Ambos»). `isStarred`: su
- * nombre lleva un asterisco, y la foto lo explica en una nota.
+ * nombre lleva un asterisco, y la foto lo explica en una nota. `isUnread`: hay algo escrito que el iPhone no alcanzó a leer.
  */
 export function shiftsFor(tables, who) {
   const shifts = [], noHour = [], inOrder = (a, b) => a.date.localeCompare(b.date) || (a.from || 0) - (b.from || 0)
-  for (const { columns, rows, legend } of tables) for (const row of rows) {
-    const heads = columns?.length === row.cells.length ? columns : null, spans = row.cells.map(cell => hoursOf(cell, legend)), own = heads ? heads.findIndex(column => sameOne(clean(column), who)) : -1, isClosed = row.cells.some(cell => /^cerrad[oa]$/.test(said(cell)))
+  for (const { columns, rows, legend, isByPerson } of tables) for (const row of rows) {
+    const heads = columns?.length === row.cells.length ? columns : null, spans = row.cells.map(cell => hoursOf(cell, legend)), isUnread = row.cells.includes('?'), own = heads ? heads.findIndex(column => sameOne(clean(column), who)) : -1, isClosed = row.cells.some(cell => /^cerrad[oa]$/.test(said(cell)))
     for (const [index, cell] of row.cells.entries()) {
       const part = own >= 0 ? cell : withoutHours(cell).split(SPLIT).find(one => peopleOf(one, legend).some(name => sameOne(name, who) || EVERYONE.test(said(name))))
-      if (own >= 0 ? index !== own : part === undefined) continue
-      const head = heads?.[index] || '', column = own >= 0 ? nameIn(cell, legend) : head
+      if (own >= 0 ? index !== own : part === undefined || isByPerson && index) continue
+      const head = heads?.[index] || '', column = own >= 0 ? nameIn(cell, legend) : isByPerson ? nameIn(row.cells[1], legend).replace(/^\?$/, '') : head
       // «Ana libre», o su nombre bajo la columna «Libre».
       if (clean(part).split(' ').some(word => OFF.test(said(word))) && !hoursIn(cell).length || own >= 0 && FREE.test(said(clean(cell))) && !spans[index].length || own < 0 && said(clean(head)) && FREE.test(said(clean(head)))) continue
       // La hora está en su celda, en la más cercana de la fila o arriba, en el nombre de la columna. Entre dos igual de cerca, del mismo lado que en el resto de la fila.
       const side = spans[0].length ? 1 : -1, beside = [...row.cells.keys()].filter(other => spans[other].length).sort((a, b) => Math.abs(a - index) - Math.abs(b - index) || (a - b) * side)[0]
-      const hours = spans[index].length ? spans[index] : beside !== undefined ? spans[beside] : hoursIn(head), title = titleOf(column, row, heads), isStarred = /\*/.test(part)
+      const hours = spans[index].length ? spans[index] : beside !== undefined ? spans[beside] : hoursIn(head)
+      // «Ana | Libre»: lo dice la casilla de al lado.
+      if (!hours.length && row.cells.some(cell => isOff(cell, legend))) continue
+      const title = titleOf(column, row, heads), isStarred = /\*/.test(part)
       for (const date of row.dates) {
-        if (!hours.length) noHour.push({ title, column: head, date, isClosed, isStarred })
+        if (!hours.length) noHour.push({ title, column: head, date, isClosed, isStarred, isUnread })
         for (const { from, to } of hours) if (!shifts.some(other => other.date === date && other.from === from && other.title === title)) shifts.push({ title, column: head, date, from, to, isStarred })
       }
     }

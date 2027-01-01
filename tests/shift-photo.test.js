@@ -155,6 +155,18 @@ test('names on the left, a month on the wall, and letters that stand for hours',
   const letters = 'Turnos febrero 2027\nM: 09:00-15:00 T: 15:00-21:00 N: 21:00-09:00\nlunes 1: Ana M\nlunes 1: Leo T\nmartes 2: Ana T\nmartes 2: Leo Libre\nmiércoles 3: Ana Libre\nmiércoles 3: Leo N'
   assert.deepEqual(of(letters, 'Ana'), both); assert.deepEqual(of(letters, 'Leo'), ['2027-02-01 15-21 Turno', '2027-02-03 21-9 Turno'])
   assert.equal(plan(photo('', letters)).reply, QUESTION); assert.equal(plan(photo('los de leo', letters)).follow_up_question, 'Encontré 2 turnos de Leo, el 1 y el 3 de febrero.')
+  // Así la escribe la app desde la build 145: el nombre de cada persona y lo que dice su casilla.
+  const own = 'Turnos febrero 2027\nlunes 1: Ana: Tienda 9-15 | Leo: Bodega 9-15\nmartes 2: Ana: Bodega 15-21 | Leo: Libre\nmiércoles 3: Ana: Libre | Leo: Tienda 15-21'
+  assert.deepEqual(of(own, 'Ana'), ['2027-02-01 9-15 Tienda', '2027-02-02 15-21 Bodega'])
+  assert.equal(plan(photo('', own)).reply, QUESTION)
+  assert.equal(plan(photo('los de ana', own)).follow_up_question, 'Encontré 2 turnos de Ana, del 1 al 2 de febrero: 1 de «Tienda» y 1 de «Bodega».')
+  const coded = 'Turnos febrero 2027\nM: 09:00-15:00 T: 15:00-21:00\nlunes 1: Ana: M | Leo: T\nmartes 2: Ana: T | Leo: L\nmiércoles 3: Ana: ? | Leo: M'
+  assert.deepEqual(of(coded, 'Ana'), both)
+  // «L» es libre y no se comenta; lo que el iPhone no alcanzó a leer, sí.
+  assert.equal(plan(photo('los de ana', coded)).follow_up_question, 'Encontré 2 turnos de Ana, del 1 al 2 de febrero. No alcancé a leer el miércoles 3: compáralo con la foto.')
+  assert.equal(plan(photo('los de leo', coded)).follow_up_question, 'Encontré 2 turnos de Leo, el 1 y el 3 de febrero.')
+  // La mañana y la tarde a la izquierda, y los nombres adentro.
+  assert.deepEqual(of('Turnos febrero 2027\nMañana: 09:00-15:00 Tarde: 15:00-21:00\nlunes 1: Mañana | Ana\nlunes 1: Tarde | Leo\nmartes 2: Mañana | Leo\nmartes 2: Tarde | Ana', 'Ana'), both)
   // Letras que la foto no explica: no se inventa la hora.
   assert.equal(plan(photo('los de ana', letters.replace(/\nM: .+/, ''))), null)
 })
@@ -166,6 +178,8 @@ test('a roster without hours asks for them once', () => {
   assert.deepEqual(brief(reply('de 9 a 15')), ['2027-02-01 9:00 AM-3:00 PM Turno', '2027-02-04 9:00 AM-3:00 PM Turno', '2027-02-06 9:00 AM-3:00 PM Turno'])
   assert.deepEqual(brief(reply('22 a 6 hrs'))[0], '2027-02-01 10:00 PM-6:00 AM Turno')
   for (const words of ['a las 9', 'no sé', 'de 9 a 15 los lunes y de 15 a 21 los jueves']) assert.equal(reply(words), null, words)
+  // De día y de noche no es la misma hora: con una sola respuesta no alcanza.
+  assert.equal(plan(photo('los de ana', 'Turnos febrero 2027\nlunes 1: Ana: Día | Leo: Noche\nmartes 2: Ana: Noche | Leo: Día')), null)
 })
 
 test('dates and hours as people write them', () => {
