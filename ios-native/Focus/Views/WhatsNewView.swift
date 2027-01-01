@@ -406,7 +406,7 @@ struct WhatsNewView: View {
                 case .lateDay: nav.openLateDay(fromOutside: true)
                 case .dayPlan: nav.openDayPlan(fromOutside: true)
                 case .settings: nav.openSettings(fromOutside: true)
-                case .focusTab: if feature == .errands { nav.openErrands() } else { nav.openDesk() }
+                case .focusTab: if feature == .errands || feature == .tapped { nav.openErrands() } else { nav.openDesk() }
                 }
             })
         case .more? where isAlone:

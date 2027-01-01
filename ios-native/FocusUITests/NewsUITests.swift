@@ -511,6 +511,31 @@ final class NewsUITests: FocusUITestCase {
     }
 
     /// Dos lugares con el mismo nombre: el camino va al que se toca. «Probar» lleva a donde se elige un lugar y se parte.
+    func testTheTappedErrandExample() {
+        launch(["--whats-new=142", "--whats-new-until=143"])
+        XCTAssertTrue(element("news.tapped").waitForExistence(timeout: 30), app.debugDescription)
+        let sentence = element("scene.sentence")
+        func wait(_ words: String, line: UInt = #line) {
+            let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@", words), object: sentence)
+            XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: 20), .completed, sentence.label, line: line)
+        }
+        // Se contesta sola hasta que la tocan.
+        wait("para mi mamá")
+        XCTAssertTrue(element("scene.ready").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertEqual(sentence.label, "Búscame un regalo para mi mamá, a quien le gusta el café, hasta $10.000, para este mes.")
+        Thread.sleep(forTimeInterval: 0.5)
+        shot("Encargo: se armó solo")
+        element("scene.piece.who").tap()
+        XCTAssertTrue(app.buttons["Mi pareja"].waitForExistence(timeout: 20), app.debugDescription)
+        app.buttons["Mi pareja"].tap()
+        wait("para mi pareja, a quien le gusta el café")
+        Thread.sleep(forTimeInterval: 1.5)
+        XCTAssertTrue(element("scene.ready").exists, "No vuelve a preguntar lo contestado")
+        shot("Encargo: cambiado al tocarlo")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Encargos"].waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     func testTheWazeExample() {
         launch(["--whats-new=141", "--whats-new-until=142", "--outside-apps=waze"])
         XCTAssertTrue(element("news.waze").waitForExistence(timeout: 30), app.debugDescription)

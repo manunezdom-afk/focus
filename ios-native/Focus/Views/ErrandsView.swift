@@ -73,30 +73,10 @@ struct ErrandsPage: View {
     // MARK: Pedirlo
 
     private var invitation: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Encárgame algo").font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-                Text("Lo busco en internet, reviso cada página y te aviso. Tú sigues con lo tuyo.")
-                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            ChipFlow(spacing: 8) {
-                ForEach(ErrandIdea.all(for: store.birthdayBook, now: now)) { idea in
-                    Button { write(ErrandDraft(text: idea.start)) } label: {
-                        Label { Text(idea.title) } icon: { Image(systemName: idea.symbol).foregroundStyle(Theme.Colors.focusAccent) }
-                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
-                            .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 44)
-                            .background(Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                            .contentShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("errand.idea.\(idea.id)")
-                }
-            }
+        VStack(spacing: 10) {
+            ErrandStarts(identifier: "errand.idea") { write(ErrandDraft(start: $0)) }
+            SayItButton(title: "O dímelo con tus palabras", identifier: "errand.tell") { write(ErrandDraft(isSaid: true)) }
         }
-        .padding(18)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .focusPanel()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("errand.invitation")
     }
@@ -466,115 +446,6 @@ struct ErrandsPage: View {
     }
 }
 
-/// Por dónde empezar: abre la hoja con la frase ya comenzada.
-struct ErrandIdea: Identifiable {
-    let id: String
-    let title: String
-    let symbol: String
-    let start: String
-
-    /// Con un cumpleaños cerca, el regalo es para esa persona.
-    static func all(for book: BirthdayBook, now: Date) -> [ErrandIdea] {
-        let near = Birthdays.upcoming(book.people, now: now).first { $0.days <= 30 }?.person.name
-        return [
-            ErrandIdea(id: "gift", title: near.map { "Un regalo para \($0)" } ?? "Un regalo", symbol: "gift",
-                       start: near.map { "Búscame un regalo para \($0), hasta $" } ?? "Búscame un regalo para "),
-            ErrandIdea(id: "prices", title: "Comparar precios", symbol: "tag", start: "Compara precios de "),
-            ErrandIdea(id: "paperwork", title: "Un trámite", symbol: "doc.text", start: "Averigua qué necesito para "),
-            ErrandIdea(id: "watch", title: "Avísame si cambia", symbol: "eye", start: "Avísame si cambia "),
-        ]
-    }
-}
-
-struct ErrandDraft: Identifiable {
-    enum Kind: Equatable { case new, answer(Errand), again(Errand) }
-    let id = UUID()
-    var kind = Kind.new
-    var text = ""
-    /// Lo que Focus dejó escrito ya dice todo: se puede mandar así.
-    var isComplete = false
-}
-
-/// Dónde se escribe un encargo, o el dato que faltaba.
-struct ErrandSheet: View {
-    @EnvironmentObject private var store: FocusDataStore
-    @Environment(\.dismiss) private var dismiss
-    let draft: ErrandDraft
-    let onSend: (String) -> Void
-    @State private var text: String
-    @State private var asksConsent = false
-    @FocusState private var writing: Bool
-
-    init(draft: ErrandDraft, onSend: @escaping (String) -> Void) {
-        self.draft = draft
-        self.onSend = onSend
-        _text = State(initialValue: draft.text)
-    }
-
-    private var said: String { Errands.tidy(text) }
-
-    private var canSend: Bool {
-        if case .answer = draft.kind { return !said.isEmpty && said.count <= Errands.longestDetails }
-        // La frase que Focus dejó empezada todavía no dice nada.
-        return (Errands.shortest...Errands.longestDetails).contains(said.count) && (draft.isComplete || draft.text.isEmpty || said != Errands.tidy(draft.text) || draft.kind != .new)
-    }
-
-    private var title: String {
-        switch draft.kind {
-        case .new: return "Nuevo encargo"
-        case .answer: return "Falta un dato"
-        case .again: return "De otra forma"
-        }
-    }
-
-    private var hint: String {
-        if case .answer = draft.kind { return "Tu respuesta" }
-        return "Búscame, compara, averigua, avísame si…"
-    }
-
-    var body: some View {
-        NavigationStack {
-            FocusForm {
-                if case .answer(let errand) = draft.kind {
-                    SheetHeading(text: errand.summary).accessibilityIdentifier("errand.question")
-                }
-                Section {
-                    TextField(hint, text: $text, axis: .vertical)
-                        .lineLimit(3...10)
-                        .focused($writing)
-                        .accessibilityIdentifier("errand.field")
-                } footer: { footer }
-            }
-            .focusSheetTitle(title)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(draft.kind == .new ? "Encargar" : "Enviar") { send() }.disabled(!canSend)
-                        .accessibilityIdentifier("errand.send")
-                }
-            }
-        }
-        .focusPartialSheet([.medium, .large])
-        .onAppear { writing = true }
-        .sheet(isPresented: $asksConsent, onDismiss: { if NovaAIConsent.granted { send() } }) {
-            NovaAIConsentSheet(onAccept: { store.grantAIConsent(); asksConsent = false }, onDecline: { asksConsent = false })
-        }
-    }
-
-    @ViewBuilder private var footer: some View {
-        if said.count > Errands.longestDetails { Text("Es muy largo: puedo leer hasta \(Errands.longestDetails.formatted(.number.locale(Locale(identifier: "es_CL")))) letras de una vez.") }
-        else if case .answer = draft.kind { EmptyView() }
-        else { Text("Mientras más detalles, mejor: para quién es, cuánto quieres gastar, en qué comuna. Busco sin tu nombre ni tus datos.") }
-    }
-
-    private func send() {
-        guard canSend else { return }
-        guard NovaAIConsent.granted else { writing = false; asksConsent = true; return }
-        dismiss()
-        onSend(text.trimmingCharacters(in: .whitespacesAndNewlines))
-    }
-}
-
 /// Focus está buscando. Sin porcentaje: nadie sabe cuánto falta.
 private struct ErrandWorkingBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -730,8 +601,4 @@ struct SlotSheet: View {
         }
         .focusPartialSheet([.fraction(0.7), .large])
     }
-}
-
-private extension String {
-    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }

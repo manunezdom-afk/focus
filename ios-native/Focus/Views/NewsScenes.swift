@@ -28,7 +28,7 @@ struct NewsScene: View {
         .task(id: isActive) {
             guard isActive, !showsHint else { return }
             // Se ofrece tocar cuando ya hay algo que tocar: un encargo primero se escribe y se busca.
-            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : feature == .errands || feature == .report ? 4 : feature == .settings ? 2.4 : 0.9))
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : feature == .errands || feature == .report ? 4 : feature == .tapped ? 6 : feature == .settings ? 2.4 : 0.9))
             guard !Task.isCancelled else { return }
             withAnimation(reduceMotion ? nil : .easeOut(duration: 0.35)) { showsHint = true }
         }
@@ -36,6 +36,7 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .tapped: TappedErrandScene(isActive: isActive, onTouch: touch)
         case .waze: WazeScene(isActive: isActive, onTouch: touch)
         case .manner: MannerScene(isActive: isActive, isTouched: touched, onTouch: touch)
         case .hours: HoursScene(isActive: isActive, isTouched: touched, onTouch: touch)
@@ -1926,6 +1927,88 @@ private struct RouteScene: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                     .padding(12)
             }
+        }
+    }
+}
+
+// MARK: - Un encargo que se arma tocando
+
+/// La frase de verdad, que se completa sola con cada respuesta. Tocar otra la cambia, y nada se encarga.
+private struct TappedErrandScene: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var maker = ErrandMaker(.gift, known: .init())
+    @State private var isHere = false
+    /// Sin que nadie toque, se contesta sola.
+    @State private var turn = 0
+
+    private static let choices = ["who": ["Mi mamá", "Mi pareja"], "likes": ["El café", "Leer"], "budget": [ErrandMaker.amounts([1], region: "CL")[0].label, ErrandMaker.amounts([2], region: "CL")[0].label],
+                                  "when": ["Para este mes", "Sin apuro"]]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SentenceView(maker: maker, tag: "scene", font: .headline) { id in
+                touched()
+                withAnimation(reduceMotion ? nil : .answer) { maker.open(id) }
+            }
+            HStack(spacing: 8) {
+                if let question = maker.question {
+                    ForEach(Self.choices[question.id] ?? [], id: \.self) { label in
+                        SceneChoice(name: label, isOn: false) {
+                            touched()
+                            answer(label)
+                        }
+                        .accessibilityIdentifier("scene.choice")
+                    }
+                } else {
+                    HStack(spacing: 8) {
+                        FocusOrbits(size: 18, spread: 62)
+                        Text("Con esto me basta").font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 40)
+                    .accessibilityElement(children: .combine).accessibilityIdentifier("scene.ready")
+                }
+            }
+            .id(maker.question?.id ?? "")
+            .transition(.opacity)
+        }
+        // El alto de la frase entera: lo de abajo baja con ella, como en la hoja, y la tarjeta no cambia de tamaño.
+        .frame(maxWidth: .infinity, minHeight: 182, alignment: .topLeading)
+        .dynamicTypeSize(...DynamicTypeSize.large)
+        .padding(18)
+        .background(Theme.Colors.surface.opacity(0.6), in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .focusHighlight()
+        .arrives(isHere, reduceMotion: reduceMotion)
+        .frame(maxWidth: 320)
+        .task(id: isActive ? turn : -1) { await play() }
+    }
+
+    private func touched() {
+        onTouch()
+        turn += 1
+    }
+
+    private func answer(_ label: String) {
+        guard let question = maker.question, let choice = question.choices.first(where: { $0.label == label }) else { return }
+        withAnimation(reduceMotion ? nil : .answer) {
+            maker.take(choice)
+            if question.takesMany { maker.next() }
+        }
+    }
+
+    private func play() async {
+        guard isActive else { return }
+        isHere = true
+        guard turn == 0 else { return }
+        if reduceMotion {
+            for _ in 0..<4 { if let id = maker.question?.id, let label = Self.choices[id]?.first { answer(label) } }
+            return
+        }
+        try? await Task.sleep(for: .seconds(1.1))
+        while !Task.isCancelled, let id = maker.question?.id, let label = Self.choices[id]?.first {
+            answer(label)
+            try? await Task.sleep(for: .seconds(1.25))
         }
     }
 }

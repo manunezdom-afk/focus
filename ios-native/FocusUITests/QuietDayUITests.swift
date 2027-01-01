@@ -135,11 +135,14 @@ final class QuietDayUITests: FocusUITestCase {
         XCTAssertTrue(outing.waitForExistence(timeout: 40), app.debugDescription)
         Thread.sleep(forTimeInterval: 0.8)
         outing.tap()
-        let field = element("errand.field")
-        XCTAssertTrue(field.waitForExistence(timeout: 20), app.debugDescription)
-        XCTAssertTrue((field.value as? String)?.contains("en Valparaíso") == true, "\(String(describing: field.value))")
+        let sentence = element("errand.sentence")
+        XCTAssertTrue(sentence.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(sentence.label.contains("en Valparaíso"), sentence.label)
+        XCTAssertTrue(sentence.label.hasPrefix("Búscame algo que hacer hoy") || sentence.label.hasPrefix("Búscame algo que hacer esta noche"), sentence.label)
+        XCTAssertEqual(element("errand.ask").label, "¿Con quién?", "Cuándo y dónde ya se sabe")
+        XCTAssertEqual(app.keyboards.count, 0)
         let send = app.buttons["errand.send"]
-        XCTAssertTrue(send.isEnabled, "Con la ciudad, ya está dicho todo")
+        XCTAssertTrue(send.isEnabled, "Con eso ya se puede encargar")
         shot("El encargo, listo para mandar")
         send.tap()
         let accept = app.buttons["Aceptar y continuar"]

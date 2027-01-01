@@ -619,7 +619,8 @@ struct MiDiaView: View {
         switch starter.id {
         case QuietDay.outingID:
             guard Errands.hasRoom(store.errands) else { return toast.show(.warning("Ya tienes \(Errands.limit) encargos. Quita uno para dejarme otro.")) }
-            quiet.errand = ErrandDraft(text: starter.request, isComplete: store.aboutMe.city != nil)
+            // Cuándo ya se sabe: falta con quién y cómo.
+            quiet.errand = ErrandDraft(start: ErrandStart(idea: .outing, title: starter.title, first: store.errandKnown().isEvening ? "Esta noche" : "Hoy"))
         case FocusStarterPlanner.knowID: showQuestions = true
         default: if let scope = store.planScope(for: starter) { nav.openDayPlan(scope) } else { nav.answer(.say(starter.request)) }
         }
