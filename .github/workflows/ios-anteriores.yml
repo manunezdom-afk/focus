@@ -204,9 +204,9 @@ jobs:
             -only-testing:FocusTests/AdviceNotificationCenterTests test-without-building 2>&1 | tee consejos.txt \
             | grep --line-buffered -E "^Test Case .*(passed|failed|skipped)|error:|Executed|TEST EXECUTE"
           test "$(grep -cE "^Test Case .* passed \(" consejos.txt)" -eq 2
-      # Necesita el permiso de alarmas que acaba de dar testAnAlarmReallyRings.
+      # Necesita el permiso de alarmas que acaba de dar testAnAlarmReallyRings: sin esa prueba no corre.
       - name: Alarma pospuesta y cambiada de hora
-        if: always() && inputs.avisos && (startsWith(matrix.ios, '26') || startsWith(matrix.ios, '27'))
+        if: always() && inputs.avisos && (startsWith(matrix.ios, '26') || startsWith(matrix.ios, '27')) && (contains(inputs.pruebas, 'testAnAlarmReallyRings') || contains(format('{0} ', inputs.pruebas), 'FocusUITests/FocusCoreFlowTests '))
         timeout-minutes: 15
         run: |
           set -o pipefail

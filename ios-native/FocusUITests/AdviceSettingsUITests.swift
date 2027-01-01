@@ -72,7 +72,7 @@ final class AdviceSettingsUITests: FocusUITestCase {
         func ask(_ message: String, _ answer: String, or other: String) {
             let input = app.descendants(matching: .any)["capture.input"].firstMatch
             XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
-            input.tap()
+            openKeyboard(in: input)
             input.typeText(message)
             app.buttons["capture.send"].tap()
             XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", answer, other)).firstMatch.waitForExistence(timeout: 20), app.debugDescription)

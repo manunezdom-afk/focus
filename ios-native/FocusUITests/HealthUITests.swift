@@ -57,7 +57,7 @@ final class HealthUITests: FocusUITestCase {
     func testAskingForItOpensItsPage() {
         launch(["--health-preview=usual", "--home-preview=one", "--nova-preview-flow", "--nova-preview-delay=0.3", "--notices-stay"])
         let input = app.textViews["capture.input"]
-        input.tap()
+        openKeyboard(in: input)
         input.typeText("Conecta Salud")
         element("capture.send").tap()
         XCTAssertTrue(app.navigationBars["Salud"].waitForExistence(timeout: 20), app.debugDescription)

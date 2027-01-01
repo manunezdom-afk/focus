@@ -150,7 +150,7 @@ final class DayCompanionUITests: FocusUITestCase {
         launch(["--home-preview=people", "--outside-apps=whatsapp", "--nova-preview-flow", "--nova-preview-delay=0.4"])
         let input = element("capture.input")
         XCTAssertTrue(input.waitForExistence(timeout: 30), app.debugDescription)
-        input.tap()
+        openKeyboard(in: input)
         input.typeText("Avísale a Ana que voy un poco atrasado")
         element("capture.send").tap()
         let send = app.buttons["letter.send"].firstMatch

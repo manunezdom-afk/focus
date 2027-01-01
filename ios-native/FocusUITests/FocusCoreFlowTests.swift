@@ -30,6 +30,16 @@ class FocusUITestCase: XCTestCase {
         XCTFail("No se abrió la pestaña \(title)", line: line)
     }
 
+    /// Abre el teclado en un campo, para escribir enseguida. En un Mac muy lento ese toque también se pierde (GitHub, iOS 27.2): se repite
+    /// solo si el campo no quedó elegido.
+    func openKeyboard(in field: XCUIElement) {
+        for _ in 0..<3 {
+            field.tap()
+            let chosen = XCTNSPredicateExpectation(predicate: NSPredicate { _, _ in field.value(forKey: "hasKeyboardFocus") as? Bool == true }, object: nil)
+            if XCTWaiter.wait(for: [chosen], timeout: 6) == .completed { return }
+        }
+    }
+
     override func record(_ issue: XCTIssue) {
         var issue = issue
         let picture = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -858,7 +868,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.launch()
         let input = element("capture.input"), example = element("today.firstSteps.example.0")
         XCTAssertTrue(example.waitForExistence(timeout: 20))
-        input.tap(); write("Comprar pan", in: input)
+        openKeyboard(in: input); write("Comprar pan", in: input)
         // El teclado se cierra arrastrando la lista hacia abajo, hasta él.
         let window = app.windows.firstMatch
         window.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3))
@@ -959,7 +969,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
         app.tabBars.buttons["Focus"].tap()
         let input = app.textViews["nova.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 20))
-        input.tap()
+        openKeyboard(in: input)
         input.typeText("quiero ir a la playa")
         element("nova.send").tap()
         XCTAssertTrue(waitUntilHittable(app.buttons["city.use"]))
@@ -1263,7 +1273,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
     /// guardarlo tal cual como pendiente (acción manual, sin interpretarlo).
     func testCaptureWithoutAccountOffersSignInOrSavingAsTask() {
         let input = element("capture.input")
-        input.tap(); input.typeText("Tengo que estudiar economía mañana")
+        openKeyboard(in: input); input.typeText("Tengo que estudiar economía mañana")
         element("capture.send").tap()
         XCTAssertTrue(element("capture.gate").waitForExistence(timeout: 20))
         XCTAssertTrue(element("capture.gate.signIn").exists)
@@ -1282,7 +1292,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
     func testDraftComesBackAfterGoingToSignIn() {
         let input = element("capture.input")
-        input.tap(); input.typeText("Mañana tengo fútbol a las 8")
+        openKeyboard(in: input); input.typeText("Mañana tengo fútbol a las 8")
         element("capture.send").tap()
         XCTAssertTrue(element("capture.gate.signIn").waitForExistence(timeout: 20))
         element("capture.gate.signIn").tap()
@@ -1788,7 +1798,7 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
     func testCompactVoiceCanCancelPermissionsAndReturnToUnchangedDraft() {
         let input = element("capture.input")
-        input.tap(); input.typeText("Borrador para conservar")
+        openKeyboard(in: input); input.typeText("Borrador para conservar")
         if app.buttons["Listo"].exists { app.buttons["Listo"].tap() }
         element("capture.voice").tap()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")

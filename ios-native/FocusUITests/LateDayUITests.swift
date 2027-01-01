@@ -99,7 +99,7 @@ final class LateDayUITests: FocusUITestCase {
         launch()
         let input = app.textViews["capture.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 30))
-        input.tap()
+        openKeyboard(in: input)
         input.typeText("corre todo una hora")
         element("capture.send").tap()
         wait("late.headline", says: "Así puede quedar tu día")

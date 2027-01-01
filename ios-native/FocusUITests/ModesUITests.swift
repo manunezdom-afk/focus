@@ -94,7 +94,7 @@ final class ModesUITests: FocusUITestCase {
         launch([])
         openTab("Focus", in: app)
         let input = app.textViews["nova.input"]
-        input.tap(); input.typeText("Estoy de vacaciones hasta el domingo")
+        openKeyboard(in: input); input.typeText("Estoy de vacaciones hasta el domingo")
         app.buttons["nova.send"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'las tareas y las metas esperan'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
         shot("Lo cuenta en la conversación")

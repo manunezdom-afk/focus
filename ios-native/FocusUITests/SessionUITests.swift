@@ -130,7 +130,7 @@ final class SessionUITests: FocusUITestCase {
         let input = app.textViews["capture.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 30))
         func say(_ text: String) {
-            input.tap()
+            openKeyboard(in: input)
             input.typeText(text)
             element("capture.send").tap()
         }

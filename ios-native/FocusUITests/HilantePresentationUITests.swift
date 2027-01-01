@@ -20,7 +20,7 @@ final class HilantePresentationUITests: FocusUITestCase {
     func testComposerKeepsMultilineTextAndControlsAboveKeyboard() {
         launch()
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("Uno")
+        openKeyboard(in: input); input.typeText("Uno")
         let shortHeight = input.frame.height
         capture("Home short input keyboard")
         input.typeText("\nDos\nTres\nCuatro\nCinco\nSeis\nSiete\nÚltima línea")
@@ -136,7 +136,7 @@ final class HomeCommitmentUITests: FocusUITestCase {
     func testExactDepartureCreatesAgendaAndSurvivesRelaunch() {
         launch("departure")
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("hoy tengo fútbol a las 9 de la noche")
+        openKeyboard(in: input); input.typeText("hoy tengo fútbol a las 9 de la noche")
         app.buttons["capture.send"].tap()
         let result = app.staticTexts["capture.result"]
         XCTAssertTrue(result.waitForExistence(timeout: 30))
@@ -224,7 +224,7 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
     func testReplySwipeOnlyHidesPresentationAndSurvivesLifecycle() {
         launch(["--nova-preview-flow", "--nova-preview-delay=0.3"])
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("hoy tengo fútbol a las 9 de la noche")
+        openKeyboard(in: input); input.typeText("hoy tengo fútbol a las 9 de la noche")
         app.buttons["capture.send"].tap()
         XCTAssertTrue(reply.waitForExistence(timeout: 30))
         let cardText = reply.label
@@ -249,7 +249,7 @@ final class HomeReleaseCandidateUITests: FocusUITestCase {
         openConversation(in: app)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", cardText)).firstMatch.waitForExistence(timeout: 20))
         tab("Hoy")
-        input.tap(); input.typeText("y a las 9 el fútbol")
+        openKeyboard(in: input); input.typeText("y a las 9 el fútbol")
         app.buttons["capture.send"].tap()
         XCTAssertTrue(reply.waitForExistence(timeout: 30))
         XCTAssertTrue(reply.label.contains("Fútbol"))
@@ -633,7 +633,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     func testDictatingWhileFocusAnswersIsSentAfterwards() {
         launch(["--voice-preview=review", "--nova-preview-delay=90"])
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("QA · primer mensaje")
+        openKeyboard(in: input); input.typeText("QA · primer mensaje")
         app.buttons["capture.send"].tap()
         XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
         app.buttons["capture.voice"].tap()
@@ -651,10 +651,10 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     func testWhatTheKeyboardHeardIsSentAsItWasSaid() {
         launch(["--nova-preview-delay=12"])
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("QA · ver a Ana entre 1:02")
+        openKeyboard(in: input); input.typeText("QA · ver a Ana entre 1:02")
         app.buttons["capture.send"].tap()
         XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
-        input.tap(); input.typeText("QA · mañana ensayo entre 4:05")
+        openKeyboard(in: input); input.typeText("QA · mañana ensayo entre 4:05")
         app.buttons["capture.send"].tap()
         waitForWords("ensayo entre 4 y 5", in: input)
         shot("espera como se dijo")
@@ -686,7 +686,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
     func testCancelProcessingReturnsEditableDraft() {
         launch(["--nova-preview-delay=60"])
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("QA · Fútbol hoy a las 21")
+        openKeyboard(in: input); input.typeText("QA · Fútbol hoy a las 21")
         app.buttons["capture.send"].tap()
         XCTAssertTrue(app.otherElements["nova.progress"].waitForExistence(timeout: 30))
         app.buttons["Cancelar"].tap()
@@ -819,7 +819,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         app.terminate()
         launch(["--nova-preview-flow", "--nova-preview-delay=0.3"])
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("hoy tengo fútbol a las 9 de la noche")
+        openKeyboard(in: input); input.typeText("hoy tengo fútbol a las 9 de la noche")
         app.buttons["capture.send"].tap()
         let reply = app.staticTexts["capture.result"]
         XCTAssertTrue(reply.waitForExistence(timeout: 30))
@@ -951,7 +951,7 @@ final class HilanteFinalInteractionUITests: FocusUITestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 10), .completed)
         waitForText("", in: input, "Descartado, el campo queda vacío")
         shot("campo vacío")
-        input.tap(); input.typeText("Comprar pan")
+        openKeyboard(in: input); input.typeText("Comprar pan")
         waitForText("Comprar pan", in: input, "Lo siguiente no se pega a lo anterior")
     }
     private func waitForText(_ text: String, in input: XCUIElement, _ message: String) {
@@ -1031,7 +1031,7 @@ final class HomeRCMicrophoneTests: XCTestCase {
         app.launch()
         let input = app.textViews["capture.input"]
         XCTAssertTrue(input.waitForExistence(timeout: 30))
-        input.tap(); input.typeText("Borrador de prueba")
+        openKeyboard(in: input); input.typeText("Borrador de prueba")
         app.buttons["capture.voice"].tap()
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
         for _ in 0..<2 {
@@ -1260,7 +1260,7 @@ final class FocusTabUITests: FocusUITestCase {
         XCTAssertTrue(starters.firstMatch.waitForExistence(timeout: 20))
         shot("Focus día nuevo")
         let input = app.textViews["nova.input"]
-        input.tap(); input.typeText("mi borrador")
+        openKeyboard(in: input); input.typeText("mi borrador")
         app.swipeDown()
         for _ in 0..<3 where !asking.isHittable { app.swipeUp() }
         asking.tap()

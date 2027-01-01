@@ -153,7 +153,7 @@ final class DayPlanUITests: FocusUITestCase {
         wait("today.plan")
 
         let input = app.textViews["capture.input"]
-        input.tap(); input.typeText("organízame el día")
+        openKeyboard(in: input); input.typeText("organízame el día")
         element("capture.send").tap()
         wait("plan.headline", says: "Así puede quedar tu día")
         XCTAssertTrue(element("plan.item.Pagar la luz").exists)

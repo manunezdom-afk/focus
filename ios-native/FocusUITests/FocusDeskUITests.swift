@@ -106,7 +106,7 @@ final class FocusDeskUITests: FocusUITestCase {
     func testWritingFromTheDeskOpensTheConversationAndComingBackIsOneTap() {
         launch(Self.full)
         let input = app.textViews["nova.input"]
-        input.tap(); input.typeText("hoy tengo fútbol a las 9 de la noche")
+        openKeyboard(in: input); input.typeText("hoy tengo fútbol a las 9 de la noche")
         XCTAssertTrue(element("desk.title").exists, "Escribir no la saca de la portada")
         app.buttons["nova.send"].tap()
         XCTAssertTrue(app.buttons["nova.back"].waitForExistence(timeout: 20))
@@ -115,7 +115,7 @@ final class FocusDeskUITests: FocusUITestCase {
         app.tabBars.buttons["Agenda"].tap()
         app.tabBars.buttons["Focus"].tap()
         XCTAssertTrue(app.buttons["nova.back"].waitForExistence(timeout: 20), "Vuelve a la conversación que dejó")
-        input.tap(); input.typeText("mi borrador")
+        openKeyboard(in: input); input.typeText("mi borrador")
         app.buttons["nova.back"].tap()
         XCTAssertTrue(element("desk.title").waitForExistence(timeout: 20))
         XCTAssertEqual(input.value as? String, "mi borrador", "Lo escrito pasa con ella")
@@ -135,7 +135,7 @@ final class FocusDeskUITests: FocusUITestCase {
     func testAnAnswerThatArrivesOnTheDeskIsShownThere() {
         launch(["--desk-preview", "--nova-preview-flow", "--nova-preview-delay=20", "--notices-stay"])
         let input = app.textViews["nova.input"]
-        input.tap(); input.typeText("hoy tengo fútbol a las 9 de la noche")
+        openKeyboard(in: input); input.typeText("hoy tengo fútbol a las 9 de la noche")
         app.buttons["nova.send"].tap()
         XCTAssertTrue(app.buttons["nova.back"].waitForExistence(timeout: 20))
         app.buttons["nova.back"].tap()

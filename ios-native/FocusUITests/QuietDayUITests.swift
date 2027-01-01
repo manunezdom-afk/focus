@@ -494,7 +494,7 @@ final class QuietDayUITests: FocusUITestCase {
         shot("Ya pasó todo")
         // Al escribir, las ideas dejan su lugar; sin nada escrito, vuelven.
         // Escribir y borrar una letra saca el teclado a la pantalla aunque el simulador use el del Mac.
-        input.tap(); input.typeText("a" + XCUIKeyboardKey.delete.rawValue)
+        openKeyboard(in: input); input.typeText("a" + XCUIKeyboardKey.delete.rawValue)
         waitUntilGone(ask)
         shot("Escribiendo")
         // El teclado baja con el dedo: hay que llegar hasta él, que en un iPhone grande queda lejos del centro.
