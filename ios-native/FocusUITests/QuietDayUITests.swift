@@ -7,8 +7,14 @@ final class QuietDayUITests: FocusUITestCase {
 
     override func setUpWithError() throws { continueAfterFailure = false }
 
+    /// El día que se mira, contado desde hoy. En Año Nuevo y en Navidad Focus no propone nada, a propósito: ahí el día libre de ejemplo
+    /// es el siguiente. El 1-01-2027 cinco pruebas esperaban su idea y fallaron por la fecha.
+    private var ahead = 0
+
     private func launch(_ arguments: [String] = [], day: String = "free") {
-        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3", "--home-preview=\(day)"] + arguments
+        let today = Calendar.current.dateComponents([.month, .day], from: Date())
+        ahead = day == "free" && [[1, 1], [12, 25]].contains([today.month, today.day]) ? 1 : 0
+        app.launchArguments = ["--ui-testing", "--reset-fixture", "--nova-preview-flow", "--nova-preview-delay=0.3", "--home-preview=\(day)", "--home-day=\(ahead)"] + arguments
         app.launch()
         XCTAssertTrue(app.textViews["capture.input"].waitForExistence(timeout: 30))
         XCTAssertTrue(element("today.quiet.title").waitForExistence(timeout: 20), app.debugDescription)
@@ -40,7 +46,8 @@ final class QuietDayUITests: FocusUITestCase {
     private func onlyShowsToday(_ moment: String, line: UInt = #line) {
         var words = ["Mañana", "Dentista", "Cumpleaños de Tomás", "Reunión de equipo", "Tomar la vitamina", "Lo que viene"]
         // Los días de la semana, menos el de hoy: el saludo lleva la fecha.
-        let days = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"], today = Calendar.current.component(.weekday, from: Date())
+        let days = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"]
+        let today = Calendar.current.component(.weekday, from: Calendar.current.date(byAdding: .day, value: ahead, to: Date()) ?? Date())
         words += days.enumerated().filter { $0.offset != today - 1 }.map(\.element)
         for word in words {
             XCTAssertFalse(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] %@", word)).firstMatch.exists, "\(moment): \(word)", line: line)
@@ -80,6 +87,7 @@ final class QuietDayUITests: FocusUITestCase {
         shot("La tarea, en Hoy de Tareas")
         openTab("Hoy", in: app)
         XCTAssertTrue(isInToday().waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(app.staticTexts["Atrasada"].firstMatch.exists, "Recién pasó a hoy")
         shot("La tarea, en Hoy")
     }
 
@@ -148,7 +156,7 @@ final class QuietDayUITests: FocusUITestCase {
         scroll(app)
         onlyShowsToday("Un día libre, más abajo")
         openTab("Agenda", in: app)
-        openDay(1, in: app)
+        openDay(ahead + 1, in: app)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'event.edit.' AND label CONTAINS 'Dentista'")).firstMatch
             .waitForExistence(timeout: 20), app.debugDescription)
         shot("Lo de mañana, en Agenda")

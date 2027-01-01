@@ -1181,10 +1181,15 @@ enum HilantePresentationFixture {
         }
         if args.contains("--ui-testing"), let preview = args.first(where: { $0.hasPrefix("--home-preview=") }) {
             let mode = String(preview.split(separator: "=").last ?? "")
-            let day = mode == "plan" ? usualDay : Calendar.current.startOfDay(for: Date())
+            let today = Calendar.current.startOfDay(for: Date())
+            // `--home-day=1`: la misma pantalla, mañana. En Año Nuevo y en Navidad Focus no propone nada, y hay pruebas que esperan su idea.
+            let ahead = args.first { $0.hasPrefix("--home-day=") }.flatMap { Int($0.dropFirst("--home-day=".count)) } ?? 0
+            let day = mode == "plan" ? usualDay : Calendar.current.date(byAdding: .day, value: ahead, to: today) ?? today
             // `--home-hour=23`: la misma pantalla a otra hora.
             let hour = args.first { $0.hasPrefix("--home-hour=") }.flatMap { Double($0.dropFirst("--home-hour=".count)) }
             NovaResponder.testReferenceDate = day.addingTimeInterval((hour ?? (mode == "overnight" ? 40.0 / 60 : 10)) * 3600)
+            // Tareas y Agenda miran el mismo día que Hoy.
+            if ahead != 0 { DayClock.shared.turn() }
             previewSync(in: store)
             if isFirst, mode == "calendar-permission" {
                 // Presentation preference in the isolated QA store only. Never
