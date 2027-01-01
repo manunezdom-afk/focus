@@ -347,36 +347,45 @@ final class AdviceNotificationCenterTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AdviceDelivery-" + UUID().uuidString)
         FocusLocalStore.useTestingDirectory(directory)
         let service = LocalNotificationService.shared
-        let now = Date()
-        let fire = Date(timeIntervalSince1970: ceil(now.timeIntervalSince1970) + 5)
-        let id = ProactiveAdvice.identifierPrefix + UUID().uuidString
-        let tip = ProactiveAdvice(id: id, fireDate: fire, expiresAt: fire.addingTimeInterval(300),
-                                  title: "Tienes un rato libre", body: "Buen momento para terminar el informe. Es para hoy.", destination: .today, kind: .tightAgenda)
-        let event = FocusEvent(title: "Recordatorio de prueba", startTime: now.addingTimeInterval(3600), isReminder: true)
+        let event = FocusEvent(title: "Recordatorio de prueba", startTime: Date().addingTimeInterval(3600), isReminder: true)
         let eventPrefix = LocalNotificationService.identifier(for: event.id)
-        var ownIDs = [id]
+        func tip(_ id: String, at fire: Date, lasting seconds: TimeInterval) -> ProactiveAdvice {
+            ProactiveAdvice(id: id, fireDate: fire, expiresAt: fire.addingTimeInterval(seconds), title: "Tienes un rato libre",
+                            body: "Buen momento para terminar el informe. Es para hoy.", destination: .today, kind: .tightAgenda)
+        }
+        var ownIDs: [String] = []
         defer {
             center.removePendingNotificationRequests(withIdentifiers: ownIDs)
             center.removeDeliveredNotifications(withIdentifiers: ownIDs)
             try? FileManager.default.removeItem(at: directory)
         }
-        await service.synchronizeReminders(for: [event], advice: [tip])
+        // Focus está abierta de verdad mientras corre esto: al terminar de abrir ordena su propia cola y saca lo que no es suyo.
+        // En un Mac lento eso cae entre que se pone el consejo y su hora. Solo entonces se pone otro.
+        var observed: UNNotification?, id = "", fire = Date()
+        for _ in 1...4 where observed == nil {
+            id = ProactiveAdvice.identifierPrefix + UUID().uuidString
+            fire = Date(timeIntervalSince1970: ceil(Date().timeIntervalSince1970) + 5)
+            ownIDs.append(id)
+            await service.synchronizeReminders(for: [event], advice: [tip(id, at: fire, lasting: 300)])
+            let wanted = id
+            _ = try await queue { $0.contains { $0.identifier == wanted } }
+            var wasTakenOut = false
+            while observed == nil, !wasTakenOut, Date() < fire.addingTimeInterval(20) {
+                try await Task.sleep(nanoseconds: 500_000_000)
+                let isWaiting = await center.pendingNotificationRequests().contains { $0.identifier == wanted }
+                wasTakenOut = !isWaiting && Date() < fire
+                observed = await center.deliveredNotifications().first { $0.request.identifier == wanted }
+            }
+            if !wasTakenOut { break }
+        }
+        XCTAssertEqual(try XCTUnwrap(observed, "Esperó en la cola hasta su hora y no llegó").request.content.interruptionLevel, .active)
+        // Al mostrarlo con la app abierta, Focus vuelve a ordenar los suyos: eso va primero.
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        // El mismo consejo, para más tarde: ya llegó, así que no se repite.
+        await service.synchronizeReminders(for: [event], advice: [tip(id, at: fire.addingTimeInterval(1800), lasting: 600)])
         let queued = try await queue { $0.contains { $0.identifier.hasPrefix(eventPrefix) } }
         let reminder = try XCTUnwrap(queued.first { $0.identifier.hasPrefix(eventPrefix) })
         ownIDs.append(reminder.identifier)
-        var observed: UNNotification?
-        for _ in 0..<20 {
-            observed = await center.deliveredNotifications().first { $0.request.identifier == id }
-            if observed != nil { break }
-            try await Task.sleep(nanoseconds: 1_000_000_000)
-        }
-        XCTAssertEqual(try XCTUnwrap(observed).request.content.interruptionLevel, .active)
-        // Al mostrarlo con la app abierta, Focus vuelve a ordenar los suyos: eso va primero.
-        try await Task.sleep(nanoseconds: 2_500_000_000)
-        let later = ProactiveAdvice(id: id, fireDate: fire.addingTimeInterval(1800), expiresAt: fire.addingTimeInterval(2400),
-                                    title: tip.title, body: tip.body, destination: .today, kind: .tightAgenda)
-        await service.synchronizeReminders(for: [event], advice: [later])
-        _ = try await queue { !$0.isEmpty }
         try await Task.sleep(nanoseconds: 1_000_000_000) // Si un segundo consejo fuera a colarse, ya estaría.
         let after = await center.pendingNotificationRequests()
         XCTAssertEqual(after.map(\.identifier), [reminder.identifier])

@@ -195,6 +195,7 @@ jobs:
       # la cola de verdad del iPhone. Una prueba omitida no cuenta como buena.
       - name: Consejos con Focus abierto
         if: always() && inputs.avisos
+        timeout-minutes: 15 # tarda uno: un Mac se quedó ahí casi una hora sin correr nada (1-01-2027)
         run: |
           set -o pipefail
           xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
@@ -206,6 +207,7 @@ jobs:
       # Necesita el permiso de alarmas que acaba de dar testAnAlarmReallyRings.
       - name: Alarma pospuesta y cambiada de hora
         if: always() && inputs.avisos && (startsWith(matrix.ios, '26') || startsWith(matrix.ios, '27'))
+        timeout-minutes: 15
         run: |
           set -o pipefail
           xcodebuild -project ios-native/Focus.xcodeproj -scheme Focus -configuration Debug \
