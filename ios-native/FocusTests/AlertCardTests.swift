@@ -344,10 +344,12 @@ final class AlertCardTests: XCTestCase {
         XCTAssertTrue(DrawnCards.has("a", build: "141", in: defaults))
         XCTAssertFalse(DrawnCards.has("b", build: "141", in: defaults))
         XCTAssertFalse(DrawnCards.has("a", build: "142", in: defaults), "Recién actualizada, tiene que dibujarla de nuevo")
+        DrawnCards.add("b|en blanco", build: "141", in: defaults)
+        XCTAssertFalse(DrawnCards.has("b", build: "141", in: defaults), "Lo que se anota al lado no la da por dibujada")
         for number in 0..<60 { DrawnCards.add("otra \(number)", build: "141", in: defaults) }
         XCTAssertFalse(DrawnCards.has("a", build: "141", in: defaults), "Solo importan las últimas")
         XCTAssertTrue(DrawnCards.has("otra 59", build: "141", in: defaults))
-        XCTAssertEqual(defaults.stringArray(forKey: "focus.cards.drawn")?.count, 24)
+        XCTAssertEqual(defaults.stringArray(forKey: "focus.cards.drawn")?.count, 40)
         XCTAssertFalse(DrawnCards.has("a", build: "141", in: nil))
 
         // Aparece mientras la espera, o no aparece nunca.

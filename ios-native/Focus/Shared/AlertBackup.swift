@@ -31,18 +31,20 @@ enum AlertBackup {
         return result
     }
 
-    /// Su tarjeta ya se ve. El que se repite solo queda para mañana.
-    static func withdraw(_ id: String, of date: Date) async {
+    /// Su tarjeta ya se ve. El que se repite solo queda para mañana. `false`: no estaba esperando.
+    @discardableResult
+    static func withdraw(_ id: String, of date: Date) async -> Bool {
         let center = UNUserNotificationCenter.current()
         guard let request = await center.pendingNotificationRequests().first(where: { $0.identifier == id }),
-              let at = self.date(of: request), abs(at.timeIntervalSince(date)) < 1 else { return }
-        guard let again = restored(request) else { return center.removePendingNotificationRequests(withIdentifiers: [id]) }
-        AlertPicture.put([again])
+              let at = self.date(of: request), abs(at.timeIntervalSince(date)) < 1 else { return false }
+        if let again = restored(request) { AlertPicture.put([again]) } else { center.removePendingNotificationRequests(withIdentifiers: [id]) }
+        return true
     }
 }
 
 /// Las tarjetas que el iPhone de verdad dibujó. iOS no dice cuándo deja una en blanco, y pasa: después de actualizar una app, algunos
-/// iPhone no encuentran con qué dibujarlas hasta que se reinician. Por eso las anota la extensión, que es la que las dibuja.
+/// iPhone no encuentran con qué dibujarlas hasta que se reinician. Por eso las anota la extensión, que es la que las dibuja. Junto a cada
+/// una queda si ella misma retiró el respaldo, y cuál salió en blanco: es lo que se mira cuando un aviso llegó dos veces o tarde.
 enum DrawnCards {
     private static let key = "focus.cards.drawn"
     static var build: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "" }
@@ -53,14 +55,14 @@ enum DrawnCards {
             add(id)
             // Si la dibuja antes de su hora, todavía no llegó.
             guard let alert, alert.at.timeIntervalSinceNow < 5 else { return }
-            Task { await AlertBackup.withdraw(alert.request, of: alert.at) }
+            Task { if await AlertBackup.withdraw(alert.request, of: alert.at) { add(id + "|respaldo retirado") } }
         }
     }
 
     static func add(_ id: String, build: String = build, in defaults: UserDefaults? = WidgetBridge.defaults) {
         let known = defaults?.stringArray(forKey: key) ?? [], new = "\(build)|\(id)"
         // Una build nueva la dibuja otra vez: lo que pudo la anterior no cuenta.
-        if !known.contains(new) { defaults?.set(Array((known + [new]).suffix(24)), forKey: key) }
+        if !known.contains(new) { defaults?.set(Array((known + [new]).suffix(40)), forKey: key) }
     }
 
     static func has(_ id: String, build: String = build, in defaults: UserDefaults? = WidgetBridge.defaults) -> Bool {
