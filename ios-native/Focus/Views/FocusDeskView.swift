@@ -52,7 +52,7 @@ struct FocusDeskView: View {
     }
 
     private struct Key: Equatable {
-        let desk: DeskKey, errands: [Errand], canAsk: Bool
+        let desk: DeskKey, errands: [Errand], canAsk: Bool, help: HandyBook
     }
 
     private static var thisMinute: Int { Int(NovaResponder.referenceNow.timeIntervalSince1970 / 60) }
@@ -86,7 +86,7 @@ struct FocusDeskView: View {
         }
         .modifier(ReadableTitleBar())
         .scrollDismissesKeyboard(.interactively)
-        .onChange(of: Key(desk: DeskKey(store, memories: memory.activeMemories, minute: minute), errands: store.errands, canAsk: canAsk), initial: true) { _, _ in
+        .onChange(of: Key(desk: DeskKey(store, memories: memory.activeMemories, minute: minute), errands: store.errands, canAsk: canAsk, help: store.handyBook), initial: true) { _, _ in
             let next = make()
             guard next != self.content else { return }
             withAnimation(self.content == nil || Returning.isOn ? nil : change) { self.content = next }
@@ -123,7 +123,7 @@ struct FocusDeskView: View {
         let text = FocusDesk.summary(cards: cards.count, errands: store.errands, notes: notes, follows: !people.isEmpty || !goals.isEmpty || !topics.isEmpty)
         return Content(title: text.title, detail: text.detail, cards: cards,
                        doors: FocusDesk.doors(errands: store.errands, canAsk: canAsk, notes: notes, isUnread: store.newDayNote != nil, birthdays: people, shown: Set(coming.map(\.person.id)),
-                                              goals: goals, topics: topics, topicsPaused: !store.dayNotesOn),
+                                              goals: goals, topics: topics, topicsPaused: !store.dayNotesOn, help: store.helpSummary(now: now)),
                        isQuiet: cards.isEmpty && notes.isEmpty)
     }
 
@@ -185,7 +185,7 @@ struct FocusDeskView: View {
     }
 
     /// Lo que se alcanza a ver de un plan sin sacar de la pantalla lo que va debajo. Con todas las puertas, solo por dónde empieza.
-    private static func rows(over doors: Int) -> Int { doors > 4 ? 1 : doors > 3 ? 2 : 4 }
+    private static func rows(over doors: Int) -> Int { doors > 5 ? 1 : doors > 3 ? 2 : 4 }
 
     @ViewBuilder private func card(_ card: Card, rows: Int) -> some View {
         switch card {
@@ -225,13 +225,14 @@ struct FocusDeskView: View {
         VStack(spacing: 0) {
             ForEach(doors) { door in
                 if door.id != doors.first?.id { FocusDivider.row(54) }
-                row(door)
+                row(door, isTight: doors.count > 4 && !typeSize.isAccessibilitySize)
             }
         }
         .focusPanel()
     }
 
-    private func row(_ door: FocusDesk.Door) -> some View {
+    /// `isTight`: con más de cuatro, cada una en un renglón.
+    private func row(_ door: FocusDesk.Door, isTight: Bool) -> some View {
         let name = Text(door.title).font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
         let state = Text(door.page == .findings ? door.detail.ownClock : door.detail).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
         return NavigationLink(value: door.page) {
@@ -239,7 +240,12 @@ struct FocusDeskView: View {
                 Image(systemName: door.page.symbol).font(.body.weight(.light)).foregroundStyle(Theme.Colors.focusAccent)
                     .iconColumn().accessibilityHidden(true)
                 // Cómo va, al lado del nombre si cabe entero; si no, debajo.
-                ViewThatFits(in: .horizontal) {
+                if isTight {
+                    HStack(alignment: .firstTextBaseline, spacing: 14) {
+                        name.fixedSize()
+                        state.lineLimit(1).frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                } else { ViewThatFits(in: .horizontal) {
                     if !typeSize.isAccessibilitySize {
                         HStack(alignment: .firstTextBaseline, spacing: 14) {
                             name.fixedSize()
@@ -255,13 +261,13 @@ struct FocusDeskView: View {
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                }
+                } }
                 if door.isWorking { ProgressView().controlSize(.small) }
                 if door.calls { Circle().fill(Theme.Colors.focusAccent).frame(width: 7, height: 7).accessibilityHidden(true) }
                 RowArrow().leavesRoomForWords()
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(minHeight: 46)
+            .padding(.horizontal, 16).padding(.vertical, isTight ? 10 : 12)
+            .frame(minHeight: isTight ? 44 : 46)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

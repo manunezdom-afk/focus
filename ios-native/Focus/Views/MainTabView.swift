@@ -107,6 +107,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published private(set) var novaOpenings = 0
     /// En la pestaña Focus: se ve la conversación. Si no, lo que Focus tiene para la persona.
     @Published var conversing = false
+    /// La ayuda que pidió conversando, encima de lo que estaba viendo.
+    @Published var help: HelpStart?
     /// Lo abierto desde la portada de la pestaña Focus: encargos, lo que averiguó, cumpleaños, metas o temas.
     @Published var deskPath: [FocusDesk.Page] = []
     private var leftFocusAt: Date?
@@ -123,6 +125,7 @@ final class NavigationCoordinator: ObservableObject {
         sessionDraft = nil
         lateDay = nil
         dayPlan = nil
+        help = nil
     }
 
     /// Todo lo que hace Focus, con sus ejemplos.
@@ -153,7 +156,7 @@ final class NavigationCoordinator: ObservableObject {
 
     /// Una hoja pedida desde fuera cierra lo que hubiera encima, y espera: no se abre mientras otra se está cerrando.
     private func overWhateverIsOpen(_ open: @escaping () -> Void) {
-        let isCovered = showSettings || showNews || modeSheet != nil || sessionDraft != nil || lateDay != nil || dayPlan != nil
+        let isCovered = showSettings || showNews || modeSheet != nil || sessionDraft != nil || lateDay != nil || dayPlan != nil || help != nil
         clearTheWay()
         selectedTab = .miDia
         guard isCovered else { return open() }
@@ -190,6 +193,12 @@ final class NavigationCoordinator: ObservableObject {
     func openErrands() {
         openDesk()
         deskPath = [.errands]
+    }
+
+    /// Una de las ayudas, en su lugar de la pestaña Focus. Sin decir cuál, todas.
+    func openHelp(_ page: Handy.Page? = nil) {
+        openDesk()
+        deskPath = [.help] + (page.map { [FocusDesk.Page($0)] } ?? [])
     }
 
     /// Vuelve a hoy cuando la pestaña terminó de irse: hacerlo al tocar la otra dejaba ver el salto.
@@ -467,6 +476,7 @@ struct MainTabView: View {
         }
         .sheet(item: $nav.sessionDraft) { SessionSheet(draft: $0) }
         .sheet(item: $nav.lateDay) { LateDayView(start: $0).environmentObject(toast) }
+        .sheet(item: $nav.help) { HelpSheet(start: $0).environmentObject(toast).environmentObject(nav) }
         .sheet(item: $nav.dayPlan) { DayPlanView(start: $0).environmentObject(toast) }
         // Lo pidió conversando: primero se lee la respuesta.
         .onChange(of: store.lateDayAsked) { _, asked in
@@ -569,6 +579,7 @@ struct MainTabView: View {
             case .page(let page): nav.openSettings(page)
             // Ya quedó cambiado al decirlo: no hay nada que abrir.
             case .wish: break
+            case .help(let help): nav.help = HelpStart(door: help)
             }
         }
         .modifier(AssistantAnnouncements())

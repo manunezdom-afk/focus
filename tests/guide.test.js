@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 143
+const BUILD = 144
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -51,6 +51,7 @@ const QUESTIONS = {
   'porque me mandas tantos mensajes': /Cuándo te escribe/,
   '¿qué es eso de Encargos?': /en internet/,
   '¿cómo hago un encargo?': /Toca una idea/,
+  '¿cómo hago una lista de compras?': /queda por pasillo/, '¿dónde anoto lo que me deben?': /«Lo que te deben»/, '¿puedo guardar dónde dejé algo?': /«¿Dónde lo dejé\?»/, '¿qué son las ayudas?': /cinco cosas/,
   '¿para qué sirve la pestaña Focus?': /para que decida/,
   '¿qué significa «Lo importante»?': /prioridad alta/,
   '¿por qué no aparece en Hoy la tarea de comprar pintura?': /Sin fecha/,
@@ -143,6 +144,7 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.doesNotMatch(about('¿cómo hago que me organices el día?', 128), /Armar mi día/)
   assert.match(about('¿te conectas con Waze?', 133), /próxima actualización/)
   assert.doesNotMatch(about('¿cómo hago un encargo?', 142), /Toca una idea/)
+  assert.match(about('¿cómo hago una lista de compras?', 143), /próxima actualización/)
   // Hasta la 141, Waze buscaba el nombre en vez de partir: eso no se promete ahí.
   assert.doesNotMatch(about('¿te conectas con Waze?', 141), /navegando|Ir a un lugar ahora/)
   // Creció dos veces: en la 134 se abre tocando el lugar, y desde la 135 también se pide.

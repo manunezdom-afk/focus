@@ -120,18 +120,25 @@ extension FocusDataStore {
     /// Lo que no está en la propuesta porque solo se borra con ella: su teléfono y los lugares que llevan su nombre.
     func alsoLeaves(_ asked: LeavesAll) -> [String] {
         guard !asked.memoryOnly else { return [] }
-        return [phoneBook.entries.contains { asked.names($0.name) } ? "su teléfono" : nil, placeBook.places.first { asked.names($0.name) }.map { "dónde queda «\($0.name)»" }].compactMap { $0 }
+        return [phoneBook.entries.contains { asked.names($0.name) } ? "su teléfono" : nil, placeBook.places.first { asked.names($0.name) }.map { "dónde queda «\($0.name)»" },
+                handyBook.loans.contains { asked.names($0.who) } ? "lo que se deben" : nil,
+                handyBook.things.first { asked.names($0.name) || asked.names($0.place) }.map { "dónde quedó «\($0.name)»" }].compactMap { $0 }
     }
 
-    /// Al aplicar: lo que solo está en este iPhone.
-    func forgetTheRest(_ asked: LeavesAll) -> String? {
-        let gone = alsoLeaves(asked)
+    /// Al aplicar: lo que solo está en este iPhone. `undo`: no pasó por una tarjeta, así que se puede deshacer.
+    func forgetTheRest(_ asked: LeavesAll, undo: Bool = false) -> String? {
+        let gone = alsoLeaves(asked), here = (handy: handyBook, phones: phoneBook, places: placeBook)
         // El nombre a secas lo leyó Focus en un título: se va sin contarlo.
         for memory in NovaMemoryStore.shared.activeMemories where memory.isOnlyAName && asked.names(memory.value) { NovaMemoryStore.shared.delete(id: memory.id) }
         guard !gone.isEmpty else { return nil }
         for entry in phoneBook.entries where asked.names(entry.name) { forgetPhone(of: entry.name) }
         for place in placeBook.places where asked.names(place.name) { removePlace(place.id) }
-        return "Olvidé \(gone.joined(separator: " y "))."
+        changeHandy { book in
+            book.loans.removeAll { asked.names($0.who) }
+            book.things.removeAll { asked.names($0.name) || asked.names($0.place) }
+        }
+        if undo { keepUndo("Borraste \(ErrandMaker.joined(gone))", handy: here.handy, phones: here.phones, places: here.places) }
+        return "Olvidé \(ErrandMaker.joined(gone))."
     }
 
     /// Con los nombres que Focus le conoce: «tu hermano» también es «Tomás». Con dos hermanos no se adivina cuál.
@@ -148,7 +155,7 @@ extension FocusDataStore {
         }
         guard said.isLoose, !said.whom.contains(where: { LeavesAll.groups(LeavesAll.kin, in: $0) != nil }) else { return asked }
         let isSomeone = NovaMemoryStore.shared.activeMemories.contains { ($0.personName != nil || $0.isOnlyAName || $0.category == .personAlias) && (asked.names($0.key) || asked.names($0.value)) }
-            || birthdayBook.people.contains { asked.names($0.name) } || phoneBook.entries.contains { asked.names($0.name) }
+            || birthdayBook.people.contains { asked.names($0.name) } || phoneBook.entries.contains { asked.names($0.name) } || handyBook.loans.contains { asked.names($0.who) }
             || events.contains { event in asked.whom.contains { " \(LeavesAll.plain(event.title)) ".contains(" con \($0) ") } }
         return isSomeone ? asked : nil
     }
@@ -159,8 +166,8 @@ extension FocusDataStore {
         let actions = whatLeaves(asked), also = alsoLeaves(asked), isNothing = actions.isEmpty && also.isEmpty
         // «Borra todo lo de…», y no hay nada: puede ser otra cosa, y eso lo entiende el asistente.
         if isNothing, said.isLoose { return nil }
-        let rest = also.isEmpty ? nil : "También voy a olvidar \(also.joined(separator: " y "))."
-        let only = actions.isEmpty ? forgetTheRest(asked).map { "Listo. \($0)" } : nil
+        let rest = also.isEmpty ? nil : "También voy a olvidar \(ErrandMaker.joined(also))."
+        let only = actions.isEmpty ? forgetTheRest(asked, undo: true).map { "Listo. \($0)" } : nil
         return NovaService.Result(reply: isNothing ? "No encontré nada con ese nombre: ni en tu agenda, ni en tus tareas, ni en lo que sé de ti." : only ?? "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil,
                                   confidence: 1, shouldAskUser: false, mode: actions.isEmpty ? .chatOnly : .proposal, proposedActions: actions, requestId: nil, followUpQuestion: rest)
     }

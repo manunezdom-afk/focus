@@ -81,6 +81,8 @@ struct NovaView: View {
                     case .birthdays: BirthdaysView()
                     case .goals: GoalsView()
                     case .topics: TopicsView()
+                    case .help: HelpsPage()
+                    default: if let help = page.help { HelpPage(page: help) }
                     }
                 }
                 .redrawn(for: look)

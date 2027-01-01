@@ -41,6 +41,12 @@ final class Saying: ObservableObject {
         if dictation.isActive { dictation.send() } else { deliver() }
     }
 
+    /// Con la tecla del teclado. `staysOpen`: viene otra cosa después, así que el teclado sigue ahí. Sin nada escrito, se cierra.
+    func sendWithReturn(staysOpen: Bool) {
+        guard staysOpen, !dictation.isActive, !said.isEmpty else { return send() }
+        onSend(said)
+    }
+
     private func deliver() {
         close()
         guard !said.isEmpty else { return }
@@ -55,9 +61,14 @@ final class Saying: ObservableObject {
 
     /// Otra pregunta, u otra página.
     func clear() {
+        close()
+        empty()
+    }
+
+    /// Lo que había ya se anotó: el campo queda listo para otra cosa, con el teclado como estaba.
+    func empty() {
         dictation.cancel()
         dictation.dismissMessage()
-        close()
         dictation.input?.clear()
         text = ""
     }
@@ -70,14 +81,18 @@ struct SayField: View {
     private let placeholder: String
     private let identifier: String
     private let label: String
+    /// Qué dice la tecla que manda. `nil`: esa tecla baja de línea, para lo que puede ser largo.
+    private let returnKey: UIReturnKeyType?
+    private let staysOpen: Bool
     @State private var height: CGFloat = 40
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.scenePhase) private var scenePhase
 
-    init(_ saying: Saying, placeholder: String, label: String, identifier: String) {
+    init(_ saying: Saying, placeholder: String, label: String, identifier: String, returnKey: UIReturnKeyType? = nil, staysOpen: Bool = false) {
         (self.saying, dictation) = (saying, saying.dictation)
         (self.placeholder, self.label, self.identifier) = (placeholder, label, identifier)
+        (self.returnKey, self.staysOpen) = (returnKey, staysOpen)
     }
 
     private var layout: AnyLayout {
@@ -95,7 +110,8 @@ struct SayField: View {
                                  },
                                  onFocusChange: { saying.isWriting = $0 },
                                  height: $height, placeholder: dictation.isActive ? "Te escucho…" : placeholder, identifier: identifier,
-                                 accessibilityLabel: dictation.isActive ? "Lo que vas dictando" : label, dictation: dictation)
+                                 accessibilityLabel: dictation.isActive ? "Lo que vas dictando" : label, dictation: dictation,
+                                 onReturn: returnKey == nil ? nil : { saying.sendWithReturn(staysOpen: staysOpen) }, returnKey: returnKey ?? .default)
                     .transaction { $0.animation = nil }
                     .frame(height: height, alignment: .top)
                     .geometryGroup()

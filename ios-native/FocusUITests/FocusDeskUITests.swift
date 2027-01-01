@@ -59,7 +59,7 @@ final class FocusDeskUITests: FocusUITestCase {
     /// Todo lo que tiene para la persona se ve de una vez, y lo que hay para decidir pasa de a una.
     func testEverythingFitsAndOneThingIsAskedAtATime() {
         launch(Self.full)
-        let doors = ["errands", "findings", "birthdays", "goals", "topics"]
+        let doors = ["errands", "help", "findings", "birthdays", "goals", "topics"]
         XCTAssertTrue(element("desk.door.topics").waitForExistence(timeout: 20), app.debugDescription)
         for page in doors { XCTAssertEqual(app.buttons.matching(identifier: "desk.door.\(page)").count, 1, page) }
         assertTheDeskFits(in: app)

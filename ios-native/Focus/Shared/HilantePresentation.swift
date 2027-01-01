@@ -224,6 +224,9 @@ struct HilanteTextInput: UIViewRepresentable {
     var accessibilityLabel = "Escribe a Focus"
     /// Quien dicta en este campo escribe directamente en él, palabra por palabra.
     var dictation: FieldDictation? = nil
+    /// Una respuesta corta se manda con la tecla del teclado. `nil`: esa tecla baja de línea.
+    var onReturn: (() -> Void)? = nil
+    var returnKey = UIReturnKeyType.default
     @Environment(\.sizeCategory) private var sizeCategory
 
     func makeUIView(context: Context) -> ComposerTextView {
@@ -237,7 +240,7 @@ struct HilanteTextInput: UIViewRepresentable {
         view.textContainer.lineFragmentPadding = 0
         view.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         view.keyboardDismissMode = .interactive
-        view.returnKeyType = .default
+        view.returnKeyType = returnKey
         // La sugerencia gris que iOS escribe delante del cursor cuenta como texto del campo:
         // se podía enviar algo que nadie escribió. El corrector y la barra siguen igual.
         view.inlinePredictionType = .no
@@ -314,6 +317,13 @@ struct HilanteTextInput: UIViewRepresentable {
             // Al final, donde se sigue escribiendo: al principio, lo nuevo quedaba delante.
             view.selectedRange = NSRange(location: (parent.text as NSString).length, length: 0)
             view.refreshLayout()
+        }
+
+        /// La última palabra ya llegó corregida: el teclado la cambia antes de avisar de esta tecla.
+        func textView(_ textView: UITextView, shouldChangeTextIn range: NSRange, replacementText text: String) -> Bool {
+            guard text == "\n", parent.onReturn != nil else { return true }
+            DispatchQueue.main.async { [weak self] in self?.parent.onReturn?() }
+            return false
         }
 
         func textViewDidChange(_ textView: UITextView) {
@@ -811,7 +821,8 @@ enum HilantePresentationFixture {
         guard args.contains("--ui-testing"), args.contains("--nova-preview-flow") else { return false }
         // «Organízame el día» se arma en el iPhone: aquí también sigue su camino de verdad.
         // «Llama a Ana» lo abre el iPhone, y el enlace de un calendario lo lee el iPhone.
-        guard DayAsk(text) == nil, AppDoor(text) == nil, CalendarAddress.found(in: text) == nil else { return false }
+        // «Dejé las llaves en el bolso» también lo lleva el iPhone.
+        guard DayAsk(text) == nil, AppDoor(text) == nil, HandyAsk(text) == nil, CalendarAddress.found(in: text) == nil else { return false }
         guard !store.isNovaTyping else { return true }
         let message = NovaMessage(role: .user, content: text)
         store.novaMessages.append(message)
@@ -1158,6 +1169,7 @@ enum HilantePresentationFixture {
             }
             if args.contains("--desk-preview"), store.tasks.isEmpty, store.events.isEmpty { previewDesk(in: store) }
             if args.contains("--errand-preview"), store.errands.isEmpty { previewErrands(in: store) }
+            if args.contains("--handy-preview"), store.handyBook.isEmpty { store.previewHandy() }
             if let flag = args.first(where: { $0.hasPrefix("--session-preview=") }), store.sessions.session == nil, args.contains("--reset-fixture") {
                 previewSession(String(flag.dropFirst("--session-preview=".count)), in: store)
             }

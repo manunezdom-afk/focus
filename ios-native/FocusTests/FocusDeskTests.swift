@@ -173,9 +173,9 @@ final class FocusDeskTests: XCTestCase {
     // MARK: Lo que lleva
 
     private func doors(_ errands: [Errand] = [], canAsk: Bool = true, notes: [DayNote] = [], birthdays: [Birthday] = [], shown: Set<UUID> = [],
-                       goals: [Goals.Progress] = [], topics: [String] = [], topicsPaused: Bool = false) -> [String] {
+                       goals: [Goals.Progress] = [], topics: [String] = [], topicsPaused: Bool = false, help: String? = nil) -> [String] {
         FocusDesk.doors(errands: errands, canAsk: canAsk, notes: notes, birthdays: Birthdays.upcoming(birthdays, now: at(10), calendar: calendar), shown: shown,
-                        goals: goals, topics: topics, topicsPaused: topicsPaused, calendar: calendar).map { "\($0.title): \($0.detail)" }
+                        goals: goals, topics: topics, topicsPaused: topicsPaused, help: help, calendar: calendar).map { "\($0.title): \($0.detail)" }
     }
 
     /// Una línea por cada cosa, siempre con el mismo nombre: cómo va o, si no hay nada, para qué sirve.
@@ -184,6 +184,11 @@ final class FocusDeskTests: XCTestCase {
         XCTAssertEqual(doors(), ["Encargos: Lo busco en internet y te aviso."] + invitations)
         XCTAssertEqual(doors(canAsk: false), invitations, "Sin cuenta no se puede encargar nada")
         XCTAssertEqual(doors(notes: [note(at: at(9), source: page())])[1].components(separatedBy: ":")[0], "Te averigüé")
+        XCTAssertEqual(doors(canAsk: false, help: "Compras, el auto y más."), ["Ayudas: Compras, el auto y más."] + invitations)
+        // Con más de cuatro, cada una cabe en un renglón.
+        let short = ["Encargos: Lo busco y te aviso.", "Ayudas: Compras, el auto y más.", "Cumpleaños: Te aviso con tiempo.", "Metas: Te busco los ratos.", "Temas: Te cuento qué pasa."]
+        XCTAssertEqual(doors(help: "Compras, el auto y más."), short)
+        XCTAssertEqual(doors(notes: [note(at: at(9), source: page())], help: "Compras, el auto y más.").filter { !$0.hasPrefix("Te averigüé") }, short)
 
         let ana = Birthday(name: "Ana", month: 3, day: 16, year: 1997, relation: "hermana"), leo = Birthday(name: "Leo", month: 9, day: 2)
         XCTAssertEqual(doors(birthdays: [leo, ana])[1], "Cumpleaños: Ana, en 6 días")

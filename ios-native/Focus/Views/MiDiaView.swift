@@ -587,7 +587,7 @@ struct MiDiaView: View {
     }
 
     private var isCovered: Bool {
-        nav.showSettings || nav.showNews || nav.modeSheet != nil || nav.sessionDraft != nil || nav.lateDay != nil || nav.dayPlan != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
+        nav.showSettings || nav.showNews || nav.modeSheet != nil || nav.sessionDraft != nil || nav.lateDay != nil || nav.dayPlan != nil || nav.help != nil || showQuestions || showNewTask || showNewEvent || editingTask != nil || editingEvent != nil || quiet.isOpen
     }
 
     /// Algo de la conversación espera respuesta arriba: una sola decisión a la vez.

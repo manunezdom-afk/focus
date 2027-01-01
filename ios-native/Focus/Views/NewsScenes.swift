@@ -36,6 +36,11 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .things: ThingsScene(isActive: isActive, onTouch: touch)
+        case .car: CarScene(isActive: isActive, onTouch: touch)
+        case .shopping: ShoppingScene(isActive: isActive, onTouch: touch)
+        case .loans: LoansScene(isActive: isActive, onTouch: touch)
+        case .spare: SpareScene(isActive: isActive, onTouch: touch)
         case .tapped: TappedErrandScene(isActive: isActive, onTouch: touch)
         case .waze: WazeScene(isActive: isActive, onTouch: touch)
         case .manner: MannerScene(isActive: isActive, isTouched: touched, onTouch: touch)
@@ -107,13 +112,13 @@ struct NewsStage: ViewModifier {
     }
 }
 
-private extension Animation {
+extension Animation {
     /// Lo que aparece en los ejemplos rebota apenas.
     static func arrival(_ index: Int = 0) -> Animation { .spring(response: 0.46, dampingFraction: 0.68).delay(0.1 + Double(index) * 0.07) }
     static let answer = Animation.spring(response: 0.36, dampingFraction: 0.72)
 }
 
-private extension View {
+extension View {
     /// Aparece creciendo desde un poco más abajo.
     func arrives(_ isHere: Bool, _ index: Int = 0, reduceMotion: Bool) -> some View {
         scaleEffect(isHere || reduceMotion ? 1 : 0.86)
@@ -697,7 +702,7 @@ private struct OvernightScene: View {
 }
 
 /// Una de las opciones que van debajo de un ejemplo.
-private struct SceneChoice: View {
+struct SceneChoice: View {
     let name: String
     let isOn: Bool
     let choose: () -> Void
@@ -2776,7 +2781,7 @@ private struct ReachScene: View {
 }
 
 /// Las calles de los alrededores.
-private struct MapStreets: Shape {
+struct MapStreets: Shape {
     func path(in box: CGRect) -> Path {
         func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: box.minX + box.width * x, y: box.minY + box.height * y) }
         var path = Path()
@@ -2789,7 +2794,7 @@ private struct MapStreets: Shape {
 }
 
 /// Por dónde viene, de esquina en esquina.
-private struct MapRoute: Shape {
+struct MapRoute: Shape {
     let stops: [(CGFloat, CGFloat)]
 
     func path(in box: CGRect) -> Path {
@@ -2817,7 +2822,7 @@ private struct MapRoute: Shape {
 }
 
 /// El punto sigue la calle, no la línea recta entre una esquina y otra.
-private struct AlongTheRoute: ViewModifier, Animatable {
+struct AlongTheRoute: ViewModifier, Animatable {
     var way: CGFloat
     let stops: [(CGFloat, CGFloat)], size: CGSize
     var animatableData: CGFloat {
@@ -3882,7 +3887,7 @@ private struct GoalScene: View {
 // MARK: - A tu manera
 
 /// Lo que se escribe, en los ejemplos de la conversación.
-private struct SaidBubble: View {
+struct SaidBubble: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let text: String?
 

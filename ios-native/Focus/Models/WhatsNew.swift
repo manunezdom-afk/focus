@@ -31,6 +31,8 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 144, features: [.things, .shopping, .car, .loans, .spare],
+                note: "Todo está en «Ayudas», en la pestaña Focus. O dímelo desde cualquier parte. Queda guardado solo en tu iPhone."),
         Release(build: 143, features: [.tapped], note: "Cuando me falte un dato para tu encargo, también lo eliges con un toque. Y si no era eso, tocas qué le cambio."),
         Release(build: 142, features: [.waze], note: "Si me pides «borra a Ana de todo», te muestro dónde está (agenda, tareas y lo que sé de ella) y lo borro de una vez."),
         Release(build: 141, features: [.manner, .hours, .portrait], note: "«Vacaciones, pruebas o calma» se elige con un toque: el fin de semana, una semana o lo que dure tu viaje."),
@@ -106,11 +108,16 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case tapped, waze, manner, hours, portrait, alerts, apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case things, car, shopping, loans, spare, tapped, waze, manner, hours, portrait, alerts, apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .things: return "¿Dónde lo dejé? Pregúntame"
+            case .car: return "Te llevo de vuelta al auto"
+            case .shopping: return "Las compras, por pasillo"
+            case .loans: return "Lo que te deben, anotado"
+            case .spare: return "¿Tienes un rato? Aprovéchalo"
             case .tapped: return "Encárgame algo sin escribir"
             case .waze: return "Waze, directo al lugar"
             case .manner: return "Te hablo a tu manera"
@@ -158,6 +165,11 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .things: return "Dime «dejé el pasaporte en el cajón». Cuando no lo encuentres, pregúntame «¿dónde dejé el pasaporte?» y te respondo al instante, aunque no tengas internet."
+            case .car: return "Al bajarte, dime «estacioné aquí» o «estacioné en el piso menos 2». Guardo el punto en tu iPhone, y para volver te abro el camino a pie."
+            case .shopping: return "Díctamelo todo junto: «agrega leche, pan y dos kilos de tomates a las compras». Lo ordeno por pasillo, con lo frío al final, y recuerdo lo que compras siempre."
+            case .loans: return "Dime «le presté 5 lucas a Ana» y queda anotado. Cuando quieras pedirlo de vuelta, te dejo escrito un mensaje amable para mandarlo por WhatsApp."
+            case .spare: return "Dime «tengo 20 minutos» y te muestro qué alcanzas a hacer antes de lo próximo de tu agenda. Eliges, y empezamos."
             case .tapped: return "Toca una idea y elige: para quién, hasta cuánto, para cuándo. La frase se arma sola, y lo que ya sé de esa persona queda puesto. También me lo puedes decir con tu voz."
             case .waze: return "Toca el lugar de una actividad y Waze parte navegando, sin que busques nada. Si hay varios con ese nombre, te pregunto cuál una sola vez. O escríbeme «llévame al Café Central»."
             case .manner: return "Además del tono, eliges cuánto me extiendo y agregas lo que quieras: con humor, sin exclamaciones. O escríbeme «respóndeme más corto» y lo cambio."
@@ -213,6 +225,11 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .things: return "key"
+            case .car: return "car"
+            case .shopping: return "cart"
+            case .loans: return "arrow.left.arrow.right"
+            case .spare: return "hourglass"
             case .tapped: return "hand.tap"
             case .waze: return "location"
             case .manner: return "quote.bubble"
@@ -261,6 +278,11 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .things: return "Pregunta por otra"
+            case .car: return "Toca para volver"
+            case .shopping: return "Toca lo que falta"
+            case .loans: return "Toca para pedirlo"
+            case .spare: return "Elige cuánto tienes"
             case .tapped: return "Elige o toca la frase"
             case .waze: return "Toca el otro"
             case .manner: return "Pide otra cosa"
@@ -304,11 +326,14 @@ enum WhatsNew {
         }
 
         /// Dónde se prueba de verdad. Lo demás ya está a la vista en las pestañas.
-        enum Place { case page, focusTab, session, lateDay, dayPlan, settings }
+        var help: Handy.Page? { Handy.Page(rawValue: rawValue) }
+
+        enum Place { case page, focusTab, session, lateDay, dayPlan, settings, help }
         var place: Place? {
             switch self {
             case .waze, .manner, .hours, .portrait, .alerts, .apps, .rest, .school, .music, .routes, .reach, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .tapped, .desk: return .focusTab
+            case .things, .car, .shopping, .loans, .spare: return .help
             case .session: return .session
             case .late: return .lateDay
             case .dayPlan: return .dayPlan

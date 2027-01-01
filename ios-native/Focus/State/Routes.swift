@@ -105,6 +105,7 @@ extension FocusDataStore {
             doorAsked = door
             return said(opening: page)
         case .wish(let wish): return take(wish)
+        case .help: return ""
         }
     }
 

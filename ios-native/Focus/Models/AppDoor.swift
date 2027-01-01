@@ -13,6 +13,8 @@ enum AppDoor: Equatable {
     case page(SettingsPage)
     /// Cómo y cuándo quiere que le hablen: no abre nada, lo cambia.
     case wish(OwnWish)
+    /// Una de las ayudas. No sale de estas frases: la pide `takeHandy`.
+    case help(HelpDoor)
 
     init?(_ message: String) {
         let text = Self.bare(message)
@@ -24,7 +26,7 @@ enum AppDoor: Equatable {
     // MARK: Leerlo
 
     /// Sin el saludo ni el «por favor»: «Oye Focus, ¿puedes llamar a Ana, por favor?» → «llamar a Ana».
-    private static func bare(_ message: String) -> String {
+    static func bare(_ message: String) -> String {
         var text = message.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "¿?¡!.,")))
         func cut(_ pattern: String, in text: String) -> String {
             guard let found = match(pattern, in: text) else { return text }

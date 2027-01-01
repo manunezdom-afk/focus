@@ -124,6 +124,7 @@ final class ReachTests: XCTestCase {
         case .next(let app)?: return "lo que sigue" + (app.map { " [\($0)]" } ?? "")
         case .page(let page)?: return page.rawValue
         case .wish(let wish)?: return "\(wish)"
+        case .help(let help)?: return "\(help)"
         }
     }
 

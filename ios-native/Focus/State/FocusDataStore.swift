@@ -5158,6 +5158,8 @@ final class FocusDataStore: ObservableObject {
     @Published private(set) var placeBook = PlaceBook()
     /// Los números que ya eligió. Se cambian con `savePhone`.
     @Published private(set) var phoneBook = PhoneBook()
+    /// Dónde dejó algo, el auto, las compras y lo que le deben. Solo en este iPhone; se cambia con `changeHandy` (`Helps.swift`).
+    @Published private(set) var handyBook = HandyBook()
     /// Lo que pidió conversando («llama a Ana», «llévame al dentista») y falta abrir. Lo abre la pantalla principal.
     @Published var doorAsked: AppDoor?
     /// Lo que falta para que el último aviso por lugar llegue, debajo de la respuesta.
@@ -5437,6 +5439,7 @@ final class FocusDataStore: ObservableObject {
         self.planBook = FocusLocalStore.load(PlanBook.self, forKey: .plans) ?? PlanBook()
         self.placeBook = Self.storedPlaces()
         self.phoneBook = FocusLocalStore.load(PhoneBook.self, forKey: .phones) ?? PhoneBook()
+        self.handyBook = FocusLocalStore.load(HandyBook.self, forKey: .handy) ?? HandyBook()
         self.errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
         self.calendarCopies = FocusLocalStore.load(CalendarCopies.self, forKey: .calendarCopies) ?? CalendarCopies()
         self.settings = FocusLocalStore.load(AppSettings.self, forKey: .settings)
@@ -6147,6 +6150,7 @@ final class FocusDataStore: ObservableObject {
             let birthdays = signedInNow ? birthdayBook : BirthdayBook()
             let places = signedInNow ? placeBook.places : []
             let phones = signedInNow ? phoneBook : PhoneBook()
+            let handy = signedInNow ? handyBook : HandyBook()
             let calendars = signedInNow ? links.takeForNewAccount() : []
             if !birthdays.people.isEmpty { FocusLocalStore.clear(.birthdays) }
             activeAccountID = nextAccount
@@ -6160,6 +6164,7 @@ final class FocusDataStore: ObservableObject {
             receiveBirthdays(birthdays)
             receivePlaces(places)
             receivePhones(phones)
+            receiveHandy(handy)
             links.receive(calendars)
             leaveSession()
             resyncAllLocalNotifications()
@@ -6273,6 +6278,7 @@ final class FocusDataStore: ObservableObject {
         planBook = FocusLocalStore.load(PlanBook.self, forKey: .plans) ?? PlanBook()
         placeBook = Self.storedPlaces()
         phoneBook = FocusLocalStore.load(PhoneBook.self, forKey: .phones) ?? PhoneBook()
+        handyBook = FocusLocalStore.load(HandyBook.self, forKey: .handy) ?? HandyBook()
         stopErrandTask()
         withdrawErrandAlerts(errands)
         errands = FocusLocalStore.load([Errand].self, forKey: .errands) ?? []
@@ -7236,6 +7242,18 @@ final class FocusDataStore: ObservableObject {
         return true
     }
 
+    /// `false`: no cupo.
+    func saveHandy(_ book: HandyBook) -> Bool {
+        guard FocusLocalStore.saveSync(book, forKey: .handy) else {
+            HapticManager.shared.warning()
+            return false
+        }
+        // El «Deshacer» de antes volvería a como estaba antes de los dos cambios.
+        if pendingChange?.handy != nil { pendingChange = nil }
+        handyBook = book
+        return true
+    }
+
     /// El permiso de ubicación pudo cambiar mientras Focus estaba cerrado.
     func rearmPlaces() {
         guard !placeBook.alerts.isEmpty else { return }
@@ -7615,6 +7633,11 @@ final class FocusDataStore: ObservableObject {
         let modes: ModeBook?
         /// Lo que tenía decidido de sus planes, como estaba antes.
         let plans: PlanBook?
+        /// Lo que Focus le lleva, como estaba antes.
+        let handy: HandyBook?
+        /// Los teléfonos y los lugares, si con alguien se fueron los suyos.
+        var phones: PhoneBook?
+        var places: PlaceBook?
         /// Lo que se repetía y sus fechas, como estaban antes.
         var series: SeriesChange?
         /// Lo hizo el asistente: al deshacerlo, la conversación también lo dice.
@@ -7636,10 +7659,11 @@ final class FocusDataStore: ObservableObject {
 
     /// Hay un solo «Deshacer» a la vez, el de lo último, y se ve en todas las pestañas.
     func keepUndo(_ text: String, events: [FocusEvent] = [], tasks: [FocusTask] = [], birthday: Birthday? = nil, errand: Errand? = nil,
-                          modes: ModeBook? = nil, plans: PlanBook? = nil, series: SeriesChange? = nil, fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
+                          modes: ModeBook? = nil, plans: PlanBook? = nil, handy: HandyBook? = nil, phones: PhoneBook? = nil, places: PlaceBook? = nil, series: SeriesChange? = nil,
+                          fromAssistant: Bool = false, seconds: TimeInterval = 10, accepted: AcceptedProposal? = nil) {
         // En el chat primero se lee el recibo: dura un poco más.
         let seconds = PassingNotice.time(fromAssistant ? max(seconds, 20) : seconds)
-        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, modes: modes, plans: plans, series: series, fromAssistant: fromAssistant,
+        let receipt = ChangeReceipt(text: text, events: events, tasks: tasks, birthday: birthday, errand: errand, modes: modes, plans: plans, handy: handy, phones: phones, places: places, series: series, fromAssistant: fromAssistant,
                                     generation: accountGeneration, expiresAt: Date().addingTimeInterval(seconds), accepted: accepted)
         pendingEventDeletion = nil
         pendingTaskDeletion = nil
@@ -7692,6 +7716,9 @@ final class FocusDataStore: ObservableObject {
         if let birthday = receipt.birthday { restoreBirthday(birthday) }
         if let modes = receipt.modes { saveModes(modes) }
         if let plans = receipt.plans { savePlans(plans) }
+        if let phones = receipt.phones { savePhones(phones) }
+        if let places = receipt.places { savePlaces(places) }
+        if let handy = receipt.handy, !saveHandy(handy) { return false }
         if let errand = receipt.errand, !restoreErrand(errand) {
             pendingChange = receipt
             return false
@@ -10146,15 +10173,19 @@ final class FocusDataStore: ObservableObject {
             HapticManager.shared.success()
         }
         if !taken.isEmpty { outcome.errands.append(Errands.promise(taken, canAlert: !notificationsDenied)) }
+        // Con alguien se va lo suyo que solo está en este iPhone, y «Deshacer» lo trae todo de vuelta.
+        let here = (handy: handyBook, phones: phoneBook, places: placeBook)
+        let told = outcome.didMutate ? leaving.flatMap { forgetTheRest($0) } : nil
         if !removed.isEmpty || !changedTasks.isEmpty || series != nil {
             let text = !changedSeries.isEmpty && removed.isEmpty && changedTasks.isEmpty && endedSeries.isEmpty
                 ? changedSeries.count == 1 ? "Cambiaste «\(changedSeries[0])»" : "Cambiaste \(changedSeries.count) cosas que se repiten"
                 : Self.undoText(deleted: deletedNames + endedSeries, completed: completedNames)
-            keepUndo(text, events: removed, tasks: changedTasks, series: series, fromAssistant: true)
+            keepUndo(text, events: removed, tasks: changedTasks, handy: told == nil ? nil : here.handy, phones: told == nil ? nil : here.phones, places: told == nil ? nil : here.places,
+                     series: series, fromAssistant: true)
         }
         // «Se me atrasó todo, el gimnasio a las 8»: esa hora ya la eligió.
         if lateDayAsked != nil { lateDayAsked?.keeps = Set(outcome.alerting.map(\.id)) }
-        if outcome.didMutate, let leaving, let told = forgetTheRest(leaving) { outcome.changes.append(.other(told, .removed)) }
+        if let told { outcome.changes.append(.other(told, .removed)) }
         summarize(&outcome)
         return outcome
     }
@@ -11302,6 +11333,16 @@ final class FocusDataStore: ObservableObject {
             novaMessages.append(NovaMessage(role: .user, content: trimmed))
             persistNovaMessages()
             receiveNovaResult(result, userText: trimmed)
+            return
+        }
+        // «Dejé las llaves en el bolso», «Ana me debe 10 lucas», «tengo 20 minutos»: lo lleva el iPhone.
+        if !retrying, novaPendingProposal == nil, let reply = takeHandy(trimmed) {
+            novaErrorMessage = nil
+            novaLastFailedInput = nil
+            forgetDraft(trimmed)
+            novaMessages.append(NovaMessage(role: .user, content: trimmed))
+            persistNovaMessages()
+            appendNovaReply(reply)
             return
         }
         // «Llama a mi mamá», «llévame al dentista»: es abrir otra app, y nada más.
@@ -13107,6 +13148,7 @@ final class FocusDataStore: ObservableObject {
         planBook = PlanBook()
         placeBook = PlaceBook()
         phoneBook = PhoneBook()
+        handyBook = HandyBook()
         doorAsked = nil
         placeOffer = nil
         stopErrandTask()

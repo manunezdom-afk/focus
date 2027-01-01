@@ -511,6 +511,58 @@ final class NewsUITests: FocusUITestCase {
     }
 
     /// Dos lugares con el mismo nombre: el camino va al que se toca. «Probar» lleva a donde se elige un lugar y se parte.
+    /// Las cinco ayudas: cada ejemplo se mueve solo, responde al tocarlo, y «Probar» abre la de verdad.
+    func testTheHelpExamples() {
+        launch(["--whats-new=143", "--whats-new-until=144"])
+        XCTAssertTrue(element("news.things").waitForExistence(timeout: 30), app.debugDescription)
+        func wait(_ id: String, _ text: String, line: UInt = #line) {
+            let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text), object: app.descendants(matching: .any).matching(identifier: id).firstMatch)
+            XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: 25), .completed, app.debugDescription, line: line)
+        }
+        wait("scene.things.answer", "Está en el cajón")
+        option("scene.things", 1).tap()
+        wait("scene.things.answer", "Están en la mochila")
+        XCTAssertTrue(option("scene.things", 1).isSelected)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Cosas: preguntado")
+
+        turnNews(to: "news.shopping", in: app)
+        wait("scene.shopping.left", "Te faltan 2 cosas")
+        for _ in 0..<2 {
+            let next = app.buttons.matching(NSPredicate(format: "identifier == 'scene.shopping' AND selected == false")).firstMatch
+            XCTAssertTrue(next.waitForExistence(timeout: 20), app.debugDescription)
+            next.tap()
+            Thread.sleep(forTimeInterval: 0.7)
+        }
+        wait("scene.shopping.left", "Listo, tienes todo")
+        shot("Compras: todo")
+
+        turnNews(to: "news.car", in: app)
+        wait("scene.car.map", "Ya llegaste")
+        option("scene.car").tap()
+        wait("scene.car.map", "El camino de vuelta")
+        shot("Auto: de vuelta")
+
+        turnNews(to: "news.loans", in: app)
+        XCTAssertTrue(element("scene.loans.message").waitForExistence(timeout: 20), app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.6)
+        option("scene.loans", 1).tap()
+        wait("scene.loans.state", "Ana ya no te debe nada")
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Deben: devuelto")
+
+        turnNews(to: "news.spare", in: app)
+        wait("scene.spare.count", "Te caben 2")
+        option("scene.spare", 0).tap()
+        wait("scene.spare.count", "Te cabe una")
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Rato: 10 minutos")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Tengo un rato"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("spare.length").waitForExistence(timeout: 20), app.debugDescription)
+        shot("Rato: probarlo")
+    }
+
     func testTheTappedErrandExample() {
         launch(["--whats-new=142", "--whats-new-until=143"])
         XCTAssertTrue(element("news.tapped").waitForExistence(timeout: 30), app.debugDescription)

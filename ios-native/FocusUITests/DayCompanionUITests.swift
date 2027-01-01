@@ -156,8 +156,11 @@ final class DayCompanionUITests: FocusUITestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 20), app.debugDescription)
         openKeyboard(in: title)
         title.typeText("Compras del mes")
-        for _ in 1...5 where !element("event.location").exists || !element("event.location").isHittable { app.swipeUp(velocity: .slow) }
         let place = element("event.location")
+        // En un iPhone chico, el medio de la pantalla ya es el teclado: se arrastra desde el formulario.
+        for _ in 1...6 where !place.exists || !place.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.22)))
+        }
         openKeyboard(in: place)
         place.typeText("Jumbo")
         let second = app.buttons["event.location.result.1"].firstMatch

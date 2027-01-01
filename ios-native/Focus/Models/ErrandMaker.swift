@@ -1,7 +1,8 @@
 import Foundation
 
-/// Un encargo que se arma tocando: Focus pregunta de a una y la frase se completa sola. Tener que escribirlo ahí mismo le quitaba la
-/// magia (pedido del dueño, 01-01-2027). Escribir o hablar queda para lo que no está entre las opciones.
+/// Una frase que se arma tocando: Focus pregunta de a una y se completa sola. Tener que escribir un encargo ahí mismo le quitaba la
+/// magia (pedido del dueño, 01-01-2027). Escribir o hablar queda para lo que no está entre las opciones. Sirve igual para lo que no es un
+/// encargo: «Le presté a Ana un libro».
 struct ErrandMaker: Equatable, Identifiable {
     enum Idea: String, CaseIterable, Identifiable {
         case gift, prices, eat, outing, trip, fix, paperwork, watch
@@ -92,7 +93,8 @@ struct ErrandMaker: Equatable, Identifiable {
         var line = ""
     }
 
-    let idea: Idea
+    /// `nil`: no es un encargo.
+    let idea: Idea?
     /// «Búscame un regalo»: así parte la frase.
     let opening: String
     private(set) var questions: [Question]
@@ -104,7 +106,7 @@ struct ErrandMaker: Equatable, Identifiable {
     /// Lo que Focus contestó solo, porque ya lo sabía.
     private(set) var known: Set<String> = []
 
-    var id: String { idea.rawValue }
+    var id: String { idea?.rawValue ?? opening }
     var question: Question? { questions.first { $0.id == current } }
     /// Las que pasó de largo: al final se pueden sumar.
     var skipped: [Question] { questions.filter { closed.contains($0.id) && $0.id != current && (answers[$0.id] ?? []).allSatisfy(\.isAny) } }
@@ -134,10 +136,18 @@ struct ErrandMaker: Equatable, Identifiable {
         take(choice)
     }
 
+    /// Parte por otra pregunta: «Un libro», y falta a quién.
+    mutating func begin(_ id: String, with choice: Choice) {
+        open(id)
+        take(choice)
+    }
+
     /// Lo dijo con sus palabras.
     mutating func take(own text: String) {
         guard let question, question.own != nil else { return }
         var said = text.split(whereSeparator: \.isWhitespace).joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " .,;:"))
+        // «En el cajón», cuando la frase ya dice «en».
+        if !question.lead.isEmpty, AboutMe.fold(said).hasPrefix(AboutMe.fold(question.lead) + " ") { said = String(said.dropFirst(question.lead.count + 1)) }
         guard !said.isEmpty else { return }
         if Self.isPlain(said, mayBeName: question.takesName) { said = said.lowercasedFirst }
         if let lead = question.ownLead { said = Self.led(said, by: lead) }
@@ -212,11 +222,12 @@ struct ErrandMaker: Equatable, Identifiable {
             // Le da lo mismo, o la pasó de largo: no se nombra.
             if isOpen ? !withBlanks || question.id != current : said.allSatisfy(\.isAny) { continue }
             let answer = isOpen ? question.blank : Self.joined(said.map(\.said))
-            pieces[pieces.count - 1].tail = question.mark
+            if !pieces.isEmpty { pieces[pieces.count - 1].tail = question.mark }
             pieces += question.lead.split(separator: " ").enumerated().map { Piece(id: "\(question.id).\($0.offset)", kind: .word, text: String($0.element), line: question.id) }
             pieces.append(Piece(id: question.id, kind: isOpen ? .blank : .answer, text: answer, question: question.id, line: question.id))
             guard !isOpen else { continue }
             let last = pieces.count - 1
+            guard last > 0 else { continue }
             // «De el taller» es «del taller», y «le gusta los autos», «le gustan los autos».
             if answer.hasPrefix("el "), pieces[last - 1].tail.isEmpty, let word = pieces[last - 1].text.split(separator: " ").last, ["de", "a"].contains(word) {
                 pieces[last - 1].text += "l"
@@ -249,7 +260,7 @@ struct ErrandMaker: Equatable, Identifiable {
         func starts(_ words: String) -> Bool { AboutMe.fold(text).range(of: "^(?:" + words + #")\b"#, options: .regularExpression) != nil }
         let isDate = starts(#"\d{1,2}|lunes|martes|miercoles|jueves|viernes|sabado|domingo|proximo|primer|ultimo|fin"#)
         switch lead {
-        case .place: return starts("en|por|cerca|al?|desde|hasta|donde|junto|frente|lejos") ? text : "en " + text
+        case .place: return starts("en|por|cerca|al?|desde|hasta|donde|junto|frente|lejos|dentro|adentro|debajo|abajo|encima|arriba|sobre|detras|atras|entre|afuera") ? text : "en " + text
         case .day:
             if isDate { return "el " + text }
             return starts("el|la|los|las|este|esta|hoy|manana|pasado|en|para|antes|despues|un|una|cualquier|dentro|desde|apenas|cuando") ? text : "en " + text
@@ -279,6 +290,15 @@ extension ErrandMaker {
         var isEvening = false
         var calendar = Calendar.current
     }
+
+    /// Con sus propias preguntas.
+    init(_ opening: String, _ questions: [Question]) {
+        (idea, self.opening, self.questions) = (nil, opening, questions)
+        current = questions.first?.id
+    }
+
+    /// Lo contestado, como se dijo.
+    func said(_ id: String) -> String? { answers[id].flatMap { $0.allSatisfy(\.isAny) ? nil : Self.joined($0.map(\.said)) } }
 
     init(_ idea: Idea, known: Known = Known()) {
         self.idea = idea
@@ -455,11 +475,11 @@ extension ErrandMaker {
     /// Un monto redondo y corriente en cada moneda: lo que cuesta un regalo sencillo.
     private static let units: [String: Int] = ["CLP": 10_000, "COP": 50_000, "ARS": 20_000, "MXN": 250, "PEN": 50, "UYU": 500, "PYG": 100_000, "BOB": 100, "CRC": 10_000, "DOP": 1_000, "GTQ": 150, "HNL": 500, "NIO": 500]
 
-    static func amounts(_ steps: [Int], region: String) -> [Choice] {
+    static func amounts(_ steps: [Int], region: String, isLimit: Bool = true) -> [Choice] {
         let locale = Locale(identifier: "es_\(region)"), code = locale.currency?.identifier ?? "USD", unit = units[code] ?? 25
         return steps.map { step in
             let text = Decimal(step * unit).formatted(.currency(code: code).precision(.fractionLength(0)).locale(locale)).replacingOccurrences(of: "\u{a0}", with: " ")
-            return Choice("Hasta \(text)", text)
+            return Choice(isLimit ? "Hasta \(text)" : text, text)
         }
     }
 

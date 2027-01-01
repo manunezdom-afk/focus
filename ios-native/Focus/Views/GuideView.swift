@@ -11,6 +11,8 @@ struct GuideView: View {
 
     /// Lo que la persona puede hacer, con el nombre que tiene en la app. Lo que Focus hace solo, o ya está a la vista, no va.
     static let themes: [(title: String, items: [(feature: WhatsNew.Feature, name: String)])] = [
+        ("Para el día a día", [(.things, "Recordar dónde dejaste algo"), (.shopping, "Hacer las compras"), (.car, "Volver al auto"), (.loans, "Lo que te deben"),
+                               (.spare, "Aprovechar un rato")]),
         ("Tu día", [(.dayPlan, "Armar mi día"), (.late, "Se me atrasó todo"), (.session, "Sesión de foco"), (.together, "Anotar varias cosas de una vez"),
                     (.repeats, "Lo que se repite"), (.places, "Avisarme al llegar a un lugar"), (.quietDay, "Ideas para un día libre")]),
         ("Con tus otras apps", [(.music, "Spotify y tu música"), (.rest, "Salud: sueño y ejercicio"), (.waze, "Waze y Google Maps"), (.reach, "WhatsApp y llamadas"),

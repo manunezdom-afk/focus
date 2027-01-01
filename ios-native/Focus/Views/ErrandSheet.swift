@@ -105,24 +105,11 @@ struct ErrandSheet: View {
     @State private var maker: ErrandMaker?
     /// Tocó «Otra persona»: esa pregunta se contesta con sus palabras.
     @State private var isOwn = false
-    @State private var flight: Flight?
     @StateObject private var saying = Saying()
+    @StateObject private var here = HereAsk()
     @State private var asksConsent = false
     /// Lo que se iba a mandar cuando Focus pidió permiso para usar la IA.
     @State private var waiting: String?
-    @State private var chips = ChipPlaces()
-    /// Le está preguntando al iPhone en qué ciudad está.
-    @State private var isLocating = false
-    /// Por qué no lo supo.
-    @State private var placeProblem: String?
-
-    /// La respuesta que va de su botón a la frase.
-    fileprivate struct Flight: Equatable {
-        let text: String, piece: String, from: CGRect
-        var to: CGRect?
-    }
-
-    private static let space = "errand"
 
     init(draft: ErrandDraft, onSend: @escaping (String) -> Void) {
         (self.draft, self.onSend) = (draft, onSend)
@@ -146,8 +133,6 @@ struct ErrandSheet: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
-                .coordinateSpace(.named(Self.space))
-                .overlay(alignment: .topLeading) { if let flight, let to = flight.to { FlyingAnswer(flight: flight, to: to) { land() } } }
             }
             .scrollDismissesKeyboard(.interactively)
             .scrollBounceBehavior(.basedOnSize)
@@ -176,7 +161,7 @@ struct ErrandSheet: View {
     private var title: String {
         switch page {
         case .starts: return "Nuevo encargo"
-        case .maker: return maker?.idea.title ?? draft.start?.idea.title ?? "Nuevo encargo"
+        case .maker: return maker?.idea?.title ?? draft.start?.idea.title ?? "Nuevo encargo"
         case .reply: return "Falta un dato"
         case .words: if case .again = draft.kind { return "De otra forma" } else { return "Con tus palabras" }
         }
@@ -185,7 +170,10 @@ struct ErrandSheet: View {
     @ViewBuilder private var content: some View {
         switch page {
         case .starts: starts
-        case .maker: if let maker { making(maker) }
+        case .maker:
+            if let maker {
+                SentenceMaker(maker: Binding(get: { self.maker ?? maker }, set: { self.maker = $0 }), isOwn: $isOwn, saying: saying, here: here) { ready($0) }
+            }
         case .words: words
         case .reply: reply
         }
@@ -239,69 +227,6 @@ struct ErrandSheet: View {
 
     // MARK: Armarlo tocando
 
-    private func making(_ maker: ErrandMaker) -> some View {
-        VStack(alignment: .leading, spacing: 30) {
-            SentenceView(maker: maker, hidden: flight?.piece, space: Self.space, onPlace: { flight?.to = $0 }) { piece in
-                HapticManager.shared.tick()
-                saying.clear()
-                withAnimation(change) {
-                    isOwn = false
-                    self.maker?.open(piece)
-                }
-            }
-            ZStack(alignment: .topLeading) {
-                if let question = maker.question {
-                    ask(question, in: maker).turnedPage(question.id, arrives: true, from: 30)
-                } else {
-                    ready(maker).turnedPage("ready", arrives: true, from: 30)
-                }
-            }
-        }
-    }
-
-    private func ask(_ question: ErrandMaker.Question, in maker: ErrandMaker) -> some View {
-        let hasOptions = !question.choices.isEmpty
-        return VStack(alignment: .leading, spacing: 14) {
-            Text(question.text).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-                .fixedSize(horizontal: false, vertical: true)
-                .accessibilityAddTraits(.isHeader).accessibilityIdentifier("errand.ask")
-            if let placeProblem, question.id == "place" {
-                Text(placeProblem).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
-                    .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("errand.noplace")
-            }
-            if isOwn || !hasOptions {
-                SayField(saying, placeholder: "Dilo o escríbelo aquí", label: question.text, identifier: "errand.field")
-                    .task(id: question.id) { await saying.listenIfAllowed() }
-                HStack(spacing: 8) {
-                    if hasOptions {
-                        quiet("Ver opciones", symbol: "chevron.left", id: "errand.options") {
-                            saying.clear()
-                            withAnimation(change) { isOwn = false }
-                        }
-                    }
-                    Spacer(minLength: 0)
-                    forward("Listo", id: "errand.own.done") { saying.send() }.disabled(saying.said.isEmpty).opacity(saying.said.isEmpty ? 0.45 : 1)
-                }
-            } else {
-                ChipFlow(spacing: 8) {
-                    ForEach(question.choices) { choice in
-                        chip(choice, isOn: maker.isChosen(choice, in: question), id: "errand.choice") {
-                            if choice.isHere { locate { pick($0, in: question, from: choice) } } else { pick(choice, in: question) }
-                        }
-                            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { chips.frames[choice.id] = $0 }
-                    }
-                    if let own = question.own {
-                        quiet(own, symbol: "mic", id: "errand.own") {
-                            HapticManager.shared.tick()
-                            saying.clear()
-                            withAnimation(change) { isOwn = true }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     /// Ya está todo. Lo que se saltó se puede sumar todavía.
     private func ready(_ maker: ErrandMaker) -> some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -316,37 +241,9 @@ struct ErrandSheet: View {
                 .fixedSize(horizontal: false, vertical: true)
             ChipFlow(spacing: 8) {
                 ForEach(maker.skipped) { question in
-                    quiet(question.blank.prefix(1).uppercased() + question.blank.dropFirst(), symbol: "plus", id: "errand.add.\(question.id)") { withAnimation(change) { self.maker?.open(question.id) } }
+                    QuietChip(title: question.blank.prefix(1).uppercased() + question.blank.dropFirst(), symbol: "plus", id: "errand.add.\(question.id)") { withAnimation(change) { self.maker?.open(question.id) } }
                 }
-                quiet("Otro detalle", symbol: "mic", id: "errand.detail") { tellMore(maker) }
-            }
-        }
-    }
-
-    /// `from`: el botón que tocó, si no es el de esa respuesta.
-    private func pick(_ choice: ErrandMaker.Choice, in question: ErrandMaker.Question, from button: ErrandMaker.Choice? = nil) {
-        guard var next = maker, next.question?.id == question.id else { return }
-        HapticManager.shared.tick()
-        next.take(choice)
-        if !reduceMotion, !question.takesMany, !choice.isAny, let from = chips.frames[(button ?? choice).id] { flight = Flight(text: choice.said, piece: question.id, from: from) }
-        withAnimation(change) { maker = next }
-    }
-
-    private func land() { flight = nil }
-
-    /// «Donde estoy ahora»: el iPhone dice la ciudad, y solo su nombre va en el encargo.
-    private func locate(_ use: @escaping (ErrandMaker.Choice) -> Void) {
-        guard !isLocating else { return }
-        HapticManager.shared.tick()
-        (isLocating, placeProblem) = (true, nil)
-        Task {
-            let answer = await HomeCity.shared.find()
-            isLocating = false
-            if case .found(let name) = answer { return use(.city(name)) }
-            // Lo dice la persona, ahí mismo.
-            withAnimation(change) {
-                placeProblem = answer == .denied ? "Este iPhone no me deja ver dónde estás. Dime tú la ciudad." : "No pude saber dónde estás. Dime tú la ciudad."
-                if page == .maker { isOwn = true }
+                QuietChip(title: "Otro detalle", symbol: "mic", id: "errand.detail") { tellMore(maker) }
             }
         }
     }
@@ -367,7 +264,7 @@ struct ErrandSheet: View {
                 ChipFlow(spacing: 8) {
                     ForEach(Self.changes, id: \.label) { item in
                         let isOn = saying.text.contains(item.said)
-                        chip(.init(item.label, symbol: item.symbol), isOn: isOn, id: "errand.change") {
+                        AnswerChip(choice: .init(item.label, symbol: item.symbol), isOn: isOn, id: "errand.change") {
                             HapticManager.shared.tick()
                             saying.close()
                             let text = saying.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -420,16 +317,16 @@ struct ErrandSheet: View {
                 if !replies.isEmpty {
                     ChipFlow(spacing: 8) {
                         ForEach(replies) { choice in
-                            chip(choice, isOn: false, id: "errand.choice") {
-                                if choice.isHere { return locate { deliver($0.label) } }
+                            AnswerChip(choice: choice, isOn: false, isBusy: choice.isHere && here.isLooking, id: "errand.choice") {
                                 HapticManager.shared.tick()
-                                deliver(choice.label)
+                                guard choice.isHere else { return deliver(choice.label) }
+                                here.find { deliver($0.label) }
                             }
                         }
                     }
                 }
-                if let placeProblem { Text(placeProblem).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).accessibilityIdentifier("errand.noplace") }
-                SayField(saying, placeholder: replies.isEmpty ? "Dilo o escríbelo aquí" : "Otra cosa", label: "Tu respuesta", identifier: "errand.field")
+                if let problem = here.problem { Text(problem).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).accessibilityIdentifier("errand.noplace") }
+                SayField(saying, placeholder: replies.isEmpty ? "Dilo o escríbelo aquí" : "Otra cosa", label: "Tu respuesta", identifier: "errand.field", returnKey: .send)
                     .task { if replies.isEmpty { await saying.listenIfAllowed() } }
             }
         }
@@ -437,14 +334,8 @@ struct ErrandSheet: View {
 
     // MARK: Lo de abajo
 
-    /// Está contestando una pregunta con sus palabras: el botón grande vuelve cuando termine.
-    private var isAnswering: Bool { page == .maker && (isOwn || maker?.question?.choices.isEmpty == true) }
-
-    /// Eligió varias y puede elegir más: seguir lo decide ella. Abajo, donde siempre se ve.
-    private var goesOn: Bool {
-        guard page == .maker, !isOwn, let question = maker?.question, question.takesMany else { return false }
-        return maker?.answers[question.id]?.isEmpty == false
-    }
+    private var isAnswering: Bool { page == .maker && maker?.isAnswering(own: isOwn) == true }
+    private var goesOn: Bool { page == .maker && maker?.goesOn(own: isOwn) == true }
 
     private var canSend: Bool {
         switch page {
@@ -457,6 +348,7 @@ struct ErrandSheet: View {
 
     private var bar: some View {
         VStack(spacing: 4) {
+            if isAnswering, let question = maker?.question { OwnAnswerBar(question: question, isOwn: $isOwn, saying: saying).transition(.opacity) }
             if page != .starts, !isAnswering {
                 Button(goesOn ? "Seguir" : draft.kind == .new ? "Encargar" : "Enviar") {
                     if goesOn { withAnimation(change) { maker?.next() } } else { send() }
@@ -506,191 +398,6 @@ struct ErrandSheet: View {
         saying.close()
         dismiss()
         onSend(text)
-    }
-
-    // MARK: Botones
-
-    private func chip(_ choice: ErrandMaker.Choice, isOn: Bool, id: String, action: @escaping () -> Void) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
-        return Button(action: action) {
-            HStack(spacing: 8) {
-                if choice.isHere, isLocating {
-                    ProgressView().controlSize(.small).frame(minWidth: 18).accessibilityHidden(true)
-                } else if isOn || choice.symbol != nil {
-                    Image(systemName: isOn ? "checkmark" : choice.symbol ?? "").font(.footnote.weight(.semibold))
-                        .foregroundStyle(isOn ? Color.white : Theme.Colors.focusAccent).frame(minWidth: 18).accessibilityHidden(true)
-                }
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(choice.label).font(.subheadline.weight(.medium)).foregroundStyle(isOn ? Color.white : Theme.Colors.textPrimary)
-                    if let note = choice.note { Text(note).font(.caption).foregroundStyle(isOn ? Color.white.opacity(0.9) : Theme.Colors.textSecondary) }
-                }
-                .multilineTextAlignment(.leading)
-            }
-            .padding(.horizontal, 15).padding(.vertical, 8)
-            .frame(minHeight: 46)
-            .background(isOn ? Theme.Colors.actionFill : Theme.Colors.surface, in: shape)
-            .overlay(shape.strokeBorder(isOn ? .clear : Theme.Colors.border, lineWidth: 1))
-            .contentShape(shape)
-        }
-        .buttonStyle(.focusPress)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel([choice.label, choice.note].compactMap { $0 }.joined(separator: ". "))
-        .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
-        .accessibilityIdentifier(id)
-    }
-
-    private func quiet(_ title: String, symbol: String, id: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: symbol).font(.footnote.weight(.semibold)).accessibilityHidden(true)
-                Text(title).font(.subheadline.weight(.medium)).multilineTextAlignment(.leading)
-            }
-            .foregroundStyle(Theme.Colors.focusAccent)
-            .padding(.horizontal, 15).padding(.vertical, 8).frame(minHeight: 46)
-            .background(Theme.Colors.focusAccentSoft, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 23, style: .continuous))
-        }
-        .buttonStyle(.focusPress)
-        .accessibilityIdentifier(id)
-    }
-
-    private func forward(_ title: String, id: String, action: @escaping () -> Void) -> some View {
-        Button {
-            HapticManager.shared.tick()
-            action()
-        } label: {
-            HStack(spacing: 7) {
-                Text(title).font(.subheadline.weight(.semibold))
-                Image(systemName: "arrow.right").font(.footnote.weight(.bold)).accessibilityHidden(true)
-            }
-            .foregroundStyle(Color.white)
-            .padding(.horizontal, 18).padding(.vertical, 8).frame(minHeight: 46)
-            .background(Theme.Colors.actionFill, in: RoundedRectangle(cornerRadius: 23, style: .continuous))
-        }
-        .buttonStyle(.focusPress)
-        .accessibilityIdentifier(id)
-    }
-}
-
-/// Dónde está cada opción, para que la elegida salga desde ahí. No dibuja nada al cambiar.
-private final class ChipPlaces { var frames: [String: CGRect] = [:] }
-
-/// La respuesta va de su botón a su lugar en la frase.
-private struct FlyingAnswer: View {
-    let flight: ErrandSheet.Flight
-    let to: CGRect
-    let onLanded: () -> Void
-    @State private var isThere = false
-
-    var body: some View {
-        Text(flight.text).font(.title2.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
-            .lineLimit(1).fixedSize()
-            .scaleEffect(isThere ? 1 : 0.7)
-            .position(x: isThere ? to.midX : flight.from.midX, y: isThere ? to.midY : flight.from.midY)
-            .allowsHitTesting(false).accessibilityHidden(true)
-            .onAppear {
-                withAnimation(.spring(response: 0.42, dampingFraction: 0.84)) { isThere = true } completion: { onLanded() }
-            }
-    }
-}
-
-// MARK: - La frase
-
-/// La frase que se completa sola: crece un renglón con cada pregunta, y cada respuesta se toca para cambiarla.
-struct SentenceView: View {
-    let maker: ErrandMaker
-    /// La respuesta que todavía viene en camino.
-    var hidden: String?
-    var space = ""
-    /// Con qué empiezan sus identificadores.
-    var tag = "errand"
-    var font = Font.title2
-    var onPlace: (CGRect) -> Void = { _ in }
-    let onOpen: (String) -> Void
-    @ScaledMetric(relativeTo: .title2) private var gap: CGFloat = 6
-    @ScaledMetric(relativeTo: .title2) private var lead: CGFloat = 7
-
-    var body: some View {
-        let lines = maker.lines
-        VStack(alignment: .leading, spacing: lead) {
-            ForEach(lines, id: \.[0].line) { line in
-                SentenceFlow(gap: gap, lead: lead) {
-                    ForEach(line) { piece in
-                        HStack(alignment: .firstTextBaseline, spacing: 0) {
-                            // El mismo hueco crece al llenarse: con dos vistas se veían los dos bordes a la vez.
-                            if piece.kind == .word { Text(piece.text + piece.tail) } else {
-                                slot(piece)
-                                // La coma se apoya en la esquina del recuadro: después de él se veía suelta.
-                                if !piece.tail.isEmpty { Text(piece.tail).padding(.leading, piece.kind == .answer ? -3 : 0).accessibilityHidden(true) }
-                            }
-                        }
-                        // La frase se lee entera, desde su primera palabra; lo demás son sus botones.
-                        .accessibilityHidden(piece.kind == .word && piece.id != lines.first?.first?.id)
-                        .accessibilityLabel(piece.id == lines.first?.first?.id ? Text(maker.reading) : Text(piece.text))
-                        .accessibilityIdentifier(piece.id == lines.first?.first?.id ? "\(tag).sentence" : "\(tag).piece.\(piece.question ?? piece.id)")
-                    }
-                }
-                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 10)).animation(.easeOut(duration: 0.28).delay(0.12)), removal: .opacity.animation(.easeOut(duration: 0.12))))
-            }
-        }
-        .font(font.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-        .accessibilityElement(children: .contain)
-    }
-
-    private func slot(_ piece: ErrandMaker.Piece) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous), isAnswer = piece.kind == .answer, isComing = hidden == piece.question
-        return Button { if let question = piece.question { onOpen(question) } } label: {
-            Text(piece.text)
-                .foregroundStyle(isAnswer ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
-                .multilineTextAlignment(.leading)
-                .opacity(isComing ? 0.001 : 1)
-                .padding(.horizontal, 6).padding(.vertical, 2)
-                .background(isAnswer ? Theme.Colors.focusAccentSoft : Theme.Colors.surfaceHigh, in: shape)
-                .overlay { shape.strokeBorder(Theme.Colors.focusAccent.opacity(isAnswer ? 0 : 0.7), lineWidth: 1) }
-                .contentShape(shape)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(space)) } action: { if isComing { onPlace($0) } }
-        }
-        .buttonStyle(.focusPress)
-        .accessibilityHint(isAnswer ? "Toca para cambiarlo" : "Toca para contestarlo")
-    }
-}
-
-/// Palabras y huecos en renglones, centrados entre sí.
-private struct SentenceFlow: Layout {
-    var gap: CGFloat
-    var lead: CGFloat
-
-    private func rows(_ width: CGFloat, _ subviews: Subviews) -> [(items: [(index: Int, size: CGSize)], height: CGFloat)] {
-        var rows: [(items: [(index: Int, size: CGSize)], height: CGFloat)] = [], used = CGFloat.zero
-        for index in subviews.indices {
-            let size = subviews[index].sizeThatFits(ProposedViewSize(width: width, height: nil))
-            if rows.isEmpty || used + gap + size.width > width + 0.5 {
-                rows.append(([(index, size)], size.height))
-                used = size.width
-            } else {
-                rows[rows.count - 1].items.append((index, size))
-                rows[rows.count - 1].height = max(rows[rows.count - 1].height, size.height)
-                used += gap + size.width
-            }
-        }
-        return rows
-    }
-
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let width = proposal.width ?? 320, rows = rows(width, subviews)
-        return CGSize(width: width, height: rows.reduce(0) { $0 + $1.height } + lead * CGFloat(max(rows.count - 1, 0)))
-    }
-
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var y = bounds.minY
-        for row in rows(proposal.measuredWidth(in: bounds), subviews) {
-            var x = bounds.minX
-            for item in row.items {
-                subviews[item.index].place(at: CGPoint(x: x, y: y + row.height / 2), anchor: .leading, proposal: ProposedViewSize(width: min(item.size.width, bounds.width), height: item.size.height))
-                x += item.size.width + gap
-            }
-            y += row.height + lead
-        }
     }
 }
 

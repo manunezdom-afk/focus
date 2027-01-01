@@ -191,6 +191,8 @@ enum FocusDesk {
     /// Las páginas de la pestaña Focus. En la portada hay una línea por cada una.
     enum Page: String, Hashable, CaseIterable, Identifiable {
         case errands, findings, birthdays, goals, topics
+        /// «Ayudas» y cada una de ellas.
+        case help, things, car, shopping, loans, spare
         var id: String { rawValue }
 
         var symbol: String {
@@ -200,6 +202,8 @@ enum FocusDesk {
             case .birthdays: return "gift"
             case .goals: return "flag"
             case .topics: return "star"
+            case .help: return "square.grid.2x2"
+            case .things, .car, .shopping, .loans, .spare: return help?.symbol ?? "square.grid.2x2"
             }
         }
     }
@@ -217,23 +221,27 @@ enum FocusDesk {
 
     /// `shown`: los cumpleaños que ya tienen su tarjeta más arriba. No se repiten.
     static func doors(errands: [Errand], canAsk: Bool, notes: [DayNote], isUnread: Bool = false, birthdays: [Birthdays.Next], shown: Set<UUID> = [], goals: [Goals.Progress],
-                      topics: [String], topicsPaused: Bool, calendar: Calendar = .current) -> [Door] {
+                      topics: [String], topicsPaused: Bool, help: String? = nil, calendar: Calendar = .current) -> [Door] {
         var doors: [Door] = []
-        if canAsk || !errands.isEmpty { doors.append(door(to: errands)) }
+        // Con más de cuatro, cada una en su renglón: así la portada entera cabe en un iPhone de tamaño normal.
+        let isFull = [canAsk || !errands.isEmpty, help != nil, !notes.isEmpty].filter { $0 }.count > 1
+        func idle(_ detail: String, _ short: String) -> String { isFull ? short : detail }
+        if canAsk || !errands.isEmpty { doors.append(door(to: errands, idle: idle("Lo busco en internet y te aviso.", "Lo busco y te aviso."))) }
+        if let help { doors.append(Door(page: .help, title: "Ayudas", detail: help)) }
         if let last = notes.first { doors.append(Door(page: .findings, title: notesTitle(notes), detail: last.text, calls: isUnread)) }
         let next = birthdays.first { !shown.contains($0.person.id) }
         doors.append(Door(page: .birthdays, title: "Cumpleaños",
-                          detail: next.map { countdown($0, calendar: calendar) } ?? (birthdays.isEmpty ? "Te aviso antes, con ideas para el regalo."
+                          detail: next.map { countdown($0, calendar: calendar) } ?? (birthdays.isEmpty ? idle("Te aviso antes, con ideas para el regalo.", "Te aviso con tiempo.")
                               : birthdays.count == 1 ? "Uno anotado" : "\(birthdays.count) anotados")))
-        doors.append(Door(page: .goals, title: "Metas", detail: goals.isEmpty ? "Te propongo ratos y llevo la cuenta."
+        doors.append(Door(page: .goals, title: "Metas", detail: goals.isEmpty ? idle("Te propongo ratos y llevo la cuenta.", "Te busco los ratos.")
             : list(goals.map { "\($0.goal.block) \($0.done.count) de \($0.goal.perWeek)" })))
-        doors.append(Door(page: .topics, title: "Temas", detail: topics.isEmpty ? "Sigo a tu equipo o artista y te cuento."
+        doors.append(Door(page: .topics, title: "Temas", detail: topics.isEmpty ? idle("Sigo a tu equipo o artista y te cuento.", "Te cuento qué pasa.")
             : topicsPaused ? "En pausa" : list(topics)))
         return doors
     }
 
     /// Primero lo que espera a la persona; después, lo que va en camino.
-    private static func door(to errands: [Errand]) -> Door {
+    private static func door(to errands: [Errand], idle: String) -> Door {
         func door(_ detail: String, calls: Bool = false, isWorking: Bool = false) -> Door {
             Door(page: .errands, title: "Encargos", detail: detail, calls: calls, isWorking: isWorking)
         }
@@ -245,7 +253,7 @@ enum FocusDesk {
         if let other = titles([.nothing, .cannot, .failed]).first { return door("Novedades: \(other)", calls: isNew) }
         if !moving.isEmpty { return door(moving.count == 1 ? "Buscando: \(moving[0])" : "Buscando \(moving.count) cosas", isWorking: true) }
         if let later = titles([.waiting]).first { return door("Lo retomo mañana: \(later)") }
-        guard let first = watched.first else { return door("Lo busco en internet y te aviso.") }
+        guard let first = watched.first else { return door(idle) }
         return door(watched.count == 1 ? "Atento a: \(first.title)" : "Atento a \(watched.count) cosas")
     }
 
