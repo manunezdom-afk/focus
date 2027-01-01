@@ -17,19 +17,19 @@ const civil = (year, month, day) => {
   const iso = `${year}-${pad(month)}-${pad(day)}`, at = stamp(iso)
   return month >= 1 && month <= 12 && Number.isFinite(at) && new Date(at).toISOString().slice(0, 10) === iso ? iso : null
 }
-/** Sin año escrito, el que la deja más cerca, y antes hacia adelante: en diciembre, «4 de enero» es el que viene. */
+/** Sin año escrito, el que la deja más cerca, y antes hacia adelante: en diciembre, «5 de febrero» es el que viene. */
 const nearest = (month, day, today) => [-1, 0, 1].map(step => civil(Number(today.slice(0, 4)) + step, month, day)).filter(Boolean)
   .map(iso => ({ iso, far: stamp(iso) - stamp(today) })).sort((a, b) => (a.far < 0 ? -3 : 1) * a.far - (b.far < 0 ? -3 : 1) * b.far)[0]?.iso || null
 
 const DATE = String.raw`(\d{1,2})(?:\s?\/\s?(\d{1,2})(?:\s?\/\s?(?:20)?\d{2})?)?(?:\s*${MONTH})?(?:\s*(?:del?\s+)?(20\d\d))?`
 const RANGE = new RegExp(String.raw`(?<![\d/:.])${DATE}\s*(?:-|–|—|\bal?\b|\bhasta\b)\s*(?:el\s+)?(?:(?:${DAYS.join('|')})\s+)?${DATE}(?![\d/:])`, 'g')
 const hasClock = text => /\d\s?[:h]\s?\d{2}\b/.test(text)
-/** «4-10 y 18-24 de enero», «del 28 de diciembre al 3 de enero», «4/1 al 10/1»: los tramos de días que dice una línea. */
+/** «1-7 y 15-21 de febrero», «del 29 de marzo al 4 de abril», «1/2 al 7/2»: los tramos de días que dice una línea. */
 export function rangesIn(line, { month = 0, year = 0 } = {}, today) {
   const text = plain(line).replace(/\b(\d{1,2})[-.](\d{1,2})(?:[-.]\d{2,4})?(\s+al?\s+(?:el\s+)?)(\d{1,2})[-.](\d{1,2})(?:[-.]\d{2,4})?\b/g, '$1/$2$3$4/$5')
   if (hasClock(text)) return []
   const found = [...text.matchAll(RANGE)].map(([, from, n1, m1, y1, to, n2, m2, y2]) => ({ from: Number(from), to: Number(to), first: Number(n1) || monthOf(m1), last: Number(n2) || monthOf(m2), year: Number(y2 || y1) || year }))
-  // «4-10 y 18-24 de enero»: el mes se escribe una vez, al final.
+  // «1-7 y 15-21 de febrero»: el mes se escribe una vez, al final.
   let next = 0
   for (const range of [...found].reverse()) { range.last ||= range.first && range.from <= range.to ? range.first : next; next = range.first || range.last || next }
   let before = 0
@@ -49,7 +49,7 @@ function rowOf(line) {
   const [start, day, number, month] = plain(line).match(ROW) || []
   return start ? { day: DAYS.indexOf(day), number: Number(number) || null, month: Number(month) || null, cells: line.slice(start.length).split(/\s*\|\s*/).map(cell => cell.trim()) } : null
 }
-/** El día 4 que cae lunes: el del mes que dice la foto o, si no dice ninguno, el que esté más cerca. */
+/** El día 8 que cae lunes: el del mes que dice la foto o, si no dice ninguno, el que esté más cerca. */
 function dateOf(row, context, today, previous) {
   const month = row.month || context.month
   if (!month) return Array.from({ length: 75 }, (_, index) => addCivilDays(today, index - 14)).find(iso => iso >= (previous || '') && Number(iso.slice(8)) === row.number && weekday(iso) === row.day) || null
@@ -98,7 +98,8 @@ export function tablesIn(text, today) {
     const from = context.year ? civil(context.year, context.month, 1) : nearest(context.month, 1, today), to = addCivilDays(addCivilDays(from, 31).slice(0, 8) + '01', -1)
     for (const each of tables) { each.isMonth = each.isDated = true; for (const row of each.rows) row.dates = daysOf({ from, to }).filter(iso => weekday(iso) === row.day) }
   }
-  return tables.map(({ columns, rows, isDated, isMonth }) => ({ columns, rows, isDated, isMonth: !!isMonth }))
+  const legend = legendIn(lines.filter(line => !rowOf(line) && !line.includes(' | ')))
+  return tables.map(({ columns, rows, isDated, isMonth }) => ({ columns, rows, isDated, isMonth: !!isMonth, legend }))
 }
 
 const CLOCK = String.raw`(\d{1,2})(?:\s?[:.h]\s?(\d{2}))?\s?(?:hrs?\b\.?|horas\b|h\b)?\s?([ap]\.?\s?m\b\.?)?`
@@ -124,6 +125,18 @@ export function hoursIn(cell) {
   const alone = text.match(/(?<![\d:.])([01]?\d|2[0-3])[:.]([0-5]\d)(?![\d:])(?:\s?hrs?\b\.?)?/)
   return alone ? [{ from: Number(alone[1]) * 60 + Number(alone[2]), to: null, at: alone.index, end: alone.index + alone[0].length }] : []
 }
+const NOT_CODES = /^(?:de|del|la|el|en|al|es|un|y|o|a|con|por|se|su|hr|hrs|am|pm)$/
+/** «M: 08:00-14:00», «T = 14 a 20», «Noche (22:00-06:00)»: qué hora es cada letra de la tabla. */
+function legendIn(lines) {
+  const legend = new Map()
+  for (const line of lines) for (const [index, { from, to, at }] of hoursIn(line).entries()) {
+    const code = plain(glued(line)).slice(index ? hoursIn(line)[index - 1].end : 0, at).match(/(?<![a-z0-9])([a-z]{1,2}\d?|\d|mananas?|tardes?|noches?|madrugadas?)\s*[:=(–—-]*\s*(?:de\s+)?$/)?.[1]
+    if (to !== null && code && !NOT_CODES.test(code) && !legend.has(code)) legend.set(code, { from, to })
+  }
+  return legend
+}
+/** La hora de una celda: la que trae escrita o la de su letra. */
+const hoursOf = (cell, legend) => { const spans = hoursIn(cell); return spans.length || !legend?.size ? spans : wordsIn(cell).filter(word => legend.has(word)).map(word => legend.get(word)) }
 const withoutHours = cell => { let text = glued(cell); for (const { at, end } of hoursIn(cell).reverse()) text = `${text.slice(0, at)} ${text.slice(end)}`; return text }
 const clean = text => withoutHours(text).replace(/[*•·|()[\]]+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s.,:;–—-]+|[\s.,:;–—-]+$/g, '')
 
@@ -134,8 +147,11 @@ const PLACE = /^(?:puestos?|lugar(?:es)?|sucursal(?:es)?|areas?|funcion(?:es)?|c
 // «Asignatura», «Ramo»: lo que hay debajo no son personas.
 const THING = /^(?:asignaturas?|ramos?|materias?|cursos?|clases?|modulos?|talleres?|pruebas?|examen(?:es)?|evaluacion(?:es)?|contenidos?|temas?|detalles?|observacion(?:es)?|notas?|comentarios?)$/
 const said = text => wordsIn(text).join(' ')
+const OFF = /^(?:libres?|descansos?|off|francos?|vacaciones|licencia|permiso|feriado|cerrad[oa])$/, SPLIT = /\s*[/,+&;]\s*|\s+[ye]\s+/i
+/** «Ana», de «Ana M» o de «Ana libre». */
+const nameIn = (part, legend) => clean(clean(part).split(' ').filter(word => !OFF.test(said(word)) && !legend?.has(said(word))).join(' '))
 /** «Ana / Leo», «Ana y Leo», «Ana*»: quiénes están en esa celda. */
-const peopleOf = cell => withoutHours(cell).split(/\s*[/,+&;]\s*|\s+[ye]\s+/i).map(clean).filter(name => /\p{L}{2}/u.test(name) && !FREE.test(said(name)))
+const peopleOf = (cell, legend) => withoutHours(cell).split(SPLIT).map(part => nameIn(part, legend)).filter(name => /\p{L}{2}/u.test(name) && !FREE.test(said(name)))
 /** «Ana» y «Ana P.» son la misma; «Ana P.» y «Ana R.», no. */
 export const sameOne = (one, other) => { const a = wordsIn(one), b = wordsIn(other); return a.length > 0 && a[0] === b[0] && (a.length < 2 || b.length < 2 || a[1][0] === b[1][0]) }
 
@@ -143,21 +159,24 @@ export const sameOne = (one, other) => { const a = wordsIn(one), b = wordsIn(oth
 export function peopleIn(tables) {
   const found = []
   const add = name => { const known = found.find(other => said(other.name) === said(name)); known ? known.times++ : found.push({ name, times: 1 }) }
-  for (const { columns, rows } of tables) for (const row of rows) for (const [index, cell] of row.cells.entries()) {
+  for (const { columns, rows, legend } of tables) for (const row of rows) for (const [index, cell] of row.cells.entries()) {
     const title = columns?.length === row.cells.length ? said(clean(columns[index])) : ''
-    if (!PLACE.test(title) && !THING.test(title) && !/^(?:hora|horario|jornada)/.test(title)) for (const name of peopleOf(cell)) if (!EVERYONE.test(said(name)) && name.split(' ').length <= 4) add(name)
+    if (!PLACE.test(title) && !THING.test(title) && !/^(?:hora|horario|jornada)/.test(title)) for (const name of peopleOf(cell, legend)) if (!EVERYONE.test(said(name)) && name.split(' ').length <= 4) add(name)
   }
   // «Día | Ana | Leo», con la hora en cada celda: el nombre está arriba.
-  for (const { columns, rows } of tables) for (const [index, column] of (columns || []).entries()) {
+  for (const { columns, rows, legend } of tables) for (const [index, column] of (columns || []).entries()) {
     const own = rows.filter(row => row.cells.length === columns.length).map(row => row.cells[index])
-    if (columns.length > 1 && own.length && own.every(cell => hoursIn(cell).length || FREE.test(said(cell))) && own.some(cell => hoursIn(cell).length) && !/^(?:hora|jornada|turno)/.test(said(column)) && clean(column)) add(clean(column))
+    if (columns.length > 1 && own.length && own.every(cell => hoursOf(cell, legend).length || FREE.test(said(cell))) && own.some(cell => hoursOf(cell, legend).length) && !/^(?:hora|jornada|turno)/.test(said(column)) && clean(column)) add(clean(column))
   }
   return found.sort((a, b) => b.times - a.times).map(({ name }) => name)
 }
 
-/** ¿Son personas? «Matemáticas» e «Historia» también se repiten: lo son si alguna va en más de una columna, si la columna dice «Encargado» o si cada columna es de alguien. */
+/**
+ * ¿Son personas? «Matemáticas» e «Historia» también se repiten: lo son si alguna va en más de una columna, si la columna dice «Encargado», si cada
+ * columna es de alguien o si, sin columnas, cada cual lleva su hora.
+ */
 export const arePeople = (tables, names) => names.length > 0 && names.every(name => {
-  const under = new Set(tables.flatMap(({ columns, rows }) => rows.flatMap(row => row.cells.flatMap((cell, index) => peopleOf(cell).some(one => sameOne(one, name)) ? [columns?.length === row.cells.length ? said(clean(columns[index])) : `${index}`] : []))))
+  const under = new Set(tables.flatMap(({ columns, rows, legend }) => rows.flatMap(row => row.cells.flatMap((cell, index) => peopleOf(cell, legend).some(one => sameOne(one, name)) ? [columns?.length === row.cells.length ? said(clean(columns[index])) : row.cells.some(other => hoursOf(other, legend).length) ? 'turno' : `${index}`] : []))))
   return under.size !== 1 || SOMEONE.test([...under][0])
 })
 
@@ -170,23 +189,28 @@ function titleOf(column, row, columns) {
   return !text || SOMEONE.test(text) || /^(?:am|pm)$/.test(text) ? sentence(place) || 'Turno' : /^\d+$/.test(text) ? `Turno ${text}` : sentence(name).slice(0, 80)
 }
 
-/** Los turnos de alguien, uno por fecha, en orden. `noHour`: las fechas en que aparece sin una hora («domingo | Cerrado | Ambos»). `isStarred`: su nombre lleva un asterisco, y la foto lo explica en una nota. */
+/**
+ * Los turnos de alguien, uno por fecha, en orden. `noHour`: las fechas en que aparece sin una hora («domingo | Cerrado | Ambos»). `isStarred`: su
+ * nombre lleva un asterisco, y la foto lo explica en una nota.
+ */
 export function shiftsFor(tables, who) {
-  const shifts = [], noHour = []
-  for (const { columns, rows } of tables) for (const row of rows) {
-    const heads = columns?.length === row.cells.length ? columns : null, spans = row.cells.map(hoursIn), own = heads ? heads.findIndex(column => sameOne(clean(column), who)) : -1
+  const shifts = [], noHour = [], inOrder = (a, b) => a.date.localeCompare(b.date) || (a.from || 0) - (b.from || 0)
+  for (const { columns, rows, legend } of tables) for (const row of rows) {
+    const heads = columns?.length === row.cells.length ? columns : null, spans = row.cells.map(cell => hoursOf(cell, legend)), own = heads ? heads.findIndex(column => sameOne(clean(column), who)) : -1, isClosed = row.cells.some(cell => /^cerrad[oa]$/.test(said(cell)))
     for (const [index, cell] of row.cells.entries()) {
-      if (own >= 0 ? index !== own : !peopleOf(cell).some(name => sameOne(name, who) || EVERYONE.test(said(name)))) continue
-      const column = own >= 0 ? clean(cell) : heads?.[index] || ''
-      if (own >= 0 ? FREE.test(said(clean(cell))) && !spans[index].length : column && FREE.test(said(clean(column))) && said(clean(column))) continue
-      // La hora está en su celda, en la más cercana de la fila o arriba, en el nombre de la columna.
-      const beside = [...row.cells.keys()].filter(other => spans[other].length).sort((a, b) => Math.abs(a - index) - Math.abs(b - index) || a - b)[0]
-      const hours = spans[index].length ? spans[index] : beside !== undefined ? spans[beside] : hoursIn(heads?.[index] || '')
-      const head = heads?.[index] || '', isStarred = /\*/.test(cell.split(/\s*[/,+&;]\s*|\s+[ye]\s+/i).find(name => own >= 0 || sameOne(name, who)) || '')
-      if (!hours.length) { noHour.push(...row.dates.map(date => ({ column: head, date }))); continue }
-      const title = titleOf(column, row, heads)
-      for (const date of row.dates) for (const { from, to } of hours) if (!shifts.some(other => other.date === date && other.from === from && other.title === title)) shifts.push({ title, column: head, date, from, to, isStarred })
+      const part = own >= 0 ? cell : withoutHours(cell).split(SPLIT).find(one => peopleOf(one, legend).some(name => sameOne(name, who) || EVERYONE.test(said(name))))
+      if (own >= 0 ? index !== own : part === undefined) continue
+      const head = heads?.[index] || '', column = own >= 0 ? nameIn(cell, legend) : head
+      // «Ana libre», o su nombre bajo la columna «Libre».
+      if (clean(part).split(' ').some(word => OFF.test(said(word))) && !hoursIn(cell).length || own >= 0 && FREE.test(said(clean(cell))) && !spans[index].length || own < 0 && said(clean(head)) && FREE.test(said(clean(head)))) continue
+      // La hora está en su celda, en la más cercana de la fila o arriba, en el nombre de la columna. Entre dos igual de cerca, del mismo lado que en el resto de la fila.
+      const side = spans[0].length ? 1 : -1, beside = [...row.cells.keys()].filter(other => spans[other].length).sort((a, b) => Math.abs(a - index) - Math.abs(b - index) || (a - b) * side)[0]
+      const hours = spans[index].length ? spans[index] : beside !== undefined ? spans[beside] : hoursIn(head), title = titleOf(column, row, heads), isStarred = /\*/.test(part)
+      for (const date of row.dates) {
+        if (!hours.length) noHour.push({ title, column: head, date, isClosed, isStarred })
+        for (const { from, to } of hours) if (!shifts.some(other => other.date === date && other.from === from && other.title === title)) shifts.push({ title, column: head, date, from, to, isStarred })
+      }
     }
   }
-  return { shifts: shifts.sort((a, b) => a.date.localeCompare(b.date) || a.from - b.from), noHour }
+  return { shifts: shifts.sort(inOrder), noHour: noHour.sort(inOrder) }
 }

@@ -141,7 +141,31 @@ test('rosters come in many shapes', () => {
   assert.deepEqual(of('Turnos 1-7 febrero\nDía | Hora | Tienda | Bodega\nlunes: 9-13 | Ana\nmartes: 9-13 | Leo | Ana', 'Ana'), ['2027-02-01 9-13 Turno', '2027-02-02 9-13 Bodega'])
   // Dos tramos el mismo día, y dos que se llaman parecido.
   assert.deepEqual(of('Turnos 1-7 febrero\nDía | Hora | Encargado\nlunes: 9 a 13 y 15 a 19 | Ana P.\nmartes: 9-13 | Ana R.', 'Ana P.'), ['2027-02-01 9-13 Turno', '2027-02-01 15-19 Turno'])
+  // «Casa» es una columna, no Casandra.
+  assert.match(plan(photo('los de la casa', 'Turnos 1-7 febrero\nDía | Hora | Tienda | Casa\nlunes: 9-13 | Casandra | Leo\nmartes: 9-13 | Leo | Casandra')).reply, /^¿De quién agendo los turnos: /)
   assert.equal(shiftPlan(sent(photo('lo de ana', 'Turnos 1-7 febrero\nDía | Hora | Encargado\nlunes: 9 a 13 | Ana P.\nmartes: 9-13 | Ana R.'))), null)
+})
+
+test('names on the left, a month on the wall, and letters that stand for hours', () => {
+  const of = (text, who) => { const tables = tablesIn(text, today); return shiftsFor(tables, who).shifts.map(({ title, date, from, to }) => `${date} ${from / 60}-${to / 60} ${title}`) }, both = ['2027-02-01 9-15 Turno', '2027-02-02 15-21 Turno']
+  // Los nombres a la izquierda y los días arriba: la app escribe «lunes 1: Ana 09:00-15:00».
+  assert.deepEqual(of('Turnos febrero 2027\nlunes 1: Ana 09:00-15:00\nlunes 1: Leo Libre\nmartes 2: Ana 15:00-21:00\nmartes 2: Leo 09:00-15:00', 'Ana'), both)
+  // Un calendario del mes, con el nombre y la hora en el orden que sea.
+  for (const rows of ['lunes 1: Ana 9-15 | Leo 15-21\nmartes 2: Leo 9-15 | Ana 15-21', 'lunes 1: Ana | 9-15 | Leo | 15-21\nmartes 2: Leo | 9-15 | Ana | 15-21', 'lunes 1: 9-15 | Ana | 15-21 | Leo\nmartes 2: 9-15 | Leo | 15-21 | Ana']) assert.deepEqual(of(`Turnos febrero 2027\n${rows}`, 'Ana'), both, rows)
+  const letters = 'Turnos febrero 2027\nM: 09:00-15:00 T: 15:00-21:00 N: 21:00-09:00\nlunes 1: Ana M\nlunes 1: Leo T\nmartes 2: Ana T\nmartes 2: Leo Libre\nmiércoles 3: Ana Libre\nmiércoles 3: Leo N'
+  assert.deepEqual(of(letters, 'Ana'), both); assert.deepEqual(of(letters, 'Leo'), ['2027-02-01 15-21 Turno', '2027-02-03 21-9 Turno'])
+  assert.equal(plan(photo('', letters)).reply, QUESTION); assert.equal(plan(photo('los de leo', letters)).follow_up_question, 'Encontré 2 turnos de Leo, el 1 y el 3 de febrero.')
+  // Letras que la foto no explica: no se inventa la hora.
+  assert.equal(plan(photo('los de ana', letters.replace(/\nM: .+/, ''))), null)
+})
+
+test('a roster without hours asks for them once', () => {
+  const text = 'Turnos febrero 2027\nlunes 1: Ana\nmartes 2: Leo\njueves 4: Ana / Leo\nsábado 6: Ana', first = plan(photo('los de ana', text))
+  assert.equal(first.mode, 'clarification'); assert.equal(first.reply, 'Ana aparece 3 días, del 1 al 6 de febrero, pero la foto no dice la hora. ¿De qué hora a qué hora son sus turnos?')
+  const reply = words => plan(words, { history: talk(photo('los de ana', text), first.reply) })
+  assert.deepEqual(brief(reply('de 9 a 15')), ['2027-02-01 9:00 AM-3:00 PM Turno', '2027-02-04 9:00 AM-3:00 PM Turno', '2027-02-06 9:00 AM-3:00 PM Turno'])
+  assert.deepEqual(brief(reply('22 a 6 hrs'))[0], '2027-02-01 10:00 PM-6:00 AM Turno')
+  for (const words of ['a las 9', 'no sé', 'de 9 a 15 los lunes y de 15 a 21 los jueves']) assert.equal(reply(words), null, words)
 })
 
 test('dates and hours as people write them', () => {

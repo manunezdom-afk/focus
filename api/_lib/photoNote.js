@@ -16,7 +16,7 @@ const dayLine = /^(lunes|martes|miercoles|jueves|viernes|sabado|domingo): (.+)$/
 export function weeklyInPhoto(message, sourceText, dateISO, day) {
   if (!isPhoto(message) || !day) return null
   const text = message.split(PHOTO_MARK).slice(1).join(PHOTO_MARK)
-  // «Semana del 4 al 10 de enero», o «lunes 4»: la foto dice qué días son. Repetirla 12 semanas llenaba la agenda de turnos que no existen.
+  // «Semana del 1 al 7 de febrero», o «lunes 8»: la foto dice qué días son. Repetirla 12 semanas llenaba la agenda de turnos que no existen.
   if (tablesIn(text, dateISO).some(table => table.isDated && !table.isMonth)) return null
   const lines = text.split('\n').map(line => plain(line).match(dayLine)).filter(Boolean)
   if (new Set(lines.map(([, name]) => name)).size < 2) return null
