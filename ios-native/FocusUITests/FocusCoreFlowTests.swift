@@ -1599,8 +1599,12 @@ final class FocusCoreFlowTests: FocusUITestCase {
 
     /// Sin decir «recuérdame»: «tengo que ir a buscar a mi hermano en 1 minuto».
     func testAnActivityReallyAlertsWithFocusOpenAndClosed() throws {
-        let system = try openForRealAlerts()
-        ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system)
+        // Primero el permiso, con una actividad que queda lejos: en iOS 17 la pieza que Xcode mete en la app se cae al volver
+        // de la pregunta (`UITextInputSessionActionAnalytics`), y la prueba terminaba antes de llegar al aviso.
+        var system = try openForRealAlerts(minutes: 30)
+        ask("Tengo que ir a buscar a mi hermano en 30 minutos", allowingIn: system)
+        system = try openForRealAlerts()
+        ask("Tengo que ir a buscar a mi hermano en \(minutesToAlert) minutos", allowingIn: system, firstTime: false)
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", "Te aviso a esa hora")).firstMatch.waitForExistence(timeout: 40))
         guard let notice = waitForCard("hermano QA", in: system, isOpen: true, "Con Focus abierto") else { return }
         screenshotOfThePhone("Aviso con Focus abierto", says: notice)

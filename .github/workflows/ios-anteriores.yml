@@ -184,8 +184,8 @@ jobs:
               probar resultado.xcresult $PRUEBAS && ! sin_empezar && continue
               ajeno && ! sin_empezar || exit 1
             fi
-            [ "$VECES" = 1 ] || continue
-            # Se repite solo lo que falló, y ahora tiene que pasar.
+            # Se repite solo lo que falló, y ahora tiene que pasar. Con varias veces se seguía de largo, y el 1-01-2027
+            # quedó en verde una prueba que no había pasado ninguna.
             fallidas=$(terminaron failed)
             [ -n "$fallidas" ] || exit 1
             echo "SE REPITE:" $fallidas

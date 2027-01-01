@@ -189,6 +189,8 @@ final class HilantePresentationTests: XCTestCase {
             await wait("Está escuchando") { self.dictation.phase == .listening }
         }
         func close() { window.isHidden = true }
+        /// Las últimas palabras las dice la prueba: en un Mac lento llegaban después del plazo y parecían perdidas.
+        func waitsForTheEnd() { speaker.service.quietBeforeFinishing = 30 }
         /// Lo que se ve y lo que se guarda son lo mismo.
         func expect(_ text: String, _ message: String = "", file: StaticString = #filePath, line: UInt = #line) {
             XCTAssertEqual(input.text, text, message, file: file, line: line)
@@ -576,6 +578,7 @@ final class HilantePresentationTests: XCTestCase {
     @MainActor func testLeavingClosesTheMicrophoneAndKeepsTheText() async throws {
         for reason in [NovaLiveService.Interruption.background, .leftScreen, .audioSession, .routeChanged] {
             let screen = try await Screen()
+            screen.waitsForTheEnd()
             await screen.dictate()
             XCTAssertTrue(UIApplication.shared.isIdleTimerDisabled, "Mientras escucha, la pantalla no se apaga")
             screen.speaker.say("Llamar a mi")
@@ -612,6 +615,7 @@ final class HilantePresentationTests: XCTestCase {
     /// al volver están ahí, y el cursor se ve.
     @MainActor func testTheLastWordsArriveWithTheFieldOffScreen() async throws {
         let screen = try await Screen()
+        screen.waitsForTheEnd()
         await screen.dictate()
         screen.speaker.say("Comprar pan")
         let host = screen.window.rootViewController
