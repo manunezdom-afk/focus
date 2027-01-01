@@ -9,11 +9,13 @@ enum AppDoor: Equatable {
     case route(String, RouteApp?)
     /// La página de Ajustes donde se conecta o se explica.
     case page(SettingsPage)
+    /// Cómo y cuándo quiere que le hablen: no abre nada, lo cambia.
+    case wish(OwnWish)
 
     init?(_ message: String) {
         let text = Self.bare(message)
         guard !text.isEmpty, text.count <= 120, !text.contains("\n") else { return nil }
-        guard let found = Self.route(text) ?? Self.reach(text) ?? Self.page(text) else { return nil }
+        guard let found = Self.route(text) ?? Self.reach(text) ?? OwnWish(text).map(AppDoor.wish) ?? Self.page(text) else { return nil }
         self = found
     }
 
@@ -95,6 +97,10 @@ enum AppDoor: Equatable {
         let text = AboutMe.fold(text)
         func says(_ pattern: String) -> Bool { text.range(of: "^(?:\(pattern))$", options: .regularExpression) != nil }
         if says(#"(?:(?:dime|sabes|me dices|puedes ver) )?(?:cuanto|cuantas horas|como|que tal) (?:he )?dormi(?:do)?(?: (?:anoche|hoy|ayer|esta (?:noche|semana)))?"#) { return .page(.health) }
+        // Lo que no dice cómo lo quiere se elige en su página, viendo cómo queda.
+        let change = #"(?:(?:quiero |puedo |como |donde )?cambi(?:a|ar|o)|elegir|configurar?) "#
+        if says(change + #"(?:(?:tu|el) tono|como me (?:hablas|respondes|contestas)|(?:tu|la) (?:forma|manera) (?:de hablar(?:me)?|en que me hablas)|tu personalidad)"#) { return .page(.style) }
+        if says(change + #"(?:cuando|a que horas?|cuanto) me escribes|(?:cuando|a que horas?) me (?:escribes|vas a escribir)|no me escribas (?:tan (?:temprano|seguido)|tanto)|me escribes (?:mucho|demasiado)"#) { return .page(.writing) }
         let asks = #"(?:(?:me |te |se )?(?:quiero|quisiera|necesito|puedes|puedo|podrias|puede) |(?:me ayudas|ayudame) a |(?:como|donde)(?: (?:puedo|me|se|hago para))? )?(?:me |te |se )?"#
         let connect = asks + #"(?:des)?(?:conect|vincul|sincroni|enlaz)\w*(?: a focus)?(?: (?:a|con|de))? "#
         let turnOn = asks + #"(?:activ|desactiv|encend|enciend|configur)\w* "#

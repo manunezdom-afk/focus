@@ -65,8 +65,47 @@ final class AdviceSettingsUITests: FocusUITestCase {
         XCTAssertEqual(manual.value as? String, prior)
     }
 
-    private func launch(_ scenario: String, reset: Bool = true) {
-        app.launchArguments = ["--ui-testing", "--home-preview=" + scenario]
+    /// «No me escribas después de las 8», en la barra: lo cambia al decirlo, cuenta cómo quedó y la página lo muestra igual.
+    func testItIsChangedByAskingForIt() {
+        launch("one", extra: ["--nova-preview-flow", "--nova-preview-delay=0.3", "--notices-stay"])
+        func ask(_ message: String, _ answer: String) {
+            let input = app.descendants(matching: .any)["capture.input"].firstMatch
+            XCTAssertTrue(input.waitForExistence(timeout: 20), app.debugDescription)
+            input.tap()
+            input.typeText(message)
+            app.buttons["capture.send"].tap()
+            XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", answer)).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+            shot(message)
+        }
+        ask("No me escribas después de las 8", "Te escribo hasta tres veces al día")
+        ask("Respóndeme más corto", "desde ahora te contesto más breve")
+        openSettings("settings.writing", in: app)
+        let until = app.descendants(matching: .any)["settings.hours.until"].firstMatch
+        reveal(until)
+        XCTAssertTrue([until.label, until.value as? String ?? ""].joined(separator: " ").contains("8"), app.debugDescription)
+        shot("Cuándo te escribe, como lo pidió")
+        // Aquí se cambia igual que hablando: los fines de semana.
+        let weekend = app.descendants(matching: .any)["settings.hours.weekend"].firstMatch
+        reveal(weekend)
+        weekend.tap()
+        app.buttons["Sin mensajes"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Sábado y domingo no te escribe'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
+        backToSettings(in: app)
+        openRow("settings.personality", in: app)
+        let sample = app.descendants(matching: .any)["style.sample"].firstMatch
+        XCTAssertTrue(sample.waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(sample.label.count < 90, "Quedó en breve: " + sample.label)
+        shot("Cómo te habla, como lo pidió")
+    }
+
+    private func shot(_ name: String) {
+        let screen = XCTAttachment(screenshot: app.screenshot())
+        (screen.name, screen.lifetime) = (name, .keepAlways)
+        add(screen)
+    }
+
+    private func launch(_ scenario: String, reset: Bool = true, extra: [String] = []) {
+        app.launchArguments = ["--ui-testing", "--home-preview=" + scenario] + extra
         if reset { app.launchArguments.append("--reset-fixture") }
         app.launch()
         XCTAssertTrue(app.buttons["today.settings"].waitForExistence(timeout: 15))

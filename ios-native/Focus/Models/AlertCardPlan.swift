@@ -25,8 +25,16 @@ struct AlertCard: Equatable {
 
     /// Una actividad: hasta cuándo, si se sabe, y el botón, si es algo que hace la persona.
     static func state(_ event: FocusEvent) -> State {
-        let shown = WidgetFeed.activity(event)
-        return State(now: shown, done: done(event.title, isReminder: event.isReminder == true, end: shown.end))
+        State(now: WidgetFeed.activity(event), done: canBeDone(event) ? DoneWord.of(event.title) : nil)
+    }
+
+    /// Las que llevan el botón: un recordatorio, y lo que hace la persona y no tiene hora de término, como «Buscar a mi hermano».
+    /// «Dentista» o «Clase» pasan solas: ahí se lee cuánto queda. Lo que es de otro calendario se marca allá, menos una entrega.
+    static func canBeDone(_ event: FocusEvent) -> Bool {
+        guard event.effectiveSource == .local || event.isDelivery else { return false }
+        if event.isReminder == true { return true }
+        guard event.knownEnd == nil, case .action = SpokenTitle(event.title) else { return false }
+        return true
     }
 
     /// Una tarea que vence.
@@ -35,19 +43,12 @@ struct AlertCard: Equatable {
     /// Con Focus abierto, lo que trae un aviso del iPhone.
     static func state(_ alert: AlertPayload) -> State {
         if alert.kind == .task { return due(alert.id, alert.title, at: alert.moment) }
-        return State(now: .init(id: alert.id, title: alert.title, start: alert.moment, end: nil, kind: alert.section.rawValue, pointInTime: true),
-                     done: alert.isReminder ? DoneWord.of(alert.title) : nil)
+        return State(now: .init(id: alert.id, title: alert.title, start: alert.moment, end: alert.end, kind: alert.section.rawValue, pointInTime: alert.end == nil),
+                     done: alert.canBeDone ? DoneWord.of(alert.title) : nil)
     }
 
     private static func due(_ id: UUID, _ title: String, at date: Date) -> State {
         State(now: .init(id: id, title: title, start: date, end: nil, kind: EventSection.reminder.rawValue, pointInTime: true), done: DoneWord.of(title), isTask: true)
-    }
-
-    /// «Dentista» o «Clase» pasan solas: ahí se lee cuánto queda. «Regar las plantas» se marca.
-    private static func done(_ title: String, isReminder: Bool, end: Date?) -> String? {
-        if isReminder { return DoneWord.of(title) }
-        guard end == nil, case .action = SpokenTitle(title) else { return nil }
-        return DoneWord.of(title)
     }
 
     /// Las dos dicen lo mismo. Al guardar la agenda, una hora pierde sus decimales de segundo («en 5 minutos» los trae): sin este margen,

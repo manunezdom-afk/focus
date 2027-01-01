@@ -39,6 +39,22 @@ final class FocusModeTests: XCTestCase {
         XCTAssertTrue(mode.isOver(at: noon.addingTimeInterval(86_400), calendar: tokyo))
     }
 
+    /// Hasta cuándo, con un toque. El 9 de marzo de 2026 es lunes.
+    func testTheLengthsToChooseFrom() {
+        func told(_ kind: FocusMode.Kind, _ events: [FocusEvent] = [], day: Int = 9) -> [String] {
+            FocusMode.lengths(kind, events: events, now: at(10, day: day), calendar: calendar).map { "\($0.name): \($0.from.suffix(2)) a \($0.until.suffix(2))" }
+        }
+        XCTAssertEqual(told(.calm), ["Solo hoy: 09 a 09", "Hasta mañana: 09 a 10", "El fin de semana: 14 a 15", "Una semana: 09 a 15"])
+        XCTAssertEqual(told(.calm, day: 14), ["Solo hoy: 14 a 14", "Hasta mañana: 14 a 15", "Una semana: 14 a 20"], "El sábado, «Hasta mañana» ya es el fin de semana")
+        XCTAssertEqual(told(.calm, day: 15), ["Solo hoy: 15 a 15", "Hasta mañana: 15 a 16", "Una semana: 15 a 21"], "El domingo, «Solo hoy» es lo que queda")
+        XCTAssertEqual(told(.vacation), ["El fin de semana: 14 a 15", "Una semana: 09 a 15", "Dos semanas: 09 a 22", "Un mes: 09 a 07"])
+        XCTAssertEqual(told(.exams), ["Una semana: 09 a 15", "Dos semanas: 09 a 22"])
+        let exams = [event("Prueba de química", at(9, day: 11)), event("Prueba de historia", at(9, day: 13))]
+        XCTAssertEqual(told(.exams, exams).first, "Hasta tu última prueba: 09 a 13")
+        let mode = FocusMode(kind: .vacation, from: "2026-03-09", until: "2026-03-15")
+        XCTAssertEqual(mode.days(calendar: calendar), 7)
+    }
+
     func testItSaysUntilWhen() {
         func label(_ from: Date, _ until: Date, now: Date) -> String {
             FocusMode(kind: .vacation, from: from, until: until, calendar: calendar).label(now: now, calendar: calendar)

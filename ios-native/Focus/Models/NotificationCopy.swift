@@ -615,6 +615,8 @@ struct AlertPayload: Equatable {
     var title: String
     /// Inicio de la actividad, o vencimiento del pendiente.
     var moment: Date
+    /// Hasta cuándo dura, si alguien lo dijo.
+    var end: Date?
     var section: EventSection = .personal
     var isReminder = false
     var style: NovaPersonality = .focus
@@ -627,6 +629,8 @@ struct AlertPayload: Equatable {
     var arrival: String?
     /// Queda en un lugar que está en un mapa: su aviso trae «Cómo llegar».
     var isAway = false
+    /// Lleva el botón para darla por hecha (`AlertCard.canBeDone`).
+    var canBeDone = false
 
     /// Solo valores que el sistema sabe guardar junto al aviso.
     var userInfo: [String: Any] {
@@ -636,23 +640,26 @@ struct AlertPayload: Equatable {
         ]
         // `eventId` es la clave que ya usaban los avisos de actividades.
         info[kind == .event ? "eventId" : "taskId"] = id.uuidString
+        if let end { info["end"] = end.timeIntervalSince1970 }
         if let name { info["name"] = name }
         if let note { info["note"] = note }
         if let location { info["location"] = location }
         if isAlarm { info["alarm"] = true }
         if let arrival { info["arrival"] = arrival }
         if isAway { info["away"] = true }
+        if canBeDone { info["doable"] = true }
         return info
     }
 
-    init(kind: Kind, id: UUID, owner: String, title: String, moment: Date, section: EventSection = .personal,
+    init(kind: Kind, id: UUID, owner: String, title: String, moment: Date, end: Date? = nil, section: EventSection = .personal,
          isReminder: Bool = false, style: NovaPersonality = .focus, name: String? = nil, note: String? = nil,
-         location: String? = nil, isAlarm: Bool = false, arrival: String? = nil, isAway: Bool = false) {
+         location: String? = nil, isAlarm: Bool = false, arrival: String? = nil, isAway: Bool = false, canBeDone: Bool? = nil) {
         self.kind = kind
         self.id = id
         self.owner = owner
         self.title = title
         self.moment = moment
+        self.end = end
         self.section = section
         self.isReminder = isReminder
         self.style = style
@@ -662,6 +669,7 @@ struct AlertPayload: Equatable {
         self.isAlarm = isAlarm
         self.arrival = arrival
         self.isAway = isAway
+        self.canBeDone = canBeDone ?? isReminder
     }
 
     init?(userInfo info: [AnyHashable: Any]) {
@@ -671,11 +679,13 @@ struct AlertPayload: Equatable {
               let moment = info["moment"] as? Double else { return nil }
         self.init(
             kind: kind, id: id, owner: owner, title: title, moment: Date(timeIntervalSince1970: moment),
+            end: (info["end"] as? Double).map(Date.init(timeIntervalSince1970:)),
             section: (info["section"] as? String).flatMap(EventSection.init(rawValue:)) ?? .personal,
             isReminder: info["reminder"] as? Bool ?? false,
             style: (info["style"] as? String).flatMap(NovaPersonality.init(rawValue:)) ?? .focus,
             name: info["name"] as? String, note: info["note"] as? String, location: info["location"] as? String,
-            isAlarm: info["alarm"] as? Bool ?? false, arrival: info["arrival"] as? String, isAway: info["away"] as? Bool ?? false
+            isAlarm: info["alarm"] as? Bool ?? false, arrival: info["arrival"] as? String, isAway: info["away"] as? Bool ?? false,
+            canBeDone: info["doable"] as? Bool
         )
     }
 

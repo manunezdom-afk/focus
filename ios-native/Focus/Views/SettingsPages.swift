@@ -96,9 +96,6 @@ struct AccountSettings: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var auth: AuthStore
     @EnvironmentObject private var nav: NavigationCoordinator
-    @State private var nameDraft = ""
-    @FocusState private var nameFocused: Bool
-    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showSignOutConfirm = false
     @State private var showDeleteAccountAlert = false
     @State private var deleteConfirmText = ""
@@ -145,7 +142,7 @@ struct AccountSettings: View {
 
     private var form: some View {
         FocusForm {
-            nameSection
+            NameSection()
             savedSection
             recoverySection
             leaveSections
@@ -182,38 +179,6 @@ struct AccountSettings: View {
             } message: {
                 Text(recoveryMessage ?? "")
             }
-    }
-
-    private var nameSection: some View {
-        Section {
-            let isTall = typeSize.isAccessibilitySize
-            (isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))) {
-                Text("Tu nombre")
-                TextField("Cómo te llamo", text: $nameDraft)
-                    .multilineTextAlignment(isTall ? .leading : .trailing)
-                    .textContentType(.givenName)
-                    .textInputAutocapitalization(.words)
-                    .autocorrectionDisabled()
-                    .submitLabel(.done)
-                    .focused($nameFocused)
-                    .onSubmit { nameFocused = false }
-                    .accessibilityIdentifier("settings.name")
-            }
-        } footer: {
-            Text("Focus te saluda por tu nombre en la app, en los widgets y en los avisos. Déjalo vacío si prefieres que no lo use.")
-        }
-        .onAppear { nameDraft = store.personName ?? "" }
-        .onChange(of: nameFocused) { _, editing in if !editing { saveName() } }
-        .onDisappear { saveName() }
-    }
-
-    /// Guarda el nombre solo si cambió. Vacío significa «no uses mi nombre»,
-    /// que no es lo mismo que no haberlo dicho nunca.
-    private func saveName() {
-        let cleaned = PersonalGreeting.preferred(nameDraft) ?? ""
-        guard cleaned != (store.personName ?? "") else { return }
-        store.updateSettings { $0.preferredName = cleaned }
-        nameDraft = cleaned
     }
 
     private var savedSection: some View {
@@ -358,6 +323,45 @@ struct AccountSettings: View {
     }
 }
 
+/// Cómo se llama la persona. Es lo mismo en su cuenta y en cómo le habla Focus.
+struct NameSection: View {
+    @EnvironmentObject private var store: FocusDataStore
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var draft = ""
+    @FocusState private var isWriting: Bool
+
+    var body: some View {
+        Section {
+            let isTall = typeSize.isAccessibilitySize
+            (isTall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout(spacing: 12))) {
+                Text("Tu nombre")
+                TextField("Cómo te llamo", text: $draft)
+                    .multilineTextAlignment(isTall ? .leading : .trailing)
+                    .textContentType(.givenName)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.done)
+                    .focused($isWriting)
+                    .onSubmit { isWriting = false }
+                    .accessibilityIdentifier("settings.name")
+            }
+        } footer: {
+            Text("Focus te saluda por tu nombre en la app, en los widgets y en los avisos. Déjalo vacío si prefieres que no lo use.")
+        }
+        .onAppear { draft = store.personName ?? "" }
+        .onChange(of: isWriting) { _, editing in if !editing { save() } }
+        .onDisappear { save() }
+    }
+
+    /// Guarda el nombre solo si cambió. Vacío significa «no uses mi nombre», que no es lo mismo que no haberlo dicho nunca.
+    private func save() {
+        let cleaned = PersonalGreeting.preferred(draft) ?? ""
+        guard cleaned != (store.personName ?? "") else { return }
+        store.updateSettings { $0.preferredName = cleaned }
+        draft = cleaned
+    }
+}
+
 // MARK: - Cuándo te escribe
 
 /// Todo lo que Focus escribe sin que se lo pidan, junto: cuánto, en qué momentos y sobre qué.
@@ -383,7 +387,9 @@ struct WritingSettings: View {
     var body: some View {
         FocusForm {
             if status == .denied { permission }
+            day
             pace
+            if store.assistantPace != .quiet { WritingHoursSection() }
             moments
             subjects
         }
@@ -415,6 +421,32 @@ struct WritingSettings: View {
         }
     }
 
+    /// Todo lo de abajo, visto de una vez: cuánto, entre qué horas y los fines de semana.
+    private var day: some View {
+        let hours = store.settings.writingHours ?? WritingHours(), usual = store.usualWritingSpan, chosen = store.assistantPace
+        return Section {
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    TurningText(OwnClock.show(hours.told(chosen, usual: usual), certain: true))
+                        .font(.headline).foregroundStyle(Theme.Colors.textPrimary)
+                        .accessibilityIdentifier("settings.writing.told")
+                    if chosen != .quiet, let weekend = hours.toldOfWeekend(usual: usual) {
+                        Text(OwnClock.show(weekend, certain: true)).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                    if let mode = store.mode {
+                        Text("Ahora: \(mode.label(now: NovaResponder.referenceNow)). \(mode.kind == .calm ? "Mientras dure no te escribe." : "Mientras dure, una vez al día a lo más.")")
+                            .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                if chosen != .quiet {
+                    WritingDay(span: (hours.from ?? usual.open, hours.until ?? usual.close), limit: chosen.rawValue)
+                }
+            }
+            .padding(.vertical, 6)
+        }
+    }
+
     private var pace: some View {
         Section {
             ForEach(paces) { pace in
@@ -439,8 +471,8 @@ struct WritingSettings: View {
             Text("Cuánto")
         } footer: {
             Text(auth.isLoggedIn
-                 ? "Cuenta lo que te escribe sin que se lo pidas. Tus recordatorios, tus alarmas y el resumen de la mañana llegan igual."
-                 : "Sin una cuenta te llega, a lo más, un aviso al día sobre tu agenda, calculado en este iPhone. Tus recordatorios y tus alarmas llegan igual.")
+                 ? "Cuenta lo que te escribe sin que se lo pidas."
+                 : "Sin una cuenta te llega, a lo más, un aviso al día sobre tu agenda, calculado en este iPhone.")
         }
     }
 
@@ -450,7 +482,7 @@ struct WritingSettings: View {
                 get: { store.hilanteInitiativeEnabled },
                 set: { enabled in store.updateSettings { $0.hilanteInitiativeEnabled = enabled } }
             )) {
-                SettingsLabel("Al abrir la app", "Una propuesta para tu día, como agendar una tarea en un rato libre. Se calcula en este iPhone.")
+                SettingsLabel("Al abrir la app", "Una propuesta para tu día, como agendar una tarea en un rato libre")
             }
             .accessibilityIdentifier("settings.hilanteInitiative")
             Toggle(isOn: Binding(
@@ -458,7 +490,7 @@ struct WritingSettings: View {
                 set: { enabled in if enabled, !aiConsentGranted { wish = .notes } else { setDayNotes(enabled) } }
             )) {
                 SettingsLabel("Durante el día", auth.isLoggedIn
-                              ? OwnClock.show("Cómo te fue en algo, una idea para un rato libre o algo que te averiguó, entre las 10:00 y las 21:00", certain: true)
+                              ? "Te pregunta cómo te fue, te ofrece un rato para algo tuyo o te cuenta algo que averiguó"
                               : "Inicia sesión para que te escriba durante el día")
             }
             .disabled(isBusy || !auth.isLoggedIn)
@@ -467,10 +499,14 @@ struct WritingSettings: View {
                 get: { store.settings.proactiveAdviceOn },
                 set: { enabled in setAdvice(enabled) }
             )) {
-                SettingsLabel("Un aviso sobre tu día", OwnClock.show("Un rato libre para algo de hoy, o dos cosas casi juntas, entre las 9:00 y las 20:00", certain: true))
+                SettingsLabel("Un aviso sobre tu día", "Un rato libre para algo de hoy, o dos cosas casi juntas")
             }
             .disabled(isBusy)
             .accessibilityIdentifier("settings.advice")
+            NavigationLink { AlertSettings() } label: {
+                ValueRow("Resumen de la mañana", store.settings.morningSummaryOn ? OwnClock.show("a las " + WritingHours.clock(store.morningSummaryTime), certain: true) : "Apagado")
+            }
+            .accessibilityIdentifier("settings.writing.summary")
         } header: {
             Text("En qué momentos")
         } footer: {

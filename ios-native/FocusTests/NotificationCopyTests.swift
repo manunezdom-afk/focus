@@ -731,6 +731,20 @@ final class NotificationCopyTests: XCTestCase {
         XCTAssertFalse(store.canUndo)
     }
 
+    /// «Buscar a mi hermano» no es un recordatorio, pero su aviso trae el botón: al tocarlo decía «Hecho» y en Focus seguía pendiente.
+    func testTheButtonOfAnActivityFinishesItToo() {
+        let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false), now = Date()
+        let errand = FocusEvent(title: "Buscar a mi hermano", startTime: now)
+        XCTAssertNotNil(AlertCard.state(errand).done)
+        XCTAssertTrue(store.addEvent(errand))
+        WidgetBridge.mark(id: errand.id, owner: store.widgetOwner, isEvent: true, now: now, in: defaults)
+        XCTAssertEqual(store.applyWidgetCompletions(queue: defaults), 1)
+        XCTAssertEqual(store.events.first?.status, .done)
+        XCTAssertEqual(store.pendingChange?.text, "Completaste «Buscar a mi hermano»")
+        XCTAssertTrue(store.pendingChange.map { store.undoChange($0) } ?? false)
+        XCTAssertEqual(store.events.first?.status, .scheduled)
+    }
+
     /// «Listo» en el aviso de hoy cierra también el de ayer: aparecía en rojo, como si no se hubiera marcado.
     func testDoneOnARepeatedReminderClosesTheOnesBefore() {
         let store = FocusDataStore(restoreAccount: false, schedulesNotifications: false)

@@ -34,7 +34,7 @@ struct ModeView: View {
 
     private var active: FocusMode? { store.mode }
     private var isEditing: Bool { active != nil && active?.kind == kind }
-    private var mode: FocusMode? { kind.map { FocusMode(kind: $0, from: $0 == .vacation || isEditing ? from : now, until: until) } }
+    private var mode: FocusMode? { kind.map { FocusMode(kind: $0, from: from, until: until) } }
     private var chosen: [StudyPlan.Block] { kind == .exams ? plan.filter { !unwanted.contains($0.id) } : [] }
     private var wakeUps: [FocusEvent] { kind == .vacation ? mode.map { FocusMode.wakeUps(in: store.events, mode: $0, now: now) } ?? [] : [] }
     /// De aquí en adelante, sin pasar de tres meses.
@@ -115,21 +115,43 @@ struct ModeView: View {
 
     private func dates(_ kind: FocusMode.Kind) -> some View {
         Section {
-            if kind == .vacation {
-                DateRow("Desde") {
-                    DatePicker("Desde", selection: $from, in: range, displayedComponents: .date)
-                        .accessibilityIdentifier("mode.from")
-                }
-                .onChange(of: from) { _, date in if until < date { until = date } }
+            ChipFlow(spacing: 8) {
+                ForEach(FocusMode.lengths(kind, events: store.events + store.systemEvents, now: now)) { length in lengthChip(length) }
             }
+            .padding(.vertical, 4)
+            DateRow("Desde") {
+                DatePicker("Desde", selection: $from, in: range, displayedComponents: .date)
+                    .accessibilityIdentifier("mode.from")
+            }
+            .onChange(of: from) { _, date in if until < date { until = date } }
             DateRow("Hasta") {
-                DatePicker("Hasta", selection: $until, in: max(range.lowerBound, kind == .vacation ? min(from, range.upperBound) : range.lowerBound)...range.upperBound,
-                           displayedComponents: .date)
+                DatePicker("Hasta", selection: $until, in: max(range.lowerBound, min(from, range.upperBound))...range.upperBound, displayedComponents: .date)
                     .accessibilityIdentifier("mode.until")
             }
+        } header: {
+            Text("Hasta cuándo")
         } footer: {
-            Text("Ese día incluido. Después todo vuelve a como estaba.")
+            let days = mode?.days() ?? 1
+            Text(days == 1 ? "Un solo día. Después todo vuelve a como estaba." : "\(days) días, con el último incluido. Después todo vuelve a como estaba.")
         }
+    }
+
+    private func lengthChip(_ length: FocusMode.Length) -> some View {
+        let isOn = mode.map { ($0.from, $0.until) == (length.from, length.until) } ?? false
+        return Button {
+            guard let first = FocusMode.date(length.from, .current), let last = FocusMode.date(length.until, .current) else { return }
+            (from, until) = (first, last)
+            HapticManager.shared.tick()
+        } label: {
+            Text(length.name).font(.footnote.weight(.medium))
+                .foregroundStyle(isOn ? Color.white : Theme.Colors.textPrimary)
+                .padding(.horizontal, 12).padding(.vertical, 8)
+                .background(isOn ? Theme.Colors.actionFill : Theme.Colors.surfaceHigh, in: RoundedRectangle(cornerRadius: 17, style: .continuous))
+                .focusTapTarget()
+        }
+        .buttonStyle(.borderless)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+        .accessibilityIdentifier("mode.length")
     }
 
     // MARK: Estudiar
@@ -200,7 +222,7 @@ struct ModeView: View {
 
     private func changes(_ kind: FocusMode.Kind) -> some View {
         Section("Mientras dure") {
-            ForEach(Self.changes(kind, summary: store.settings.morningSummaryOn), id: \.text) { change in
+            ForEach(Self.changes(kind, summary: store.settings.morningSummaryOn, waiting: waiting, next: nextAlert), id: \.text) { change in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Image(systemName: change.symbol).font(.footnote).foregroundStyle(Theme.Colors.focusAccent).iconColumn(22).accessibilityHidden(true)
                     Text(change.text).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
@@ -209,13 +231,27 @@ struct ModeView: View {
         }
     }
 
+    /// Las tareas que van a esperar.
+    private var waiting: Int { store.tasks.filter { !$0.done }.count }
+
+    /// «Dentista», el jueves a las 10:00: lo primero que va a avisar igual, con sus propios datos.
+    private var nextAlert: String? {
+        guard let mode, let first = FocusMode.date(mode.from, .current) else { return nil }
+        let start = max(first, now), standard = store.settings.eventAlerts.offsets
+        let next = store.events.filter { event in
+            event.startTime > start && mode.covers(event.startTime) && event.status != .done && event.status != .cancelled && !event.alertOffsets(standard: standard).isEmpty
+        }.min { $0.startTime < $1.startTime }
+        return next.map { "«\($0.title)», \(FocusStarterPlanner.dayName($0.startTime, now: now, calendar: .current)) \(NotificationCopy.atClock($0.startTime))" }
+    }
+
     struct Change { let symbol: String; let text: String }
 
-    static func changes(_ kind: FocusMode.Kind, summary: Bool) -> [Change] {
-        let alerts = Change(symbol: "bell", text: "Tus recordatorios y alarmas llegan igual.")
+    static func changes(_ kind: FocusMode.Kind, summary: Bool, waiting: Int = 0, next: String? = nil) -> [Change] {
+        let alerts = Change(symbol: "bell", text: "Tus recordatorios y alarmas llegan igual." + (next.map { " Lo primero: \($0)." } ?? ""))
         switch kind {
         case .vacation:
-            return [Change(symbol: "checkmark.circle", text: "Las tareas esperan en su pestaña: no te propongo ninguna, ni metas."),
+            let tasks = waiting == 0 ? "Las tareas esperan" : waiting == 1 ? "Tu tarea espera" : "Tus \(waiting) tareas esperan"
+            return [Change(symbol: "checkmark.circle", text: "\(tasks) en su pestaña: no te propongo ninguna, ni metas."),
                     summary ? Change(symbol: "sun.max", text: OwnClock.show("El resumen de la mañana llega desde las 10:00, y solo si hay algo.", certain: true)) : nil,
                     Change(symbol: "bubble.left", text: "Te escribo una vez al día como máximo, para disfrutar tus planes."), alerts].compactMap { $0 }
         case .exams:
@@ -252,7 +288,9 @@ struct ModeView: View {
 
     private var confirmLabel: String {
         switch chosen.count {
-        case 0: return isEditing ? "Guardar" : "Empezar"
+        case 0:
+            guard !isEditing, let mode, let last = FocusMode.date(mode.until, .current) else { return isEditing ? "Guardar" : "Empezar" }
+            return "Empezar, hasta \(FocusStarterPlanner.dayName(last, now: now, calendar: .current))"
         case 1: return "\(isEditing ? "Guardar" : "Empezar") y agendar 1 rato"
         default: return "\(isEditing ? "Guardar" : "Empezar") y agendar \(chosen.count) ratos"
         }

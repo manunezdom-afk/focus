@@ -211,11 +211,15 @@ enum Goals {
         return "Así cerró tu semana. \(counts(progress)) \(end) Si algo no lo hiciste, corrígelo en Agenda › Libre › Tus metas."
     }
 
-    /// El mismo resumen como notificación, el domingo a las 19:00: con lo que habrá pasado a esa hora.
-    static func sundayTip(_ goals: [Goal], events: [FocusEvent], book: GoalBook, now: Date, calendar: Calendar = .current) -> ProactiveAdvice? {
+    /// El mismo resumen como notificación, el domingo a las 19:00 o lo más cerca que dejen las horas que eligió: con lo que habrá pasado
+    /// a esa hora.
+    static func sundayTip(_ goals: [Goal], events: [FocusEvent], book: GoalBook, now: Date, calendar: Calendar = .current,
+                          own: ((Date) -> WritingHours.Span?)? = nil) -> ProactiveAdvice? {
         let week = week(of: now, calendar)
         guard !goals.isEmpty, let sunday = calendar.date(byAdding: .day, value: 6, to: week.start),
-              let fire = calendar.date(bySettingHour: 19, minute: 0, second: 0, of: sunday), fire > now else { return nil }
+              let span = own.map({ $0(sunday) }) ?? (0, 24 * 60) else { return nil }
+        let minutes = max(min(19 * 60, span.close), span.open)
+        guard let fire = calendar.date(bySettingHour: minutes / 60 % 24, minute: minutes % 60, second: 0, of: sunday), fire > now else { return nil }
         let progress = progress(goals, events: events, book: book, now: fire, calendar: calendar)
         return ProactiveAdvice(id: ProactiveAdvice.identifierPrefix + recapID(now: now, calendar: calendar), fireDate: fire, expiresAt: week.end,
                                title: "Así va tu semana", body: counts(progress), destination: .desk, kind: .goals)

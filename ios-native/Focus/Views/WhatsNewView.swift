@@ -107,6 +107,8 @@ struct WhatsNewView: View {
                 case .feature(.reach): ReachHelpView()
                 case .feature(.alerts): AlertSettings()
                 case .feature(.apps): ConnectionsView()
+                case .feature(.hours): WritingSettings()
+                case .feature(.portrait): AboutMeView()
                 case .feature: AssistantStyleView()
                 }
             }

@@ -5188,6 +5188,8 @@ final class FocusDataStore: ObservableObject {
     private var dayNotesTask: Task<Void, Never>?
     /// Una sesión vencida se renueva al abrir la app: con ella no se insiste.
     private var dayNotesRejectedToken: String?
+    /// Cambió sus horas y lo escrito ya no calzaba: se escribe de nuevo sin esperar a mañana.
+    private var rewritesNotes = false
     @Published var novaMessages: [NovaMessage] {
         didSet {
             guard !restoringHomeReply else { return }
@@ -6209,6 +6211,9 @@ final class FocusDataStore: ObservableObject {
         var carried = settings
         carried.appearance = guest.appearance
         carried.novaPersonality = guest.novaPersonality
+        carried.replyLength = guest.replyLength
+        carried.ownStyle = guest.ownStyle
+        carried.writingHours = guest.writingHours
         carried.novaMemoryEnabled = guest.novaMemoryEnabled
         carried.showSystemCalendar = guest.showSystemCalendar
         carried.notificationsEnabled = guest.notificationsEnabled
@@ -6783,7 +6788,7 @@ final class FocusDataStore: ObservableObject {
     @discardableResult
     func applyWidgetCompletions(now: Date = Date(), queue store: UserDefaults? = nil) -> Int {
         // `store` solo lo pasan las pruebas, que usan una cola propia.
-        guard store != nil || Self.sharesWithWidgets else { return 0 }
+        guard store != nil || Self.sharesWithWidgets || schedulesNotifications else { return 0 }
         let defaults = store ?? WidgetBridge.defaults
         let queue = WidgetBridge.loadCompletions(from: defaults).map { mark in
             // El aviso de algo que se repite la nombra por su día.
@@ -6793,14 +6798,11 @@ final class FocusDataStore: ObservableObject {
             return mark
         }
         guard !queue.isEmpty else { return 0 }
-        // Solo un recordatorio propio se puede dar por hecho: lo mismo que
-        // permite el botón de Hoy.
-        let reminders = events.filter {
-            $0.isReminder == true && $0.effectiveSource == .local && $0.status != .done && $0.status != .cancelled
-        }
+        // Se puede dar por hecho lo que lleva su botón en el aviso. Lo que llegó con un enlace no está entre las actividades de Focus.
+        let doable = (events + systemEvents.filter(\.isDelivery)).filter { $0.status != .done && $0.status != .cancelled && AlertCard.canBeDone($0) }
         let plan = WidgetBridge.resolve(queue, owner: widgetOwner,
                                         pendingTaskIDs: Set(tasks.filter { !$0.done }.map(\.id)),
-                                        activeEventIDs: Set(reminders.map(\.id)), now: now)
+                                        activeEventIDs: Set(doable.map(\.id)), now: now)
         // Tal como estaban, por si el toque en el aviso o en el widget fue sin querer.
         var before: (events: [FocusEvent], tasks: [FocusTask]) = ([], [])
         if !plan.apply.isEmpty {
@@ -6809,6 +6811,10 @@ final class FocusDataStore: ObservableObject {
             let checks = plan.apply.filter { !$0.isEvent }
             guard let done = setDone(true, events: marks, tasks: checks.map(\.taskID), at: Dictionary(checks.map { ($0.taskID, $0.at) }) { first, _ in first }) else { return 0 }
             before = done
+            for delivery in doable where delivery.isDelivery && plan.apply.contains(where: { $0.isEvent && $0.taskID == delivery.id }) {
+                guard let was = mark(delivery, done: true) else { return 0 }
+                before.events += was.events
+            }
         }
         if let last = plan.apply.max(by: { $0.at < $1.at }), now.timeIntervalSince(last.at) < 600 {
             let title = before.events.first { $0.id == last.taskID }?.title ?? before.tasks.first { $0.id == last.taskID }?.title
@@ -7289,13 +7295,13 @@ final class FocusDataStore: ObservableObject {
             func fits(_ date: Date, beside extra: [Date] = []) -> Bool { ProactiveAdvice.fits(date, beside: messages + extra, limit: limit) }
             // El domingo, cómo le fue con lo que quiere lograr.
             let sunday = allowed && wantsAdvice ? [Goals.sundayTip(
-                Goals.all(in: self.aboutMe, book: self.goalBook), events: self.agendaWithWorkouts(.current), book: self.goalBook, now: Date()
+                Goals.all(in: self.aboutMe, book: self.goalBook), events: self.agendaWithWorkouts(.current), book: self.goalBook, now: Date(), own: self.ownHours
             )].compactMap { $0 }.filter { fits($0.fireDate) && self.mode(on: $0.fireDate)?.silences(.goalRecap) != true } : []
             // Los días con un modo puesto llevan solo los avisos que ese modo deja pasar.
             @MainActor func advice(_ kinds: Set<ProactiveAdvice.Kind>) -> [ProactiveAdvice] {
                 ProactiveAdvice.plan(
                     events: self.events + self.systemEvents, tasks: self.tasksWithoutPlace, kinds: kinds, standard: standard,
-                    others: summaries.map(\.fireDate) + notes.map(\.at) + sunday.map(\.fireDate), about: self.aboutMe
+                    others: summaries.map(\.fireDate) + notes.map(\.at) + sunday.map(\.fireDate), about: self.aboutMe, own: self.ownHours
                 ).filter { fits($0.fireDate, beside: sunday.map(\.fireDate)) }
             }
             var tips = allowed && wantsAdvice ? advice(self.settings.adviceKinds).filter { self.mode(on: $0.fireDate) == nil } : []
@@ -8257,15 +8263,16 @@ final class FocusDataStore: ObservableObject {
         guard dayNotesTask == nil, !isNovaTyping, NovaAIConsent.granted, let credentials = syncCredentials,
               credentials.accessToken != dayNotesRejectedToken,
               dayNotes.mayAsk(now: now, lastUserMessage: [novaMessages.last { $0.role == .user }?.timestamp, dayNotes.opinions?.last?.saidAt]
-                .compactMap { $0 }.max(), newTopic: hasNewTopic(in: dayNotes), calendar: calendar) else { return }
+                .compactMap { $0 }.max(), newTopic: hasNewTopic(in: dayNotes) || rewritesNotes, calendar: calendar) else { return }
         // De vacaciones, en pruebas o con calma escribe menos, a otra hora y sobre eso.
         let mode = mode(on: now, calendar: calendar), perDay = notesLimit(on: now, calendar: calendar)
         guard perDay > 0 else { return }
         let hours = aboutMe.hours(from: 0, to: 24 * 60)
         let moments = DayNotePlanner.moments(events: events + systemEvents, notes: dayNotes.notes, now: now, perDay: perDay, calendar: calendar,
                                              hours: mode?.hours(hours) ?? hours,
-                                             quiet: DayNotePlanner.quietParts(dayNotes.opinions ?? [], now: now, calendar: calendar))
+                                             quiet: DayNotePlanner.quietParts(dayNotes.opinions ?? [], now: now, calendar: calendar), own: ownHours)
         guard !moments.isEmpty else { return }
+        rewritesNotes = false
         let today = calendar.startOfDay(for: now)
         let around = assistantEvents.filter {
             $0.status != .cancelled && $0.startTime >= today.addingTimeInterval(-86_400) && $0.startTime < today.addingTimeInterval(8 * 86_400)
@@ -8284,7 +8291,7 @@ final class FocusDataStore: ObservableObject {
             recent: dayNotes.notes.filter { $0.status != .scheduled }.sorted { $0.at < $1.at }.suffix(14).map(\.text),
             opinions: dayNotes.opinions ?? [],
             moments: moments, perDay: perDay, name: personName,
-            personality: NovaService.Personality(rawValue: settings.novaPersonality.rawValue) ?? .focus,
+            personality: NovaService.Personality(rawValue: settings.novaPersonality.rawValue) ?? .focus, manner: manner,
             accessToken: credentials.accessToken, now: now)
         let generation = accountGeneration
         // Averiguar algo en internet toma unos 15 segundos: si la persona sale de Focus, que alcance a llegar.
@@ -8674,6 +8681,38 @@ final class FocusDataStore: ObservableObject {
     func mode(on day: Date, calendar: Calendar = .current) -> FocusMode? { modeBook.mode.flatMap { $0.covers(day, calendar: calendar) ? $0 : nil } }
 
     private func notesLimit(on day: Date, calendar: Calendar) -> Int { mode(on: day, calendar: calendar)?.notesLimit(settings.dayNotesLimit) ?? settings.dayNotesLimit }
+
+    /// Cuánto quiere que se extienda y lo que agregó con sus palabras.
+    private var manner: NovaService.Manner { .init(length: settings.replies, own: settings.ownStyle) }
+
+    /// Según su ritmo: lo que vale mientras no elija sus horas.
+    var usualWritingSpan: WritingHours.Span { aboutMe.hours(from: WritingHours.usual.open, to: WritingHours.usual.close) }
+
+    /// Entre qué horas puede escribirle ese día sin que se lo pida. Nada si eligió que ese día no.
+    func writingSpan(on day: Date, calendar: Calendar = .current) -> WritingHours.Span? {
+        guard let span = (settings.writingHours ?? WritingHours()).span(on: day, usual: usualWritingSpan, calendar: calendar) else { return nil }
+        guard let mode = mode(on: day, calendar: calendar) else { return span }
+        let limited = mode.hours(span)
+        return limited.close - limited.open >= 30 ? limited : nil
+    }
+
+    /// Solo si las eligió: sin eso, cada cosa conserva sus horas de siempre.
+    private var ownHours: ((Date) -> WritingHours.Span?)? {
+        settings.writingHours == nil ? nil : { [weak self] day in self?.writingSpan(on: day) }
+    }
+
+    /// Lo que ya estaba escrito para una hora que ahora no quiere, no llega. Al volver a abrir Focus se escribe otra vez.
+    private func keepNotesInHours(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) {
+        var book = dayNotes
+        book.notes.removeAll { note in
+            guard note.status == .scheduled, note.at > now else { return false }
+            guard let span = writingSpan(on: note.at, calendar: calendar) else { return true }
+            return !(span.open...span.close).contains(calendar.component(.hour, from: note.at) * 60 + calendar.component(.minute, from: note.at))
+        }
+        guard book.notes.count != dayNotes.notes.count else { return }
+        rewritesNotes = true
+        saveDayNotes(book)
+    }
 
     private func modeLines(now: Date = NovaResponder.referenceNow, calendar: Calendar = .current) -> [String] {
         modeBook.current(at: now, calendar: calendar).map { [$0.line(now: now, calendar: calendar)] } ?? []
@@ -11365,7 +11404,7 @@ final class FocusDataStore: ObservableObject {
                     message: trimmed, events: sentEvents,
                     tasks: sentTasks, history: history,
                     accessToken: credentials.accessToken,
-                    personality: NovaService.Personality(rawValue: self.settings.novaPersonality.rawValue) ?? .focus,
+                    personality: NovaService.Personality(rawValue: self.settings.novaPersonality.rawValue) ?? .focus, manner: self.manner,
                     surface: .novaChat, discussedEventIds: discussedIds,
                     userMemories: self.sessionLines() + self.placeLines() + self.modeLines() + Errands.lines(self.errands, now: NovaResponder.referenceNow) + (self.settings.novaMemoryEnabled
                         ? Birthdays.context(for: trimmed, in: self.birthdayBook, now: NovaResponder.referenceNow)
@@ -12951,12 +12990,14 @@ final class FocusDataStore: ObservableObject {
         HapticManager.shared.tick()
         if before.preferredName != settings.preferredName || before.liveActivityEnabled != settings.liveActivityEnabled ||
             before.leaveAlertsEnabled != settings.leaveAlertsEnabled || before.travelMode != settings.travelMode { syncWidgetSnapshot() }
+        if before.writingHours != settings.writingHours { keepNotesInHours() }
         if before.remindersEnabled != settings.remindersEnabled ||
             before.proactiveAdviceEnabled != settings.proactiveAdviceEnabled || before.adviceTopic != settings.adviceTopic ||
             // El estilo y el nombre cambian el texto de los avisos ya programados.
             before.novaPersonality != settings.novaPersonality || before.preferredName != settings.preferredName ||
             before.morningSummaryEnabled != settings.morningSummaryEnabled || before.dayNotesEnabled != settings.dayNotesEnabled ||
-            before.morningSummaryMinutes != settings.morningSummaryMinutes || before.eventAlertStyle != settings.eventAlertStyle {
+            before.morningSummaryMinutes != settings.morningSummaryMinutes || before.eventAlertStyle != settings.eventAlertStyle ||
+            before.writingHours != settings.writingHours {
             resyncAllLocalNotifications()
         }
         return true

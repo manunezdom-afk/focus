@@ -47,6 +47,24 @@ enum NovaPersonality: String, Codable, CaseIterable, Identifiable {
         }
     }
 
+    /// Lo que contestaría a «Hoy no alcancé a hacer el informe», en este tono y con ese largo: es lo que se ve al elegir.
+    func reply(_ length: ReplyLength) -> String {
+        switch (self, length) {
+        case (.focus, .short): return "Queda para mañana a las 9:00. ¿Lo agendo?"
+        case (.focus, .normal): return "Mañana tienes libre de 9:00 a 10:30. ¿Lo agendo ahí?"
+        case (.focus, .long): return "Mañana tienes libre de 9:00 a 10:30, antes de la reunión. En la tarde solo quedan ratos cortos, así que ese es el mejor momento. ¿Lo agendo ahí?"
+        case (.cercana, .short): return "No pasa nada. ¿Lo dejo para mañana a las 9:00?"
+        case (.cercana, .normal): return "No pasa nada, fue un día largo. Mañana tienes libre de 9:00 a 10:30. ¿Te lo dejo ahí?"
+        case (.cercana, .long): return "No pasa nada: hoy tuviste tres cosas seguidas y no quedó espacio. Mañana tienes libre de 9:00 a 10:30, antes de la reunión, y así llegas sin ese pendiente encima. ¿Te lo dejo ahí?"
+        case (.exigente, .short): return "Mañana a las 9:00, sin excusas. ¿Lo agendo?"
+        case (.exigente, .normal): return "Van dos días. Mañana de 9:00 a 10:30 lo terminas. ¿Lo agendo?"
+        case (.exigente, .long): return "Van dos días que lo corres. Mañana tienes libre de 9:00 a 10:30: parte por eso, antes de abrir el correo, y llegas a la reunión con el informe listo. En la tarde ya no hay un hueco así. ¿Lo agendo?"
+        case (.estrategica, .short): return "Mañana a las 9:00: va primero. ¿Lo agendo?"
+        case (.estrategica, .normal): return "Va primero: la reunión depende de eso. Mañana tienes libre de 9:00 a 10:30. ¿Lo agendo ahí?"
+        case (.estrategica, .long): return "De lo que te queda, es lo que más pesa: la reunión depende de eso y los correos pueden esperar. Mañana tienes libre de 9:00 a 10:30; en la tarde solo quedan ratos cortos. ¿Lo agendo ahí y dejo los correos para después?"
+        }
+    }
+
     /// Lo mismo, dicho en cada tono: así se elige oyendo y no por el nombre.
     var example: String {
         switch self {
@@ -55,6 +73,62 @@ enum NovaPersonality: String, Codable, CaseIterable, Identifiable {
         case .exigente: return "Van dos días sin estudiar. Hoy a las 18:00, sin excusas. ¿Lo agendo?"
         case .estrategica: return "Estudia hoy a las 18:00: mañana tienes la tarde llena."
         }
+    }
+}
+
+/// Cuánto se extiende al contestar.
+enum ReplyLength: String, Codable, CaseIterable, Identifiable {
+    case short, normal, long
+
+    var id: String { rawValue }
+
+    /// Uno que esta versión no conoce no puede borrar el resto de los ajustes.
+    init(from decoder: Decoder) throws {
+        self = Self(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .normal
+    }
+
+    var label: String {
+        switch self {
+        case .short: return "Breve"
+        case .normal: return "Normal"
+        case .long: return "Con detalle"
+        }
+    }
+}
+
+/// Lo que la persona agregó con sus palabras sobre cómo le hablan. Las ideas se tocan para sumarlas o quitarlas.
+enum OwnStyle {
+    /// Lo mismo que lee el servidor (`OWN_STYLE_LIMIT`).
+    static let limit = 120
+    static let noEmoji = "Sin emojis", someEmoji = "Con un emoji a veces", formal = "Trátame de usted", informal = "Trátame de tú"
+    static let ideas = ["Con humor", "Sin signos de exclamación", "Primero lo importante", someEmoji]
+    private static let opposites = [[noEmoji, someEmoji], [formal, informal]]
+
+    static func has(_ idea: String, in text: String) -> Bool { text.range(of: idea, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+
+    /// La suma, y quita la que decía lo contrario. Nada, si ya no cabe.
+    static func adding(_ idea: String, to text: String) -> String? {
+        let other = opposites.first { $0.contains(idea) }?.first { $0 != idea }
+        let before = other.map { has($0, in: text) ? toggling($0, in: text) : text } ?? text
+        guard !has(idea, in: before) else { return before }
+        let after = toggling(idea, in: before)
+        return has(idea, in: after) ? after : nil
+    }
+
+    /// La suma al final, o la quita con la coma que la separaba. Si ya no cabe, queda como estaba.
+    static func toggling(_ idea: String, in text: String) -> String {
+        guard has(idea, in: text) else {
+            let before = clean(text), added = before.isEmpty ? idea : before + ", " + idea.prefix(1).lowercased() + idea.dropFirst()
+            return added.count <= limit ? added : text
+        }
+        let left = text.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .map { $0.replacingOccurrences(of: idea, with: "", options: [.caseInsensitive, .diacriticInsensitive]).trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }.joined(separator: ", ")
+        return left.prefix(1).uppercased() + left.dropFirst()
+    }
+
+    static func clean(_ text: String) -> String {
+        String(text.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: ","))).prefix(limit))
     }
 }
 
@@ -156,6 +230,11 @@ struct AppSettings: Codable, Hashable {
     var adviceKinds: Set<ProactiveAdvice.Kind> { (adviceTopic ?? .all).kinds }
     var appearance: AppearancePreference
     var novaPersonality: NovaPersonality
+    /// Cuánto se extiende al contestar. nil: normal.
+    var replyLength: ReplyLength?
+    var replies: ReplyLength { replyLength ?? .normal }
+    /// Cómo más quiere que le hablen, con sus palabras: «sin signos de exclamación». nil o vacío: nada más.
+    var ownStyle: String?
     var novaMemoryEnabled: Bool
     var novaVoiceEnabled: Bool
     var plan: PlanName
@@ -202,6 +281,8 @@ struct AppSettings: Codable, Hashable {
     /// Cuántos mensajes al día, como máximo. nil: tres.
     var dayNotesPerDay: Int?
     var dayNotesLimit: Int { min(max(dayNotesPerDay ?? 3, DayNotePlanner.perDayRange.lowerBound), DayNotePlanner.perDayRange.upperBound) }
+    /// Entre qué horas puede escribirle. nil: según su ritmo, todos los días igual.
+    var writingHours: WritingHours?
 
     var morningSummaryOn: Bool { morningSummaryEnabled != false }
 

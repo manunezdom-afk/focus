@@ -36,6 +36,9 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .manner: MannerScene(isActive: isActive, isTouched: touched, onTouch: touch)
+        case .hours: HoursScene(isActive: isActive, isTouched: touched, onTouch: touch)
+        case .portrait: PortraitScene(isActive: isActive, onTouch: touch)
         case .alerts: AlertsScene(isActive: isActive, onTouch: touch)
         case .apps: AppsScene(isActive: isActive, onTouch: touch)
         case .rest: RestScene(isActive: isActive, onTouch: touch)
@@ -3683,6 +3686,241 @@ private struct GoalScene: View {
         .accessibilityAddTraits(isOn ? [.isButton, .isSelected] : .isButton)
         .accessibilityIdentifier("scene.slot")
     }
+}
+
+// MARK: - A tu manera
+
+/// Lo que se escribe, en los ejemplos de la conversación.
+private struct SaidBubble: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let text: String?
+
+    var body: some View {
+        ZStack(alignment: .trailing) {
+            if let text {
+                Text(OwnClock.show(text, certain: true))
+                    .font(.subheadline.weight(.medium)).foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.75)
+                    .padding(.horizontal, 16).frame(height: 42)
+                    .background(Theme.Colors.actionGradient, in: Capsule())
+                    .id(text).transition(.page(from: reduceMotion ? .identity : .offset(y: 14)))
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 42, maxHeight: 42, alignment: .trailing)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Se pide escribiendo, y la misma respuesta cambia: más corta, más exigente, con detalle. Las respuestas son las de «Cómo te habla».
+private struct MannerScene: View {
+    private enum Ask: CaseIterable {
+        case short, tough, long
+
+        var name: String { self == .short ? "Más corto" : self == .tough ? "Más exigente" : "Más detalle" }
+        var said: String { self == .short ? "Respóndeme más corto" : self == .tough ? "Sé más exigente" : "Quiero respuestas más largas" }
+        var reply: String { self == .short ? NovaPersonality.cercana.reply(.short) : self == .tough ? NovaPersonality.exigente.reply(.normal) : NovaPersonality.cercana.reply(.long) }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let isTouched: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var asked: Ask?
+
+    var body: some View {
+        let reply = OwnClock.show(asked?.reply ?? NovaPersonality.cercana.reply(.normal), certain: true)
+        VStack(spacing: 14) {
+            SaidBubble(text: asked?.said)
+            HStack(alignment: .top, spacing: 12) {
+                FocusOrbits(size: 24).accessibilityHidden(true)
+                Turning(reply) {
+                    Text(reply).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .padding(16)
+            .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(reply)
+            .accessibilityIdentifier("scene.manner.reply")
+            // La más larga cabe aquí: lo de abajo no se mueve al cambiar.
+            .frame(height: 152, alignment: .top)
+            .arrives(isHere, reduceMotion: reduceMotion)
+            HStack(spacing: 8) {
+                ForEach(Ask.allCases, id: \.self) { ask in
+                    SceneChoice(name: ask.name, isOn: asked == ask) {
+                        onTouch()
+                        choose(asked == ask ? nil : ask)
+                    }
+                    .accessibilityIdentifier("scene.manner")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 320)
+        .task(id: isActive && !isTouched) {
+            guard isActive else { return }
+            isHere = true
+            guard !isTouched, asked == nil else { return }
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : 1.9))
+            guard !Task.isCancelled else { return }
+            choose(.short)
+        }
+    }
+
+    private func choose(_ ask: Ask?) { withAnimation(reduceMotion ? nil : .spring(response: 0.46, dampingFraction: 0.86)) { asked = ask } }
+}
+
+// MARK: - A tus horas
+
+/// El día y los ratos en que escribe, como en «Cuándo te escribe»: el tramo se corre con lo que se pide.
+private struct HoursScene: View {
+    private enum Ask: CaseIterable {
+        case early, evening, weekend
+
+        var name: String { self == .early ? "Hasta las 6" : self == .evening ? "En la tarde" : "Lun a vie" }
+        var said: String { self == .early ? "No me escribas después de las 6" : self == .evening ? "Escríbeme entre las 3 y las 8" : "No me escribas los fines de semana" }
+        var hours: WritingHours {
+            switch self {
+            case .early: return WritingHours(until: 18 * 60)
+            case .evening: return WritingHours(from: 15 * 60, until: 20 * 60)
+            case .weekend: return WritingHours(weekend: .never)
+            }
+        }
+    }
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let isTouched: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var asked: Ask?
+
+    var body: some View {
+        let hours = asked?.hours ?? WritingHours(), usual = WritingHours.usual
+        let told = OwnClock.show(hours.said(.three), certain: true), weekend = hours.toldOfWeekend(isFocus: true) ?? "Sábado y domingo, igual."
+        VStack(spacing: 14) {
+            SaidBubble(text: asked?.said)
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    TurningText(told).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                        .lineLimit(2, reservesSpace: true)
+                    TurningText(weekend).font(.footnote).foregroundStyle(Theme.Colors.textSecondary)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                WritingDay(span: (hours.from ?? usual.open, hours.until ?? usual.close), limit: 3)
+            }
+            .padding(16)
+            .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(told + " " + weekend)
+            .accessibilityIdentifier("scene.hours.day")
+            .arrives(isHere, reduceMotion: reduceMotion)
+            HStack(spacing: 8) {
+                ForEach(Ask.allCases, id: \.self) { ask in
+                    SceneChoice(name: ask.name, isOn: asked == ask) {
+                        onTouch()
+                        choose(asked == ask ? nil : ask)
+                    }
+                    .accessibilityIdentifier("scene.hours")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 320)
+        .task(id: isActive && !isTouched) {
+            guard isActive else { return }
+            isHere = true
+            guard !isTouched, asked == nil else { return }
+            try? await Task.sleep(for: .seconds(reduceMotion ? 0 : 1.9))
+            guard !Task.isCancelled else { return }
+            choose(.early)
+        }
+    }
+
+    private func choose(_ ask: Ask?) { withAnimation(reduceMotion ? nil : .spring(response: 0.5, dampingFraction: 0.86)) { asked = ask } }
+}
+
+// MARK: - Lo que sabe
+
+/// Los datos caen de a uno y Focus los cuenta de corrido, con lo mismo que usa «Lo que sabe de ti». Tocar uno lo saca o lo devuelve.
+private struct PortraitScene: View {
+    private static let facts: [(name: String, key: String, value: String)] = [
+        ("Estudio", "ocupacion_estudio", "Estudias"), ("Vivo en Valdivia", "lugar_ciudad", "Vives en Valdivia"), ("Fran, mi hermana", "gente_fran", "Fran es tu hermana"),
+        ("Leer", "gustos_leer", "Te gusta leer"), ("Cocinar", "gustos_cocinar", "Te gusta cocinar"),
+    ]
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let isActive: Bool
+    let onTouch: () -> Void
+    @State private var isHere = false
+    @State private var known: Set<Int> = []
+    @State private var turn = 0
+
+    private var portrait: String {
+        AboutMe(Self.facts.enumerated().filter { known.contains($0.offset) }.map { index, fact in
+            NovaMemory(category: .preference, key: fact.key, value: fact.value, source: "example", createdAt: Date(timeIntervalSince1970: Double(index)), updatedAt: Date(timeIntervalSince1970: Double(index)))
+        }).portrait ?? "Todavía no te conozco. Cuéntame algo."
+    }
+
+    var body: some View {
+        VStack(spacing: 18) {
+            HStack(alignment: .top, spacing: 12) {
+                FocusOrbits(size: 24).accessibilityHidden(true)
+                Turning(portrait) {
+                    Text(portrait).font(.callout.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary).lineSpacing(3)
+                        .lineLimit(4, reservesSpace: true)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
+            }
+            .padding(16)
+            .background(Theme.Colors.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(portrait)
+            .accessibilityIdentifier("scene.portrait.told")
+            .arrives(isHere, reduceMotion: reduceMotion)
+            ChipFlow(spacing: 8) {
+                ForEach(Array(Self.facts.enumerated()), id: \.offset) { index, fact in
+                    let isOn = known.contains(index)
+                    Button {
+                        onTouch()
+                        turn += 1
+                        change { if isOn { known.remove(index) } else { known.insert(index) } }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: isOn ? "checkmark" : "plus").font(.caption2.weight(.semibold))
+                            Text(fact.name).font(.footnote.weight(.semibold)).lineLimit(1)
+                        }
+                        .foregroundStyle(isOn ? Theme.Colors.focusAccent : Theme.Colors.textSecondary)
+                        .padding(.horizontal, 13).frame(height: 38)
+                        .background(Capsule().fill(isOn ? Theme.Colors.focusAccent.opacity(0.13) : Theme.Colors.surface.opacity(0.6)))
+                        .overlay { Capsule().strokeBorder(Theme.Colors.focusAccent.opacity(isOn ? 0.45 : 0), lineWidth: 1) }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(fact.name)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                    .accessibilityIdentifier("scene.portrait")
+                }
+            }
+            .arrives(isHere, 1, reduceMotion: reduceMotion)
+        }
+        .frame(maxWidth: 320)
+        .task(id: isActive) {
+            guard isActive, !isHere else { return }
+            isHere = true
+            let mine = turn
+            for index in Self.facts.indices {
+                try? await Task.sleep(for: .seconds(reduceMotion ? 0 : index == 0 ? 0.9 : 1.1))
+                // Si alguien tocó mientras tanto, sigue la persona.
+                guard !Task.isCancelled, turn == mine else { return }
+                change { known.insert(index) }
+            }
+        }
+    }
+
+    private func change(_ edit: () -> Void) { withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.3), edit) }
 }
 
 // MARK: - Cómo habla

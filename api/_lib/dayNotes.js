@@ -9,7 +9,7 @@ import { boundNovaInput, novaInputUpperBound, paidAICallsEnabled, sanitizeNovaRe
 import { claimsDone, validCivilDate } from './novaContract.js'
 import { missingTopics } from './knowMe.js'
 import { dayModeRule } from './modeAsk.js'
-import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
+import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, mannerNote, normalizeNovaPersonality } from './personality.js'
 import { countryName, countryOf, datesContext, seasonOf, specialDates } from './specialDates.js'
 import { leaksInstructions } from './novaPlanGuards.js'
 import { weatherContext } from './weather.js'
@@ -100,7 +100,8 @@ ${findings.some(item => !item.topic) ? `- hallazgo: el mejor HECHO de investigac
 
 CÓMO
 - Una o dos frases, máximo 200 caracteres. Español neutral con «tú», sin voseo ni modismos. Cálido y directo; sin saludos repetidos, sin emojis, sin signos de más. Una sola pregunta para ofrecer algo. Al hablar de ti no uses palabras con género («atento», «atenta»), ni al hablar de ella si no lo sabes.${normalizeNovaPersonality(body.novaPersonality) === DEFAULT_NOVA_PERSONALITY ? '' : `
-- ${buildPersonalityBlock(body.novaPersonality)}`}
+- ${buildPersonalityBlock(body.novaPersonality)}`}${mannerNote(body, { isDayNote: true }) && `
+-${mannerNote(body, { isDayNote: true })}`}
 - Cada mensaje nace de algo específico de loQueSabes, conversacion, agenda o tareas (salvo «conocer»). Si serviría igual para cualquier persona, descártalo.
 - No recuerdes compromisos ni resumas la agenda o las tareas: de eso ya se encargan otros avisos.
 - Hasta ${body.perDay} por día, de tipos DISTINTOS y sobre temas distintos. Antes de dejar uno, piensa qué contestaría o decidiría ella al leerlo: si la respuesta es «nada» o «eso ya lo sé», descártalo. Mejor un día sin mensajes que uno de relleno: si no hay nada bueno que decir en un momento, déjalo sin usar.

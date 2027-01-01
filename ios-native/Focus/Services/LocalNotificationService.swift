@@ -142,7 +142,8 @@ enum FocusAlerts {
 
     static func category(for payload: AlertPayload) -> String {
         if payload.isAlarm { return alarmCategory }
-        let base = payload.kind == .task ? taskCategory : payload.isReminder ? reminderCategory : eventCategory
+        // «Buscar a mi hermano» también se marca desde el aviso, salvo que lo que haga falta ahí sea cómo llegar.
+        let base = payload.kind == .task ? taskCategory : payload.isReminder || payload.canBeDone && !payload.isAway ? reminderCategory : eventCategory
         if let reach = Reach.of(payload.title) { return reachCategory(base, reach.way) }
         return base == eventCategory && payload.isAway ? awayCategory : base
     }
@@ -168,11 +169,11 @@ enum FocusAlerts {
         let note = event.reminderOffsets?.firstIndex(of: offset).flatMap { event.reminderNote(at: $0) }
         let place = event.placeLabel
         return AlertPayload(
-            kind: .event, id: event.id, owner: owner, title: event.title, moment: event.startTime,
+            kind: .event, id: event.id, owner: owner, title: event.title, moment: event.startTime, end: event.knownEnd,
             section: event.section, isReminder: event.isReminder == true, style: style,
             name: PersonalGreeting.preferred(name), note: note?.isEmpty == false ? note : nil,
             location: place?.isEmpty == false ? place : nil, isAlarm: event.alarm == true,
-            isAway: event.link?.service == nil && place.map(LeaveTime.isOnTheMap) == true
+            isAway: event.link?.service == nil && place.map(LeaveTime.isOnTheMap) == true, canBeDone: AlertCard.canBeDone(event)
         )
     }
 

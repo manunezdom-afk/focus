@@ -196,6 +196,17 @@ enum DayNotePlanner {
     /// Tres ratos del día, en minutos: media mañana, tarde y noche.
     static let windows = [(from: 10 * 60 + 15, to: 12 * 60 + 40), (from: 15 * 60 + 30, to: 18 * 60 + 20), (from: 20 * 60, to: 21 * 60)]
     static let spacing: TimeInterval = 90 * 60
+
+    /// Con sus propias horas, los tres ratos se reparten dentro de ellas: quien eligió de 7:00 a 10:00 se quedaba sin ninguno.
+    static func windows(within span: WritingHours.Span) -> [(from: Int, to: Int)] {
+        let usual = windows.map { (from: max($0.from, span.open), to: min($0.to, span.close)) }.filter { $0.to - $0.from >= 30 }
+        guard usual.count < windows.count else { return usual }
+        let length = span.close - span.open, apart = Int(spacing / 60)
+        guard length > 0 else { return [] }
+        let parts = min(windows.count, max(1, length / apart)), part = length / parts
+        // Entre uno y otro queda aire, para que no salgan pegados.
+        return (0..<parts).map { (from: span.open + $0 * part, to: span.open + ($0 + 1) * part - (parts > 1 ? min(60, part / 3) : 0)) }
+    }
     /// Después de la última actividad se espera un poco antes de preguntar.
     static let afterEvent: TimeInterval = 15 * 60
     static let retention: TimeInterval = 14 * 86_400
@@ -239,15 +250,16 @@ enum DayNotePlanner {
         var isFirst = false
     }
 
-    /// Hoy y mañana, para que mañana llegue algo aunque la persona no abra Focus.
+    /// Hoy y mañana, para que mañana llegue algo aunque la persona no abra Focus. `own`: las horas que eligió para cada día, si eligió;
+    /// nada es un día sin mensajes.
     static func moments(events: [FocusEvent], notes: [DayNote], now: Date, perDay: Int, calendar: Calendar,
-                        hours: (open: Int, close: Int) = (0, 24 * 60), quiet: [Part] = []) -> [Moment] {
+                        hours usual: (open: Int, close: Int) = (0, 24 * 60), quiet: [Part] = [], own: ((Date) -> WritingHours.Span?)? = nil) -> [Moment] {
         let active = events.filter { $0.status != .cancelled }
         var found: [(at: Date, after: UUID?)] = [], first: Date?
         for offset in 0...1 {
             guard let day = calendar.date(byAdding: .day, value: offset, to: calendar.startOfDay(for: now)) else { continue }
             let already = notes.filter { $0.status != .scheduled && calendar.isDate($0.at, inSameDayAs: day) }
-            guard already.count < perDay else { continue }
+            guard already.count < perDay, let hours = own.map({ $0(day) }) ?? usual else { continue }
             func open(_ at: Date) -> Bool {
                 at.timeIntervalSince(now) >= 10 * 60 && isFree(at, events: active)
                     && (hours.open...hours.close).contains(minutes(at, calendar))
@@ -257,11 +269,12 @@ enum DayNotePlanner {
             // El primer mensaje llega al rato de activarlos, para saber cómo son.
             if offset == 0, notes.allSatisfy({ $0.status == .scheduled }) {
                 let soon = now.addingTimeInterval(3 * 60), minutes = Self.minutes(soon, calendar)
-                if (9 * 60...21 * 60 + 30).contains(minutes), isFree(soon, events: active) { found.append((soon, nil)); first = soon }
+                let awake = own == nil ? 9 * 60...21 * 60 + 30 : hours.open...hours.close
+                if awake.contains(minutes), isFree(soon, events: active) { found.append((soon, nil)); first = soon }
             }
-            for window in windows {
+            for window in own == nil ? windows : windows(within: hours) {
                 // No siempre a la misma hora, pero sin azar: se puede probar.
-                let jitter = (calendar.component(.day, from: day) * 7 + window.from) % 5 * 10
+                let jitter = min((calendar.component(.day, from: day) * 7 + window.from) % 5 * 10, max(0, window.to - window.from))
                 let slot = stride(from: window.from + jitter, through: window.to, by: 10).lazy
                     .compactMap { calendar.date(bySettingHour: $0 / 60, minute: $0 % 60, second: 0, of: day) }.first(where: open)
                 if let slot { found.append((slot, nil)) }
@@ -272,7 +285,7 @@ enum DayNotePlanner {
                 guard event.isReminder != true, event.effectiveSource == .local, !isRoutine(event, in: active),
                       DayMoment(event.title, end: event.knownEnd)?.isJustAnHour != true else { return nil }
                 let end = event.lastsUntil
-                guard calendar.isDate(end, inSameDayAs: day), (9 * 60 + 30...20 * 60 + 45).contains(minutes(end, calendar)) else { return nil }
+                guard calendar.isDate(end, inSameDayAs: day), own != nil || (9 * 60 + 30...20 * 60 + 45).contains(minutes(end, calendar)) else { return nil }
                 let at = end.addingTimeInterval(afterEvent)
                 return open(at) ? (at, event.id) : nil
             }.sorted { $0.at < $1.at }

@@ -29,13 +29,14 @@ final class AlertCardTests: XCTestCase {
 
     // MARK: Qué trae la tarjeta
 
+    private func event(_ title: String, end: Date? = nil, reminder: Bool = false) -> FocusEvent {
+        var event = FocusEvent(title: title, startTime: at(20), endTime: end, section: .personal)
+        event.isReminder = reminder
+        return event
+    }
+
     /// Lo que pasa solo cuenta cuánto queda. Lo que hace la persona se marca.
     func testOnlyWhatThePersonDoesHasAButton() {
-        func event(_ title: String, end: Date? = nil, reminder: Bool = false) -> FocusEvent {
-            var event = FocusEvent(title: title, startTime: at(20), endTime: end, section: .personal)
-            event.isReminder = reminder
-            return event
-        }
         XCTAssertNil(AlertCard.state(event("Dentista", end: at(21))).done)
         XCTAssertNil(AlertCard.state(event("Clase de historia", end: at(21))).done)
         XCTAssertEqual(AlertCard.state(event("Regar las plantas", reminder: true)).done, "Ya las regué")
@@ -47,14 +48,47 @@ final class AlertCardTests: XCTestCase {
 
     // MARK: Los que dibuja el iPhone
 
-    private func payload(_ title: String, _ moment: Date, kind: AlertPayload.Kind = .event, section: EventSection = .personal, isReminder: Bool = false) -> AlertPayload {
-        AlertPayload(kind: kind, id: UUID(), owner: "qa", title: title, moment: moment, section: section, isReminder: isReminder)
+    private func payload(_ title: String, _ moment: Date, end: Date? = nil, kind: AlertPayload.Kind = .event, section: EventSection = .personal, isReminder: Bool = false) -> AlertPayload {
+        AlertPayload(kind: kind, id: UUID(), owner: "qa", title: title, moment: moment, end: end, section: section, isReminder: isReminder)
+    }
+
+    /// Con Focus abierto, un aviso del iPhone se ve como la tarjeta: con su botón, si es algo que hace la persona, y hasta qué hora dura.
+    func testWithFocusOpenItSaysTheSameAsTheCard() throws {
+        let errand = event("Buscar a mi hermano"), lesson = event("Clase de historia", end: at(21)), plants = event("Regar las plantas", reminder: true)
+        for event in [errand, lesson, plants] {
+            let request = FocusAlerts.eventRequest(for: event, at: event.startTime, owner: "qa", style: .focus, name: nil)
+            let shown = try XCTUnwrap(LocalNotificationService.card(for: request.content.userInfo, deliveredAt: event.startTime))
+            let card = AlertCard.state(event)
+            XCTAssertEqual(shown.state.done, card.done, event.title)
+            XCTAssertEqual(shown.state.now.start, card.now.start, event.title)
+            XCTAssertEqual(shown.state.now.end, card.now.end, event.title)
+        }
+        XCTAssertEqual(AlertCard.state(errand).done, "Listo")
+        // El que dibuja el iPhone también se puede marcar. Si queda en otra parte, ahí hace más falta cómo llegar.
+        func category(_ event: FocusEvent) -> String { FocusAlerts.eventRequest(for: event, at: event.startTime, owner: "qa", style: .focus, name: nil).content.categoryIdentifier }
+        XCTAssertEqual([category(errand), category(lesson), category(plants)], [FocusAlerts.reminderCategory, FocusAlerts.eventCategory, FocusAlerts.reminderCategory])
+        var far = errand
+        far.location = "Clínica del Parque"
+        XCTAssertEqual(category(far), FocusAlerts.awayCategory)
+        // Lo del calendario del iPhone se marca allá.
+        var theirs = errand
+        theirs.source = .apple
+        XCTAssertNil(AlertCard.state(theirs).done)
+    }
+
+    /// El que se repite todos los días lleva los datos del día en que se puso: también la hora en que termina pasa a ser la de hoy.
+    func testADailyOneEndsToday() throws {
+        var info = payload("Yoga", at(19), end: at(20)).userInfo
+        (info[SeriesDay.key], info[SeriesDay.leadKey]) = (UUID().uuidString, 0)
+        let later = at(19).addingTimeInterval(5 * 86_400), today = try XCTUnwrap(AlertPayload(userInfo: SeriesDay.current(info, deliveredAt: later)))
+        XCTAssertEqual(today.moment, later)
+        XCTAssertEqual(today.end, later.addingTimeInterval(3600))
     }
 
     func testAnAlertCarriesItsDrawingInTheChosenColour() throws {
         let hour = DayActivityText.clock(at(20))
         let before = AlertPicture.look(for: payload("Dentista", at(20)), firingAt: at(19, 50), palette: .rose)
-        XCTAssertEqual([before.title, before.detail, before.hour, before.palette.rawValue], ["Dentista", "Hoy", hour, "rose"])
+        XCTAssertEqual([before.symbol, before.detail, before.hour, before.palette.rawValue], [ActivityArt.dentist.symbol, "Hoy", hour, "rose"])
         XCTAssertEqual(AlertPicture.look(for: payload("Dentista", at(20)), firingAt: at(20)).detail, "Ahora")
         // De un día para otro se dice el día. «En 10 min» no: se puede leer mucho después.
         XCTAssertEqual(AlertPicture.look(for: payload("Vuelo", at(1).addingTimeInterval(86_400)), firingAt: at(23)).detail, "Mañana")
@@ -67,14 +101,14 @@ final class AlertCardTests: XCTestCase {
             XCTAssertEqual(AlertPicture.Look(stored: look.stored), look)
             XCTAssertEqual(AlertPicture.image(look)?.size, AlertPicture.size)
         }
-        XCTAssertNil(AlertPicture.Look(stored: "morado\nstar\nDentista\nHoy\n8"), "Un color que ya no existe no dibuja nada")
+        XCTAssertNil(AlertPicture.Look(stored: "morado\nstar\nHoy\n8"), "Un color que ya no existe no dibuja nada")
     }
 
     /// Con otro color se vuelven a poner los que esperan; con el mismo, no se toca ninguno.
     func testChangingTheColourRefreshesWhatIsWaiting() throws {
         let content = FocusAlerts.content(for: payload("Dentista", at(20)), firingAt: at(19, 50))
         let stored = try XCTUnwrap(content.userInfo[AlertPicture.key] as? String)
-        XCTAssertEqual(AlertPicture.Look(stored: stored)?.title, "Dentista")
+        XCTAssertEqual(AlertPicture.Look(stored: stored)?.symbol, ActivityArt.dentist.symbol)
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: 60, repeats: false)
         let request = UNNotificationRequest(identifier: "a", content: content, trigger: trigger)
         let drawn = AlertPicture.adding(to: request)

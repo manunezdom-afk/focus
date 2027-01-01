@@ -562,6 +562,39 @@ final class NewsUITests: FocusUITestCase {
         shot("Salud, conectada desde Novedades")
     }
 
+    /// Tu manera, tus horas y lo que sabe de ti: se pide y cambia ahí mismo. «Probar» lleva a la página de cada uno.
+    func testTheFocusAndYouExamples() {
+        launch(["--whats-new=140", "--whats-new-until=141"])
+        func tells(_ id: String, _ text: String) {
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label BEGINSWITH %@", text), object: element(id))
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, text + "\n" + app.debugDescription)
+            Thread.sleep(forTimeInterval: 0.8)
+        }
+        XCTAssertTrue(element("news.manner").waitForExistence(timeout: 30), app.debugDescription)
+        for (index, text) in [(0, "No pasa nada. ¿Lo dejo"), (1, "Van dos días"), (2, "No pasa nada: hoy tuviste tres")] {
+            if index != 0 { option("scene.manner", index).tap() }
+            tells("scene.manner.reply", text)
+            XCTAssertTrue(option("scene.manner", index).isSelected)
+            shot("A tu manera: \(index + 1)")
+        }
+        turnNews(to: "scene.hours.day", in: app)
+        // Con el reloj de 24 horas o con el de 12, como lo tenga el iPhone.
+        for (index, ends, other) in [(0, "18:00", "6:00"), (1, "20:00", "8:00"), (2, "Sábado y domingo no te escribo.", "no te escribo")] {
+            if index != 0 { option("scene.hours", index).tap() }
+            let told = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR label CONTAINS %@", ends, other), object: element("scene.hours.day"))
+            XCTAssertEqual(XCTWaiter.wait(for: [told], timeout: 20), .completed, ends + "\n" + app.debugDescription)
+            Thread.sleep(forTimeInterval: 0.8)
+            shot("A tus horas: \(index + 1)")
+        }
+        turnNews(to: "scene.portrait.told", in: app)
+        tells("scene.portrait.told", "Estudias. Vives en Valdivia. Fran es tu hermana. Te gusta leer y cocinar.")
+        shot("Lo que sabe de ti")
+        option("scene.portrait", 1).tap()
+        tells("scene.portrait.told", "Estudias. Fran es tu hermana.")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Lo que sabe de ti"].waitForExistence(timeout: 20), app.debugDescription)
+    }
+
     /// Se pide escribiendo y llegan los pasos de esa app; tocar otra muestra los suyos. «Probar» lleva a todas.
     func testTheAppsExample() {
         launch(["--whats-new=138", "--whats-new-until=139", "--health-preview=usual"])

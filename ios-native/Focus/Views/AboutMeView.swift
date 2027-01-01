@@ -10,8 +10,10 @@ struct AboutMeView: View {
 
     @State private var asking: Asking?
     @State private var editing: NovaMemory?
-    @State private var adding = false
     @State private var draft = ""
+    /// Lo que se está contando, en la misma página.
+    @State private var more = ""
+    @FocusState private var isTelling: Bool
     @State private var problem: String?
     @State private var showClearAll = false
 
@@ -26,6 +28,7 @@ struct AboutMeView: View {
         let about = about
         FocusList {
             summary(about)
+            uses(about)
             Section {
                 if !isInSettings {
                     NavigationLink { AssistantStyleView() } label: {
@@ -73,8 +76,21 @@ struct AboutMeView: View {
                 }
             }
             Section {
-                Button { draft = ""; adding = true } label: { Label("Contarle otra cosa", systemImage: "plus") }
+                TextField("Por ejemplo: tengo un perro", text: $more, axis: .vertical)
+                    .lineLimit(1...4)
+                    .submitLabel(.done)
+                    .focused($isTelling)
+                    .onChange(of: more) { _, text in
+                        guard text.contains("\n") else { return }
+                        more = text.replacingOccurrences(of: "\n", with: " ")
+                        tell()
+                    }
                     .accessibilityIdentifier("about.add")
+                if !more.trimmingCharacters(in: .whitespaces).isEmpty {
+                    Button("Guardar") { tell() }.accessibilityIdentifier("about.add.save")
+                }
+            } header: {
+                Text("Contarle otra cosa")
             } footer: {
                 Text("Esto se guarda en este iPhone: no se copia a tu cuenta, y se pierde si borras la app. La IA lo usa para responderte, menos lo que diga «Solo en este iPhone».")
             }
@@ -100,11 +116,6 @@ struct AboutMeView: View {
             Button("Borrar", role: .destructive) { self.memory.delete(id: memory.id) }
             Button("Cancelar", role: .cancel) {}
         }
-        .alert("Contarle algo", isPresented: $adding) {
-            TextField("Por ejemplo: tengo un perro", text: $draft)
-            Button("Guardar") { save { try memory.addFact(draft) } }
-            Button("Cancelar", role: .cancel) {}
-        } message: { Text("Dilo con tus palabras. Focus lo tendrá en cuenta.") }
         .alert("¿Borrar todo lo que Focus sabe de ti?", isPresented: $showClearAll) {
             Button("Cancelar", role: .cancel) {}
             Button("Borrar todo", role: .destructive) { memory.clearAll(); HapticManager.shared.warning() }
@@ -116,16 +127,29 @@ struct AboutMeView: View {
 
     private func summary(_ about: AboutMe) -> some View {
         Section {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(about.summary + ".")
-                    .font(.headline).foregroundStyle(Theme.Colors.textPrimary)
-                    .accessibilityIdentifier("about.summary")
-                ProgressView(value: Double(about.answered), total: Double(AboutMe.topicCount))
-                    .tint(Theme.Colors.focusAccent).accessibilityHidden(true)
-                Text(store.settings.novaMemoryEnabled
-                     ? "Mientras más sabe de ti, más calza lo que te propone. Contesta aquí o cuéntaselo conversando."
-                     : "La memoria está apagada: Focus no usa nada de esto.")
-                    .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+            VStack(alignment: .leading, spacing: 14) {
+                if let portrait = about.portrait {
+                    HStack(alignment: .top, spacing: 10) {
+                        FocusOrbits(size: 22).accessibilityHidden(true)
+                        Text(portrait.ownClock)
+                            .font(.body).foregroundStyle(Theme.Colors.textPrimary).lineSpacing(3)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityIdentifier("about.portrait")
+                    }
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(about.summary)
+                        .font(about.portrait == nil ? .headline : .footnote).foregroundStyle(about.portrait == nil ? Theme.Colors.textPrimary : Theme.Colors.textSecondary)
+                        .accessibilityIdentifier("about.summary")
+                    ProgressView(value: Double(about.answered), total: Double(AboutMe.topicCount))
+                        .tint(Theme.Colors.focusAccent).accessibilityHidden(true)
+                }
+                if !store.settings.novaMemoryEnabled || about.portrait == nil {
+                    Text(store.settings.novaMemoryEnabled
+                         ? "Mientras más sabe de ti, más calza lo que te propone. Contesta aquí o cuéntaselo conversando."
+                         : "La memoria está apagada: Focus no usa nada de esto.")
+                        .font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                }
                 Button(!store.settings.novaMemoryEnabled ? "Encender la memoria" : about.missing.isEmpty ? "Repasar mis respuestas" : about.isEmpty ? "Empezar" : "Contestar lo que falta") {
                     if store.settings.novaMemoryEnabled { asking = Asking() } else { store.updateSettings { $0.novaMemoryEnabled = true } }
                 }
@@ -135,6 +159,32 @@ struct AboutMeView: View {
             .fixedSize(horizontal: false, vertical: true)
             .padding(.vertical, 6)
         }
+    }
+
+    /// Para qué le sirve: lo que Focus ya hace distinto con eso.
+    @ViewBuilder private func uses(_ about: AboutMe) -> some View {
+        let effects = about.effects
+        if store.settings.novaMemoryEnabled, !effects.isEmpty {
+            Section("Con eso, Focus") {
+                ForEach(effects.prefix(4), id: \.self) { effect in
+                    Label {
+                        Text(effect.ownClock).font(.subheadline).foregroundStyle(Theme.Colors.textPrimary)
+                    } icon: {
+                        Image(systemName: "checkmark").font(.footnote.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityIdentifier("about.uses")
+        }
+    }
+
+    private func tell() {
+        let text = more.trimmingCharacters(in: .whitespacesAndNewlines)
+        isTelling = false
+        guard !text.isEmpty else { return }
+        do { try memory.addFact(text); more = ""; HapticManager.shared.success() }
+        catch { problem = NovaMemoryStore.AnswerProblem.message(error) }
     }
 
     /// Sin nada que contar va solo el nombre: con la letra grande el número pasa abajo, y vacío dejaba un renglón en blanco.
@@ -148,9 +198,8 @@ struct AboutMeView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(memory.category == .courseAlias ? "\(memory.key) → \(memory.value)" : memory.value.ownClock)
                         .foregroundStyle(Theme.Colors.textPrimary).multilineTextAlignment(.leading)
-                    if NovaMemoryPrivacy.isSensitive(key: memory.key, value: memory.value) {
-                        Text("Solo en este iPhone").font(.caption).foregroundStyle(Theme.Colors.textSecondary)
-                    }
+                    let notes = [NovaMemoryPrivacy.isSensitive(key: memory.key, value: memory.value) ? "Solo en este iPhone" : nil, AboutMe.learnt(memory)].compactMap { $0 }
+                    if !notes.isEmpty { Text(notes.joined(separator: " · ")).font(.caption).foregroundStyle(Theme.Colors.textSecondary) }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)

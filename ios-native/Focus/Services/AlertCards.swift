@@ -180,7 +180,7 @@ enum AlertCards {
         }
         let content = UNMutableNotificationContent()
         (content.title, content.body, content.sound) = (title, text, .default)
-        AlertPicture.mark(content, AlertPicture.Look(symbol: ActivityArt.of(title, kind: EventSection.reminder.rawValue).symbol, title: title, detail: "Ahora", hour: DayActivityText.clock(at)))
+        AlertPicture.mark(content, AlertPicture.Look(symbol: ActivityArt.of(title, kind: EventSection.reminder.rawValue).symbol, detail: "Ahora", hour: DayActivityText.clock(at)))
         let request = UNNotificationRequest(identifier: sampleID, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false))
         try? await UNUserNotificationCenter.current().add(AlertPicture.adding(to: request))
     }

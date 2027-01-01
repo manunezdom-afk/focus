@@ -140,6 +140,32 @@ final class KnowMeTests: XCTestCase {
         }
     }
 
+    /// Lo que ya se le habla en segunda persona se cuenta de corrido; lo que escribió con sus palabras se lee abajo, tal cual.
+    func testItTellsWhatItKnowsInAFewLines() {
+        XCTAssertNil(AboutMe([]).portrait)
+        XCTAssertEqual(AboutMe([
+            fact("gustos_leer", "Te gusta leer"), fact("lugar_ciudad", "Vives en Valdivia"), fact("ocupacion_estudio", "Estudias"), fact("ocupacion_trabajo", "Trabajas"),
+            fact("gente_fran", "Fran es tu hermana", .personAlias), fact("gustos_cocinar", "Te gusta cocinar"), fact("gustos_viajar", "Te gusta viajar"),
+        ]).portrait, "Estudias y trabajas. Vives en Valdivia. Fran es tu hermana. Te gusta leer, cocinar y viajar.")
+        XCTAssertEqual(AboutMe([fact("gente_fran", "Fran es tu hermana", .personAlias), fact("gente_leo", "Leo es tu hermano", .personAlias)]).portrait, "Fran es tu hermana y Leo es tu hermano.")
+        XCTAssertNil(AboutMe([fact("ocupacion", "Clases de 10 a 13", .academicContext), fact("gustos", "Tengo un perro")]).portrait, "Sus propias palabras no se reescriben")
+        // Lo que se guarda solo en el iPhone no va en el resumen de arriba.
+        let delicate = fact("gustos", "Te gusta ir a terapia los lunes")
+        XCTAssertEqual(NovaMemoryPrivacy.isSensitive(key: delicate.key, value: delicate.value), true)
+        XCTAssertNil(AboutMe([delicate]).portrait)
+    }
+
+    func testWhatItLearntThisWeekSaysWhen() {
+        let now = Date()
+        func told(_ daysAgo: Int, source: String = "llm_openai") -> String? {
+            AboutMe.learnt(fact("gustos_leer", "Te gusta leer", source: source, at: Calendar.current.date(byAdding: .day, value: -daysAgo, to: now)!), now: now)
+        }
+        XCTAssertEqual([told(0), told(1)], ["Lo anotó hoy", "Lo anotó ayer"])
+        XCTAssertEqual(told(3)?.hasPrefix("Lo anotó el "), true)
+        XCTAssertNil(told(8))
+        XCTAssertNil(told(0, source: NovaMemory.answerSource), "Lo que la persona contestó ya sabe que lo dijo")
+    }
+
     func testANameFromTheAgendaIsNotSomeoneItKnows() throws {
         memory.upsert(fact("ana", "Ana", .personAlias, source: "inferred_event"))
         var about = AboutMe(memory.activeMemories)

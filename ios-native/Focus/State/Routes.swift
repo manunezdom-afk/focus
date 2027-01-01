@@ -60,6 +60,7 @@ extension FocusDataStore {
         case .page(let page):
             doorAsked = door
             return said(opening: page)
+        case .wish(let wish): return take(wish)
         }
     }
 
@@ -78,6 +79,8 @@ extension FocusDataStore {
         case .routes: return "No hay nada que conectar: tocas el lugar de una actividad y se abre el camino. Ahí eliges con qué app."
         case .reach: return "No hay nada que conectar: en algo como «Llamar a Ana» tocas el teléfono y eliges cómo. Te dejo los pasos."
         case .connections: return "Ahí están las apps con que trabajo, cada una con sus pasos."
+        case .style: return "Ahora te hablo con el tono «\(settings.novaPersonality.displayName)». Ahí lo cambias, y ves cómo queda antes de salir."
+        case .writing: return toldOfWriting + " Ahí lo cambias."
         default:
             guard let app = page.connector else { return "Te abro «\(page.title)»." }
             let isOn = app == .calendar ? showsPhoneCalendar : ConnectionsStore.shared.isConnected(app)

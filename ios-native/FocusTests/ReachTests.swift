@@ -122,6 +122,7 @@ final class ReachTests: XCTestCase {
         case .reach(let reach)?: return show(reach)
         case .route(let place, let app)?: return "ir \(place)" + (app.map { " [\($0)]" } ?? "")
         case .page(let page)?: return page.rawValue
+        case .wish(let wish)?: return "\(wish)"
         }
     }
 

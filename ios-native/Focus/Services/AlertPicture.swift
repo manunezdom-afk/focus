@@ -1,48 +1,45 @@
 import UIKit
 import UserNotifications
 
-/// La tarjeta de Focus dentro de un aviso que dibuja el iPhone: ahí no se puede cambiar la letra ni el fondo, pero sí llevar un dibujo.
-/// Cerrado se ve el ícono de lo que es, en el color que la persona eligió; al mantenerlo apretado, la tarjeta entera.
+/// El dibujo de los avisos que dibuja el iPhone: ahí no se puede cambiar la letra ni el fondo, pero sí llevar una imagen. Cerrado, el
+/// iPhone muestra solo su centro: el ícono de lo que es, en el color que la persona eligió. Al mantenerlo apretado, la banda entera.
 enum AlertPicture {
     /// Va junto a los datos del aviso: con otro color o con otro texto, el que espera se vuelve a poner.
     static let key = "look"
 
     struct Look: Equatable {
         var symbol: String
-        var title: String
-        /// «Hoy», «Vence hoy», «Ahora».
-        var detail: String
-        /// La hora, a la derecha y en su color. Nada, si no tiene.
+        /// A la izquierda: «Hoy», «Vence hoy», «Ahora». Nada, si no tiene hora.
+        var detail = ""
+        /// A la derecha y en su color.
         var hour = ""
         var palette: FocusPalette = .saved
 
-        var stored: String { [palette.rawValue, symbol, title, detail, hour].map { $0.replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\n") }
+        var stored: String { [palette.rawValue, symbol, detail, hour].map { $0.replacingOccurrences(of: "\n", with: " ") }.joined(separator: "\n") }
 
-        init(symbol: String, title: String, detail: String, hour: String = "", palette: FocusPalette = .saved) {
-            (self.symbol, self.title, self.detail, self.hour, self.palette) = (symbol, title, detail, hour, palette)
+        init(symbol: String, detail: String = "", hour: String = "", palette: FocusPalette = .saved) {
+            (self.symbol, self.detail, self.hour, self.palette) = (symbol, detail, hour, palette)
         }
 
         init?(stored: String) {
             let parts = stored.components(separatedBy: "\n")
-            guard parts.count == 5, let palette = FocusPalette(rawValue: parts[0]) else { return nil }
-            self.init(symbol: parts[1], title: parts[2], detail: parts[3], hour: parts[4], palette: palette)
+            guard parts.count == 4, let palette = FocusPalette(rawValue: parts[0]) else { return nil }
+            self.init(symbol: parts[1], detail: parts[2], hour: parts[3], palette: palette)
         }
     }
 
     /// Lo que se ve de una actividad o de una tarea a la hora en que suena. La hora no envejece: «En 10 min» sí, si el aviso se lee después.
     static func look(for payload: AlertPayload, firingAt fireDate: Date, palette: FocusPalette = .saved, calendar: Calendar = .current) -> Look {
-        if let arrival = payload.arrival { return Look(symbol: "mappin.and.ellipse", title: payload.title, detail: arrival, palette: palette) }
+        if payload.arrival != nil { return Look(symbol: "mappin.and.ellipse", palette: palette) }
         let isTask = payload.kind == .task, kind = isTask || payload.isReminder ? EventSection.reminder : payload.section
         let when = fireDate < payload.moment ? DayActivityText.day(payload.moment, from: fireDate, calendar) : "Ahora"
-        return Look(symbol: payload.isAlarm ? "alarm" : ActivityArt.of(payload.title, kind: kind.rawValue).symbol, title: payload.title,
+        return Look(symbol: payload.isAlarm ? "alarm" : ActivityArt.of(payload.title, kind: kind.rawValue).symbol,
                     detail: isTask ? "Vence " + when.lowercased() : when, hour: DayActivityText.clock(payload.moment), palette: palette)
     }
 
     /// Se anota en el aviso; el dibujo se hace al ponerlo en la cola.
     static func mark(_ content: UNMutableNotificationContent, _ look: Look) { content.userInfo[key] = look.stored }
-    static func mark(_ content: UNMutableNotificationContent, symbol: String) {
-        mark(content, Look(symbol: symbol, title: content.title, detail: content.body))
-    }
+    static func mark(_ content: UNMutableNotificationContent, symbol: String) { mark(content, Look(symbol: symbol)) }
 
     /// El mismo aviso con su dibujo. Si no se pudo dibujar, llega igual, sin él.
     static func adding(to request: UNNotificationRequest) -> UNNotificationRequest {
@@ -53,12 +50,13 @@ enum AlertPicture {
     }
 
     private static func attachment(_ look: Look) -> UNNotificationAttachment? {
-        guard let data = image(look)?.pngData() else { return nil }
+        guard let data = image(look)?.jpegData(compressionQuality: 0.9) else { return nil }
         // El iPhone se lleva el archivo: cada aviso necesita el suyo.
-        let file = FileManager.default.temporaryDirectory.appendingPathComponent("aviso-\(UUID().uuidString).png")
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("aviso-\(UUID().uuidString).jpg")
         do {
             try data.write(to: file)
-            return try UNNotificationAttachment(identifier: "look", url: file, options: [UNNotificationAttachmentOptionsThumbnailClippingRectKey: thumbnail.dictionaryRepresentation])
+            // Sin decirle qué recortar: al pedírselo, iOS 17 mostraba un pedazo borroso. El centro lo toma solo.
+            return try UNNotificationAttachment(identifier: "look", url: file)
         } catch {
             try? FileManager.default.removeItem(at: file)
             return nil
@@ -68,34 +66,30 @@ enum AlertPicture {
     // MARK: El dibujo
 
     static let size = CGSize(width: 1080, height: 276)
-    private static let circle = CGRect(x: 54, y: 66, width: 144, height: 144)
-    /// Cerrado, el aviso muestra solo el centro del círculo: el ícono sobre su color.
-    static let thumbnail: CGRect = {
-        let side = circle.width * 0.7, inner = CGRect(x: circle.midX - side / 2, y: circle.midY - side / 2, width: side, height: side)
-        return CGRect(x: inner.minX / size.width, y: inner.minY / size.height, width: inner.width / size.width, height: inner.height / size.height)
-    }()
 
     /// Siempre oscura, con el color claro encima: se lee igual sobre un aviso claro y sobre uno oscuro.
     static func image(_ look: Look) -> UIImage? {
-        let tones = look.palette.tones, accent = FocusPalette.rgb(tones.accent.dark)
-        guard let mark = (look.symbol == ActivityArt.dentist.symbol ? tooth(62) : UIImage(systemName: look.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 60, weight: .medium)))?
+        let tones = look.palette.tones, accent = FocusPalette.rgb(tones.accent.dark), dark = FocusPalette.rgb(0x15171D), tint = FocusPalette.rgb(tones.tint.dark)
+        guard let mark = (look.symbol == ActivityArt.dentist.symbol ? tooth(104) : UIImage(systemName: look.symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 104, weight: .medium)))?
             .withTintColor(accent, renderingMode: .alwaysOriginal) else { return nil }
         let format = UIGraphicsImageRendererFormat()
         (format.scale, format.opaque) = (1, true)
         return UIGraphicsImageRenderer(size: size, format: format).image { context in
-            FocusPalette.rgb(0x15171D).setFill()
+            dark.setFill()
             context.fill(CGRect(origin: .zero, size: size))
-            FocusPalette.rgb(tones.tint.dark).setFill()
-            UIBezierPath(ovalIn: circle).fill()
-            let shrink = min(1, 76 / max(mark.size.width, mark.size.height)), side = CGSize(width: mark.size.width * shrink, height: mark.size.height * shrink)
-            mark.draw(in: CGRect(x: circle.midX - side.width / 2, y: circle.midY - side.height / 2, width: side.width, height: side.height))
+            // El color nace en el centro y se va apagando hacia los lados.
+            let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            let fading = [1, 0.96, 0.84, 0.62, 0.36, 0.14, 0].map { tint.withAlphaComponent($0).cgColor }
+            if let glow = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: fading as CFArray, locations: nil) {
+                context.cgContext.drawRadialGradient(glow, startCenter: middle, startRadius: 0, endCenter: middle, endRadius: 460, options: [])
+            }
+            let shrink = min(1, 132 / max(mark.size.width, mark.size.height)), side = CGSize(width: mark.size.width * shrink, height: mark.size.height * shrink)
+            mark.draw(in: CGRect(x: middle.x - side.width / 2, y: middle.y - side.height / 2, width: side.width, height: side.height))
 
-            let hour = text(look.hour, .systemFont(ofSize: 48, weight: .semibold), accent), hourWidth = look.hour.isEmpty ? 0 : ceil(hour.size().width) + 36
-            let left = circle.maxX + 42, width = size.width - left - 54 - hourWidth
-            let title = text(look.title, .systemFont(ofSize: 48, weight: .semibold), .white), detail = text(look.detail, .systemFont(ofSize: 40), UIColor(white: 1, alpha: 0.62))
-            title.draw(with: CGRect(x: left, y: 78, width: width, height: 60), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-            detail.draw(with: CGRect(x: left, y: 146, width: width, height: 52), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
-            hour.draw(at: CGPoint(x: size.width - 54 - hourWidth + 36, y: (size.height - hour.size().height) / 2))
+            let detail = text(look.detail, .systemFont(ofSize: 46, weight: .medium), UIColor(white: 1, alpha: 0.72)), hour = text(look.hour, .systemFont(ofSize: 50, weight: .semibold), accent)
+            let edge: CGFloat = 60, room = middle.x - 66 - 36 - edge, height = ceil(detail.size().height)
+            detail.draw(with: CGRect(x: edge, y: middle.y - height / 2, width: room, height: height), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], context: nil)
+            hour.draw(at: CGPoint(x: size.width - edge - hour.size().width, y: middle.y - hour.size().height / 2))
         }
     }
 

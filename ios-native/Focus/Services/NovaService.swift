@@ -174,6 +174,18 @@ enum NovaService {
         }
     }
 
+    /// Cómo quiere que le contesten, además del tono: cuánto y lo que agregó con sus palabras. Sin nada elegido no viaja.
+    struct Manner: Equatable {
+        let length: String?
+        let own: String?
+
+        init(length: ReplyLength = .normal, own: String? = nil) {
+            self.length = length == .normal ? nil : length.rawValue
+            let said = own?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            self.own = said.isEmpty ? nil : said
+        }
+    }
+
     struct Request {
         let message: String
         let events: [FocusEvent]
@@ -181,6 +193,7 @@ enum NovaService {
         let history: [HistoryEntry]
         var accessToken: String
         let personality: Personality
+        var manner = Manner()
         let surface: Surface
         let discussedEventIds: [UUID]
         let userMemories: [String]
@@ -221,7 +234,7 @@ enum NovaService {
     static func send(_ request: Request) async throws -> Result {
         try await send(message: request.message, events: request.events, tasks: request.tasks,
                        history: request.history, accessToken: request.accessToken,
-                       personality: request.personality, surface: request.surface,
+                       personality: request.personality, manner: request.manner, surface: request.surface,
                        discussedEventIds: request.discussedEventIds, userMemories: request.userMemories,
                        requestID: request.requestID, pendingProposal: request.pendingProposal, pendingReview: request.pendingReview,
                        connected: request.connected, past: request.past, canLocate: request.canLocate, repeats: request.repeats,
@@ -251,6 +264,7 @@ enum NovaService {
         history: [HistoryEntry],
         accessToken: String,
         personality: Personality = .focus,
+        manner: Manner = Manner(),
         surface: Surface = .inlineMiDia,
         timezone: TimeZone = .current,
         now: Date = Date(),
@@ -292,7 +306,7 @@ enum NovaService {
 
         let payload = BackendRequestPayload(
             message: trimmed,
-            novaPersonality: personality.rawValue,
+            novaPersonality: personality.rawValue, replyLength: manner.length, ownStyle: manner.own,
             mode: surface.rawValue,
             events: events.map { event in BackendEventDTO(local: event, rule: event.seriesID.flatMap { id in repeats.first { $0.id == id } }) },
             tasks: tasks.map { BackendTaskDTO(local: $0) },
@@ -460,6 +474,7 @@ enum NovaService {
         let perDay: Int
         let name: String?
         let personality: Personality
+        var manner = Manner()
         let accessToken: String
         let now: Date
     }
@@ -477,7 +492,7 @@ enum NovaService {
             let mode = "day-notes"
             /// Esta app muestra el enlace a la página: Focus puede investigar en internet antes de escribir.
             let sources = true
-            let clientNow: Int, clientTimezone: String, novaPersonality: String, name: String?, perDay: Int
+            let clientNow: Int, clientTimezone: String, novaPersonality: String, replyLength: String?, ownStyle: String?, name: String?, perDay: Int
             let events: [BackendEventDTO], tasks: [BackendTaskDTO], history: [BackendHistoryEntry]
             let userMemories: [String], recent: [String], opinions: [Opinion]?, moments: [Moment]
         }
@@ -490,7 +505,7 @@ enum NovaService {
         func text(_ date: Date, _ format: String) -> String { clock.dateFormat = format; return clock.string(from: date) }
         let payload = Payload(
             clientNow: Int(input.now.timeIntervalSince1970 * 1000), clientTimezone: timezone.identifier,
-            novaPersonality: input.personality.rawValue, name: input.name, perDay: input.perDay,
+            novaPersonality: input.personality.rawValue, replyLength: input.manner.length, ownStyle: input.manner.own, name: input.name, perDay: input.perDay,
             events: input.events.map { BackendEventDTO(local: $0) }, tasks: input.tasks.map { BackendTaskDTO(local: $0) },
             history: input.history.map { BackendHistoryEntry($0) }, userMemories: input.userMemories, recent: input.recent,
             opinions: input.opinions.isEmpty ? nil : input.opinions.suffix(12).map { Opinion(text: $0.text, liked: $0.liked, reason: $0.reason?.rawValue) },
@@ -875,6 +890,9 @@ enum NovaServiceError: Error, LocalizedError {
 private struct BackendRequestPayload: Encodable {
     let message: String
     let novaPersonality: String
+    /// «short» o «long», y lo que agregó con sus palabras sobre cómo le hablan. Es estilo: no cambia lo que se hace.
+    let replyLength: String?
+    let ownStyle: String?
     let mode: String
     let events: [BackendEventDTO]
     let tasks: [BackendTaskDTO]
@@ -928,6 +946,8 @@ private struct BackendRequestPayload: Encodable {
     enum CodingKeys: String, CodingKey {
         case message
         case novaPersonality
+        case replyLength
+        case ownStyle
         case mode
         case events
         case tasks

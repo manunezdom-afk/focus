@@ -16,6 +16,8 @@ const CAN = /\b(?:se pued[ea]n?|puedo|podria|es posible|hay (?:alguna |una )?(?:
 /** Pregunta qué es, por qué, quién, cuánto o qué versión: solo para las líneas que lo contestan. */
 const WHAT = /\b(?:que (?:es|son|significan?|quiere decir|version|cambio|(?:hay|trae|tiene|viene) (?:de )?nuevo)|cuanto (?:cuesta|vale|sale)|cuant[oa]s (?:mensajes|preguntas|cosas)|(?:es|eres) grat\w+|hay que pagar|se paga|(?:tienes?|hay) (?:un |algun )?limites?|(?:se )?pierd[eo]n?|para que (?:es|son|sirven?)|por que|quien(?:es)?|alguien|es segur[oa]|cuando (?:me )?(?:vas a avisar|avisas))\b|^\W*porque\b/
 
+/** Desde la 141, además de cuánto, a qué horas; y lo cambia con solo escribirlo. */
+const HOURS = 'Cuánto y a qué horas le escribes sin que te hable: Ajustes › «Cuándo te escribe». «Cuánto» va desde «Solo cuando le hablo» hasta «Hasta tres al día»; en «A qué horas» elige «Desde», «Hasta» y qué pasa los «Fines de semana»; más abajo se apagan «Durante el día» y «Un aviso sobre tu día». También basta con que lo escriba solo, tal cual: «No me escribas después de las 9», «No me escribas los fines de semana». Los recordatorios y las alarmas llegan siempre a su hora. Ya no le mandas consejos: le preguntas algo, le ofreces ayuda o le cuentas un hecho que averiguaste. No es lo mismo que contestar más corto'
 /** El segundo interruptor cambió de nombre en la 119: Focus ya no da consejos cuando escribe primero. */
 const WRITES = daily => `Cuánto le escribes sin que te hable: Ajustes › «Cuándo te escribe» › «Cuánto», desde «Solo cuando le hablo» hasta «Hasta tres al día»; ahí también se apagan «Durante el día» y «${daily}». Ya no le mandas consejos: le preguntas algo, le ofreces ayuda o le cuentas un hecho que averiguaste. No es lo mismo que contestar más corto`
 
@@ -57,11 +59,13 @@ const LINES = [
   [/\balarmas?\b|\bdespert\w*|\bdespiert\w*|\bsuene\b/,
     'Alarma, que suena aunque el iPhone esté en silencio (desde iOS 26): tocar la actividad › «Aviso» › «Que suene como alarma», o pedírtela: «despiértame a las 7»'],
   [/\bmensajes?\b|\bescrib(?:as|es|a|an|ir|irme)\b|\bmolest\w*|\bconsejos?\b|\bpropuestas?\b|\bsugerencias?\b|\bhables? tanto\b/,
-    WRITES('Un aviso sobre tu día'), { what: true, since: 119, before: WRITES('Un consejo al día') }],
+    HOURS, { what: true, since: 141, before: { since: 119, line: WRITES('Un aviso sobre tu día'), before: WRITES('Un consejo al día') } }],
   [/\bacept\w*\b.*\b(?:propon\w*|propuestas?|ofrec\w*|sugier\w*|sugerencias?)\b|\bte digo que si\b|\bboton\b.*\bhazlo\b|\b(?:hazlo|ofrec\w*|propon\w*|propus\w*)\b.*\bboton\b/,
     'Lo que le ofreces en un mensaje se acepta con «Sí, hazlo»: en Hoy, en la conversación, en la pestaña Focus o en el mismo aviso. Contestarte «sí» es igual. Si la hora ya pasó, el botón no está: que te lo pida y le propones otra',
     { what: true, since: 120, before: 'Lo que le ofreces en un mensaje se acepta contestándote «sí» en la conversación' }],
-  [/\btono\b|\bcomo (?:me )?(?:hablas|respondes)\b|\b(?:hables|respondas|contestes)\b|\bmas (?:cercan|seri|formal|direct|carinos|firme)\w*/, 'Cómo hablas: Ajustes › «Cómo te habla»: «Directo», «Cercano», «Exigente» o «Estratégico»'],
+  [/\btono\b|\bcomo (?:me )?(?:hablas|respondes)\b|\b(?:hables|respondas|contestes)\b|\bmas (?:cercan|seri|formal|direct|carinos|firme|cort|brev)\w*|\brespuestas?\b.*\b(?:larg|cort|brev)\w*|\bemojis?\b|\bexclamacion\w*/,
+    'Cómo hablas: Ajustes › «Cómo te habla». Ahí elige el tono («Directo», «Cercano», «Exigente» o «Estratégico»), cuánto te extiendes («Breve», «Normal» o «Con detalle») y agrega lo que quiera con sus palabras en «Algo más sobre cómo te habla». También basta con que lo escriba solo, tal cual: «Respóndeme más corto», «Sé más exigente», «Sin emojis»',
+    { since: 141, before: 'Cómo hablas: Ajustes › «Cómo te habla»: «Directo», «Cercano», «Exigente» o «Estratégico»' }],
   [/\bcolou?r(?:es)?\b|\bicono\b|\bapariencia\b|\bmorad[oa]\b/, 'Color de la app y su ícono: Ajustes › «Color e ícono»'],
   [/\b(?:oscur|noctur)\w*|\bmodo (?:clar|noche|dia)\w*|\bfondo (?:blanc|negr|clar)\w*|\btema (?:clar|oscur|de la app)\w*/, 'Claro u oscuro: Ajustes › «Tema»'],
   [/\bwidgets?\b|\bpantalla (?:de inicio|principal)\b/,
@@ -82,7 +86,9 @@ const LINES = [
   [/\bcalendarios?\b|\bgoogle\b|\boutlook\b|\bicloud\b|\bexchange\b|\bteams\b|\bsincroni\w*|\bcompart\w*/,
     'Para ver aquí lo de su calendario: Ajustes › «Conexiones» › «Tu calendario»; Google y Outlook aparecen si esa cuenta está en el Calendario del iPhone. Para que lo que anota en Focus quede en otro calendario (el del trabajo, uno compartido): ahí mismo, «Copiar en», y se elige cuál. Se copian sus actividades, no sus tareas; lo que cambie en Focus cambia allá, y no al revés',
     { since: 115, before: 'Para ver aquí lo de su calendario: Ajustes › «Conexiones» › «Tu calendario»; Google y Outlook aparecen si esa cuenta está en el Calendario del iPhone. Copiar lo de Focus en otro calendario viene en la próxima actualización de la app' }],
-  [/\bsabes? (?:de|sobre) mi\b|\brecuerdas\b|\bmemorias?\b|\bconoc(?:es|er|erme|ido)\b/, 'Lo que sabes de la persona: Ajustes › «Lo que sabe de ti»; ahí lo corrige, lo borra o te cuenta más'],
+  [/\bsabes? (?:de|sobre) mi\b|\brecuerdas\b|\bmemorias?\b|\bconoc(?:es|er|erme|ido)\b/,
+    'Lo que sabes de la persona: Ajustes › «Lo que sabe de ti». Arriba lo lee de corrido, y abajo, en «Con eso, Focus», para qué te sirve; toca cualquier dato para corregirlo o borrarlo, y en «Contarle otra cosa» agrega lo que quiera',
+    { since: 141, before: 'Lo que sabes de la persona: Ajustes › «Lo que sabe de ti»; ahí lo corrige, lo borra o te cuenta más' }],
   [/\bmetas?\b|\bobjetivos?\b/, 'Metas (hacer algo varias veces por semana): Agenda › «Libre», o Ajustes › «Lo que sabe de ti» › «Tus metas»'],
   [/\btemas? (?:que|de)\b|\bseguir a (?:mi|un)\b|\bequipo\b/, 'Temas que sigues en internet (su equipo, un artista): Ajustes › «Cuándo te escribe» › «Temas que sigues»'],
   // «¿Te conectas con Waze?», «¿cómo llego a la clínica?». Llegar a fin de mes o a un acuerdo no es un viaje.
@@ -122,7 +128,9 @@ const LINES = [
   [/\bdict\w*|\bmicrofono\b|\bpor voz\b|\bfotos?\b|\bcamara\b|\bimagen(?:es)?\b/, 'En la barra de abajo: el micrófono para dictarte, y la cámara para que leas una foto de un horario, una invitación o una lista'],
   [/\btemporizador\w*|\btimers?\b|\bcuenta (?:regresiva|atras)\b/, 'Temporizador: pedírtelo («pon un temporizador de 10 minutos»); al cumplirse suena como una alarma, también con el iPhone en silencio desde iOS 26', { what: true }],
   [/\bconcentr\w*|\bsesion(?:es)? de foco\b|\bpomodoro\b|\btemporizador\b|\bcronometro\b/, 'Un rato para concentrarse, con reloj: Hoy › «+» › «Sesión de foco»'],
-  [/\bvacacion\w*|\bmodo (?:pruebas|examen\w*|calma|vacaciones)\b|\b(?:los|unos|esos|que) modos\b/, 'Modos, para que escribas distinto por unos días: Ajustes › «Vacaciones, pruebas o calma»', { what: true }],
+  [/\bvacacion\w*|\bmodo (?:pruebas|examen\w*|calma|vacaciones)\b|\b(?:los|unos|esos|que) modos\b/,
+    'Modos, para que escribas distinto por unos días: Ajustes › «Vacaciones, pruebas o calma». Elige cuál y hasta cuándo, con un toque («El fin de semana», «Una semana») o con su fecha; termina solo. También te lo puede pedir: «estoy de vacaciones hasta el domingo»',
+    { what: true, since: 141, before: 'Modos, para que escribas distinto por unos días: Ajustes › «Vacaciones, pruebas o calma»' }],
   [/\bprivacidad\b|\bprivad[oa]\b|\bmis datos\b|\binteligencia artificial\b|\bes segur[oa]\b|\b(?:quien(?:es)?|alguien|otros|otras personas) (?:mas )?(?:pued\w* (?:ver|leer|mirar|saber|entrar)|ven?|leen?|miran?)\b/,
     'Lo que te escribe va a OpenAI para que puedas responder, con lo que haga falta de su agenda. La conversación y lo que sabes de la persona se guardan en su iPhone; con una cuenta, su agenda y sus tareas quedan además en ella. Nadie más que use Focus lo ve. Se apaga, y se lee completo, en Ajustes › «Privacidad»', { what: true }],
   [/\bsin (?:internet|conexion|datos|senal|wifi|red)\b|\bmodo avion\b|\boffline\b/, 'Sin internet se puede ver, anotar y cambiar todo a mano, y los avisos llegan igual; para contestar, tú necesitas internet'],

@@ -243,6 +243,60 @@ struct AboutMe {
         return answered == 0 ? "Todavía no te conoce" : "Te conoce en \(answered) de \(Self.topicCount) temas"
     }
 
+    // MARK: - Contado de corrido
+
+    /// «Estudias y trabajas. Vives en La Serena. Te gusta leer, cocinar y viajar.» Solo lo que ya está dicho en segunda persona: lo
+    /// que alguien escribió con sus palabras se lee abajo, tal cual. Lo que se guarda solo en el iPhone tampoco va.
+    var portrait: String? {
+        let order: [AboutTopic] = [.ocupacion, .lugar, .gente, .metas, .energia, .gustos, .cuesta, .libre]
+        let lines = order.compactMap { topic -> String? in
+            let told = (known[topic] ?? []).filter { !NovaMemoryPrivacy.isSensitive(key: $0.key, value: $0.value) }
+                .map { $0.value.trimmingCharacters(in: CharacterSet(charactersIn: ". ")) }.filter(Self.speaksToThem)
+            return Self.joined(Array(told.suffix(3)))
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
+    /// «Vives en…», «Te gusta…», «Fran es tu hermana». «Clases de 10 a 13» y «Tengo un perro», no.
+    private static func speaksToThem(_ value: String) -> Bool {
+        guard value.count <= 90, !value.contains(where: ".:;\n".contains), value != "No necesitas dejar libre ningún momento fijo" else { return false }
+        if isSomeone(value) { return true }
+        let first = fold(value).split(separator: " ").first.map(String.init) ?? ""
+        return ["te", "tu", "tus", "estudias", "trabajas", "vives", "quieres", "rindes", "prefieres", "tienes", "manejas", "eres", "estas", "haces", "cuidas", "sueles", "entrenas"].contains(first)
+    }
+
+    /// «Fran es tu hermana»: empieza con un nombre, que conserva su mayúscula.
+    private static func isSomeone(_ value: String) -> Bool { value.range(of: #"^\p{Lu}[\p{L} ]{1,40} es tu \p{L}"#, options: .regularExpression) != nil }
+
+    /// «Te gusta leer», «Te gusta cocinar» → «Te gusta leer y cocinar.» Lo que se repite al partir se dice una vez.
+    static func joined(_ lines: [String]) -> String? {
+        guard let first = lines.first else { return nil }
+        let leads = ["Te gusta ", "Te gustan ", "Te cuesta ", "Quieres ", "Prefieres dejar libres ", "Prefieres dejar libre ", "Prefieres "]
+        var parts: [(lead: String, rest: [String])] = []
+        for line in lines {
+            let lead = leads.first { line.hasPrefix($0) } ?? "", rest = String(line.dropFirst(lead.count))
+            if !lead.isEmpty, let same = parts.firstIndex(where: { $0.lead == lead }) { parts[same].rest.append(rest) } else { parts.append((lead, [rest])) }
+        }
+        let told = parts.enumerated().map { index, part in
+            let text = part.lead + ListFormatter.localizedString(byJoining: part.rest)
+            return index == 0 || isSomeone(text) ? text : text.prefix(1).lowercased() + text.dropFirst()
+        }
+        guard told.count > 1 else { return (told.first ?? first) + "." }
+        return ListFormatter.localizedString(byJoining: told) + "."
+    }
+
+    /// Lo que anotó conversando en la última semana: se ve al lado, para corregirlo si no era así.
+    static func learnt(_ memory: NovaMemory, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard memory.source != NovaMemory.answerSource, !memory.isOnlyAName else { return nil }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: memory.createdAt), to: calendar.startOfDay(for: now)).day ?? 99
+        switch days {
+        case 0: return "Lo anotó hoy"
+        case 1: return "Lo anotó ayer"
+        case 2...6: return "Lo anotó el " + memory.createdAt.formatted(.dateTime.weekday(.wide)).lowercased()
+        default: return nil
+        }
+    }
+
     static func fold(_ text: String) -> String {
         text.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "es")).lowercased()
     }

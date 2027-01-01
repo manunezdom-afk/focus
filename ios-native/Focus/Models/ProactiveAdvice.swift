@@ -26,7 +26,7 @@ struct ProactiveAdvice: Identifiable, Equatable {
     static func plan(
         events: [FocusEvent], tasks: [FocusTask], now: Date = Date(), calendar: Calendar = .current,
         kinds: Set<Kind> = [.taskWindow, .tightAgenda], standard: [Int] = [],
-        others: [Date] = [], about: AboutMe = AboutMe([])
+        others: [Date] = [], about: AboutMe = AboutMe([]), own: ((Date) -> WritingHours.Span?)? = nil
     ) -> [Self] {
         guard !kinds.isEmpty else { return [] }
         let active = events.filter { $0.status != .done && $0.status != .cancelled }
@@ -35,9 +35,10 @@ struct ProactiveAdvice: Identifiable, Equatable {
             LocalNotificationService.plannedFireDates(for: $0, now: now.addingTimeInterval(-quietMargin), standard: standard)
         }.sorted()
         let today = calendar.startOfDay(for: now), hours = about.hours(from: 9 * 60, to: 20 * 60)
-        let first = max(9 * 60, hours.open), last = min(20 * 60, hours.close)
         return (0...1).compactMap { offset in
             guard let day = calendar.date(byAdding: .day, value: offset, to: today),
+                  // Las horas que eligió para ese día. Después de las 21:00 ya no queda día sobre el que avisar.
+                  let (first, last) = own.map({ $0(day).map { ($0.open, min($0.close, 21 * 60)) } }) ?? (max(9 * 60, hours.open), min(20 * 60, hours.close)),
                   let nextDay = calendar.date(byAdding: .day, value: 1, to: day),
                   let opening = calendar.date(bySettingHour: first / 60, minute: first % 60, second: 0, of: day),
                   let closing = calendar.date(bySettingHour: last / 60, minute: last % 60, second: 0, of: day)

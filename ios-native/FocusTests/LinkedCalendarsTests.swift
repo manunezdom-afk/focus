@@ -317,6 +317,21 @@ final class LinkedCalendarsTests: XCTestCase {
         XCTAssertTrue(store.events.isEmpty)
     }
 
+    /// El botón de su aviso la marca, como en Hoy. Lo demás que llega con un enlace no lo trae: un control pasa solo.
+    func testADeliveryIsDoneFromItsAlert() async throws {
+        let (store, _) = try await realStore()
+        let name = "marca-\(UUID().uuidString)", marks = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { marks.removePersistentDomain(forName: name) }
+        let essay = try XCTUnwrap(store.agendaWithSystemEvents.first { $0.title == "Entregar Ensayo 2" })
+        for event in store.agendaWithSystemEvents { XCTAssertEqual(AlertCard.state(event).done != nil, event.isDelivery, event.title) }
+        WidgetBridge.mark(id: essay.id, owner: store.widgetOwner, isEvent: true, now: now, in: marks)
+        XCTAssertEqual(store.applyWidgetCompletions(now: now, queue: marks), 1)
+        XCTAssertEqual(store.agendaWithSystemEvents.filter { $0.title == essay.title }.map(\.status), [.done])
+        XCTAssertTrue(store.undoChange(try XCTUnwrap(store.pendingChange)))
+        XCTAssertEqual(store.agendaWithSystemEvents.filter { $0.title == essay.title }.map(\.effectiveSource), [.ics])
+        XCTAssertTrue(store.events.isEmpty)
+    }
+
     /// «Ya entregué el ensayo»: igual que al marcarlo, y «Deshacer» trae de vuelta el de allá.
     func testTellingFocusItIsDone() async throws {
         now = Date()

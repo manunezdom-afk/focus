@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 141, features: [.manner, .hours, .portrait], note: "«Vacaciones, pruebas o calma» se elige con un toque: el fin de semana, una semana o lo que dure tu viaje."),
         Release(build: 140, features: [.alerts], note: "Cuando el iPhone pregunte por las actividades de Focus, toca «Permitir» y después «Permitir siempre»: así llegan de esta forma."),
         Release(build: 139, features: [.apps], note: "En Ajustes › «Qué puede hacer Focus» está todo por temas, con un ejemplo para tocar. Y conectar Salud es más claro."),
         Release(build: 138, features: [.rest], note: "Al cerrar una hoja que me pediste, como el plan del día, el teclado ya no se abre solo."),
@@ -103,11 +104,14 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
-        case alerts, apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
+        case manner, hours, portrait, alerts, apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .manner: return "Te hablo a tu manera"
+            case .hours: return "Te escribo solo a tus horas"
+            case .portrait: return "Así te veo yo"
             case .alerts: return "Tus avisos, con tu color"
             case .apps: return "Tus otras apps, a la vista"
             case .rest: return "¿Dormiste poco? Un día más liviano"
@@ -150,6 +154,9 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .manner: return "Además del tono, eliges cuánto me extiendo y agregas lo que quieras: con humor, sin exclamaciones. O escríbeme «respóndeme más corto» y lo cambio."
+            case .hours: return "Elige desde y hasta qué hora te escribo, y si dejo libres sábado y domingo. O dime «no me escribas después de las 9». Tus recordatorios y alarmas llegan igual."
+            case .portrait: return "En «Lo que sabe de ti» leo de corrido lo que me has contado y te digo para qué me sirve. Lo que no sea así, lo corriges o lo borras ahí mismo."
             case .alerts: return "De un vistazo ves qué es y cuánto falta. Cuando llega la hora lo marcas ahí mismo, sin abrir Focus. El color es el que elegiste en Ajustes."
             case .apps: return "Spotify, Salud, Waze y las demás están juntas en Ajustes, en «Tus otras apps», cada una con sus pasos. O escríbeme «conecta Spotify» y te llevo."
             case .rest: return "Si me dejas mirar en Salud, después de una mala noche te propongo pasar a mañana lo que puede esperar. Y tus entrenamientos cuentan para tus metas. Todo se lee en tu iPhone y no sale de ahí."
@@ -200,6 +207,9 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .manner: return "quote.bubble"
+            case .hours: return "clock"
+            case .portrait: return "person.text.rectangle"
             case .alerts: return "bell.badge"
             case .apps: return "square.grid.2x2"
             case .rest: return "bed.double"
@@ -243,6 +253,9 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .manner: return "Pide otra cosa"
+            case .hours: return "Toca otro horario"
+            case .portrait: return "Toca un dato"
             case .alerts: return "Toca el botón o un color"
             case .apps: return "Toca otra app"
             case .rest: return "Toca otra noche"
@@ -284,7 +297,7 @@ enum WhatsNew {
         enum Place { case page, focusTab, session, lateDay, dayPlan, settings }
         var place: Place? {
             switch self {
-            case .alerts, .apps, .rest, .school, .music, .routes, .reach, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
+            case .manner, .hours, .portrait, .alerts, .apps, .rest, .school, .music, .routes, .reach, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .desk: return .focusTab
             case .session: return .session
             case .late: return .lateDay

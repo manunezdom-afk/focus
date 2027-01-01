@@ -193,6 +193,44 @@ struct FocusMode: Codable, Equatable {
         }
     }
 
+    /// Hasta cuándo, con un toque: lo que dura un viaje o las pruebas que ya están en la agenda, y los plazos de siempre.
+    struct Length: Equatable, Identifiable {
+        let name: String
+        let from: String
+        let until: String
+        var id: String { name }
+    }
+
+    static func lengths(_ kind: Kind, events: [FocusEvent], now: Date, calendar: Calendar = .current) -> [Length] {
+        let today = calendar.startOfDay(for: now), weekday = calendar.component(.weekday, from: today)
+        func length(_ name: String, from first: Int = 0, _ days: Int) -> Length {
+            func day(_ offset: Int) -> String { Self.day(calendar.date(byAdding: .day, value: offset, to: today) ?? today, calendar) }
+            return Length(name: name, from: day(first), until: day(days))
+        }
+        // Del sábado al domingo; si ya es sábado o domingo, desde hoy.
+        let weekend = length("El fin de semana", from: weekday == 1 ? 0 : 7 - weekday, weekday == 1 ? 0 : 8 - weekday)
+        /// Un sábado, «Hasta mañana» y «El fin de semana» son lo mismo: queda el primero.
+        func different(_ all: [Length?]) -> [Length] {
+            all.compactMap { $0 }.reduce(into: []) { kept, one in if !kept.contains(where: { ($0.from, $0.until) == (one.from, one.until) }) { kept.append(one) } }
+        }
+        switch kind {
+        case .vacation:
+            let trip = trip(in: events, now: now, calendar: calendar).map { Length(name: "Lo que dura tu viaje", from: day(max($0.start, now), calendar), until: day($0.end, calendar)) }
+            return different([trip, weekend, length("Una semana", 6), length("Dos semanas", 13), length("Un mes", 29)])
+        case .exams:
+            let last = StudyPlan.exams(in: events, now: now, days: 10, calendar: calendar).last.map { Length(name: "Hasta tu última prueba", from: day(now, calendar), until: day($0.startTime, calendar)) }
+            return different([last, length("Una semana", 6), length("Dos semanas", 13)])
+        case .calm:
+            return different([length("Solo hoy", 0), length("Hasta mañana", 1), weekend, length("Una semana", 6)])
+        }
+    }
+
+    /// Cuántos días son, contando el primero y el último.
+    func days(calendar: Calendar = .current) -> Int {
+        guard let first = Self.date(from, calendar), let last = Self.date(until, calendar) else { return 1 }
+        return calendar.days(from: first, to: last) + 1
+    }
+
     /// «Vacaciones» de dos días o más, o un viaje de tres, que empieza pronto o ya empezó.
     static func trip(in events: [FocusEvent], now: Date, calendar: Calendar = .current) -> DateInterval? {
         let soon = calendar.date(byAdding: .day, value: 4, to: calendar.startOfDay(for: now)) ?? now

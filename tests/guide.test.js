@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 140
+const BUILD = 141
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -17,6 +17,9 @@ const QUESTIONS = {
   '¿Cómo hago para que no me escribas tanto?': /Cuándo te escribe/,
   '¿Cómo apago los mensajes que me mandas durante el día?': /Durante el día/,
   '¿cómo acepto lo que me propones?': /«Sí, hazlo»/,
+  '¿cómo hago para que no me escribas en la noche?': /«A qué horas».*«No me escribas después de las 9»/, '¿puedo elegir a qué hora me escribes?': /«Fines de semana»/,
+  '¿cómo hago que me respondas más corto?': /«Breve», «Normal» o «Con detalle».*«Respóndeme más corto»/, '¿cómo hago que no uses emojis?': /«Sin emojis»/, '¿cómo cambio tu tono?': /«Algo más sobre cómo te habla»/,
+  '¿dónde corrijo lo que sabes de mí?': /«Con eso, Focus»/, '¿cómo pongo el modo vacaciones?': /«El fin de semana», «Una semana»/,
   '¿para qué es el botón Sí, hazlo?': /«Sí, hazlo»/,
   '¿cómo hago que me organices el día?': /«Armar mi día»/, '¿dónde veo el plan de mañana?': /«Dejarlo así» o «Ajustar»/, '¿puedo ordenar mi semana con la app?': /organízame la semana/,
   'me ofreciste agendar algo y no me salió el botón, ¿por qué?': /Si la hora ya pasó/,

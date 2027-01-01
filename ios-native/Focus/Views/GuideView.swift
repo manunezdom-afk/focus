@@ -17,7 +17,7 @@ struct GuideView: View {
                                 (.school, "Canvas y Moodle"), (.copies, "Tu otro calendario")]),
         ("Lo hago por ti", [(.errands, "Buscar algo en internet"), (.report, "Un pedido grande"), (.birthdays, "Cumpleaños y regalos"), (.goals, "Metas de la semana"),
                             (.topics, "Seguir un tema")]),
-        ("A tu manera", [(.style, "Cómo te habla"), (.modes, "Vacaciones, pruebas o calma"), (.look, "Color e ícono")]),
+        ("A tu manera", [(.manner, "Cómo te habla"), (.hours, "A qué horas te escribe"), (.portrait, "Lo que sabe de ti"), (.modes, "Vacaciones, pruebas o calma"), (.look, "Color e ícono")]),
     ]
 
     var body: some View {

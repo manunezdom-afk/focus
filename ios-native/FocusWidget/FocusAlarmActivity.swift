@@ -27,7 +27,10 @@ enum SeriesDay {
         let time = calendar.dateComponents([.hour, .minute], from: Date(timeIntervalSince1970: moment))
         var today = info
         today["eventId"] = id(of: series, on: day, calendar: calendar).uuidString
-        if let start = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) { today["moment"] = start.timeIntervalSince1970 }
+        if let start = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: 0, of: day) {
+            today["moment"] = start.timeIntervalSince1970
+            if let end = info["end"] as? Double { today["end"] = end - moment + start.timeIntervalSince1970 }
+        }
         today[leadKey] = nil
         return today
     }

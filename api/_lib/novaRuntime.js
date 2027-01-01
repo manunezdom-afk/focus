@@ -12,7 +12,7 @@ import { countryName, countryOf, datesContext, saturdays, seasonOf, specialDates
 import { followUpNote, followUpSubject } from './novaFollowUp.js'
 import { isPhoto, PHOTO_NOTE } from './photoNote.js'
 import { asksWeather, placeNamed, weatherContext } from './weather.js'
-import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, normalizeNovaPersonality } from './personality.js'
+import { DEFAULT_NOVA_PERSONALITY, buildPersonalityBlock, mannerNote, normalizeNovaPersonality } from './personality.js'
 import { clientSafeAnswer } from './novaClientSafe.js'
 import { withErrandNote } from './noticeErrand.js'
 import { aboutThenNote, onceNote } from './trueText.js'
@@ -234,7 +234,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : decidedNote(body.also)) + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')
-      + letterNote(letter)
+      + letterNote(letter) + mannerNote(body)
   // Lo que ya pasó, solo si pregunta por eso. Con una propuesta en pantalla el mensaje va de ella.
   const past = body.past && !body.pendingProposal && !body.pendingReview ? { ...body.past, groups: [...body.past.groups] } : null
   // La conversación pesa más que la parte menos relevante de la agenda cuando no

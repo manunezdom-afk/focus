@@ -7,6 +7,7 @@ import { sanitizeConnected } from './novaConnected.js'
 import { sanitizePast } from './novaPast.js'
 import { sanitizeAlerts } from './alertsAsk.js'
 import { asSaid } from './dictated.js'
+import { OWN_STYLE_LIMIT, REPLY_LENGTHS } from './personality.js'
 
 // One request budget shared by every provider. Only bounded, expected fields
 // reach a prompt; diagnostics never contain the user's input or provider body.
@@ -49,6 +50,8 @@ export function sanitizeNovaRequest(raw) {
     clientNow: typeof raw.clientNow === 'number' && Number.isFinite(raw.clientNow) ? raw.clientNow : undefined,
     clientTimezone: text(raw.clientTimezone, 80),
     novaPersonality: text(raw.novaPersonality, 20),
+    // Cuánto se extiende y cómo más quiere que le hablen (build 141 en adelante).
+    replyLength: REPLY_LENGTHS.includes(raw.replyLength) ? raw.replyLength : '', ownStyle: text(raw.ownStyle, OWN_STYLE_LIMIT),
     // La app que lo envía sabe poner alarmas; las anteriores solo avisan.
     alarms: raw.alarms === true,
     // No sabe dónde vive la persona y puede ofrecerle usar su ubicación: no hace falta preguntarle.
