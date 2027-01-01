@@ -7,6 +7,8 @@ struct AlertLookSection: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Cuándo se mandó el de prueba: el botón lo dice un momento.
     @State private var sent = false
+    /// Lo último que se supo de este iPhone.
+    private var isBlank: Bool { !CardCheck.allows() }
 
     var body: some View {
         Section {
@@ -21,6 +23,11 @@ struct AlertLookSection: View {
             NavigationLink { LookView() } label: { ValueRow("Color", look.palette.name) }.accessibilityIdentifier("alerts.look.color")
         } header: {
             Text("Cómo se ven")
+        } footer: {
+            if isBlank {
+                Text("Tu iPhone dejó en blanco una tarjeta de Focus. Mientras tanto, tus avisos llegan como los de cualquier app. Suele arreglarse al reiniciar el iPhone.")
+                    .accessibilityIdentifier("alerts.look.blank")
+            }
         }
     }
 

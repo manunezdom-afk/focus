@@ -45,7 +45,7 @@ final class DayActivityService {
     /// El iPhone deja pocas tarjetas a la vez. Las de `things` salen porque llega su aviso; las demás, solo si hace falta el lugar.
     func makeRoom(for count: Int, things: Set<UUID>) async {
         await inTurn {
-            let silent = Live.activities.filter { $0.attributes.alert == nil && AlertCards.isAlive($0) }
+            let silent = Live.activities.filter { Self.isMine($0) && AlertCards.isAlive($0) }
             var rest = silent.filter { !things.contains($0.content.state.now.id) }
             for old in silent where things.contains(old.content.state.now.id) { await old.end(nil, dismissalPolicy: .immediate) }
             let sessions = Activity<SessionActivityAttributes>.activities.filter { [.active, .stale].contains($0.activityState) }.count
@@ -110,8 +110,11 @@ final class DayActivityService {
         }
         Self.shown = shown
         // Lo que terminó, se borró, cambió de hora o era de otra cuenta. De las de los avisos se ocupa `AlertCards`.
-        for old in Live.activities where old.attributes.alert == nil && !kept.contains(old.id) { await old.end(nil, dismissalPolicy: .immediate) }
+        for old in Live.activities where Self.isMine(old) && !kept.contains(old.id) { await old.end(nil, dismissalPolicy: .immediate) }
     }
+
+    /// Ni la de un aviso ni la de prueba.
+    private static func isMine(_ card: Live) -> Bool { card.attributes.alert == nil && card.attributes.owner != CardCheck.owner }
 
     /// Si la mueven de hora es otra: puede volver a salir aunque hoy ya la hubieran quitado.
     private static func key(_ event: WidgetSnapshot.Event) -> String { "\(event.id.uuidString)|\(Int(event.start.timeIntervalSince1970))" }

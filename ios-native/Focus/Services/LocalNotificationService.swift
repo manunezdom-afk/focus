@@ -396,7 +396,7 @@ enum FocusAlerts {
     /// El aviso que sigue ya no hace falta, y los demás días sí: hasta que se abra Focus, van uno por uno.
     private static func spare(_ event: String, from queued: UNNotificationRequest, calendar: Calendar = .current) {
         // El que respalda a una tarjeta vuelve primero a su hora.
-        let request = AlertCard.restored(queued) ?? queued, info = request.content.userInfo
+        let request = AlertBackup.restored(queued) ?? queued, info = request.content.userInfo
         guard info[SeriesDay.leadKey] != nil, let trigger = request.trigger as? UNCalendarNotificationTrigger, trigger.repeats,
               let next = trigger.nextTriggerDate(), SeriesDay.current(info, deliveredAt: next)["eventId"] as? String == event else { return }
         let center = UNUserNotificationCenter.current()
@@ -984,7 +984,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
             guard next != nil || request.trigger is UNLocationNotificationTrigger else { return false }
             guard let old = waiting[request.identifier], old.content.title == request.content.title, old.content.subtitle == request.content.subtitle,
                   old.content.body == request.content.body else { return true }
-            if let next, let card = old.content.userInfo[AlertCard.backupKey] as? Double { return abs(next.timeIntervalSince1970 - card) >= 1 }
+            if let next, let card = AlertBackup.date(of: old) { return abs(next.timeIntervalSince(card)) >= 1 }
             return !sameTrigger(old.trigger, request.trigger)
         }
     }

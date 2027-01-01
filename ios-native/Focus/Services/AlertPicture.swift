@@ -1,6 +1,8 @@
 import UIKit
 import UserNotifications
 
+// Este archivo se compila en la app y en la extensión de widgets.
+
 /// El dibujo de los avisos que dibuja el iPhone: ahí no se puede cambiar la letra ni el fondo, pero sí llevar una imagen. Cerrado, el
 /// iPhone muestra solo su centro: el ícono de lo que es, en el color que la persona eligió. Al mantenerlo apretado, la banda entera.
 enum AlertPicture {
@@ -28,6 +30,7 @@ enum AlertPicture {
         }
     }
 
+    #if !FOCUS_WIDGET_EXTENSION
     /// Lo que se ve de una actividad o de una tarea a la hora en que suena. La hora no envejece: «En 10 min» sí, si el aviso se lee después.
     static func look(for payload: AlertPayload, firingAt fireDate: Date, palette: FocusPalette = .saved, calendar: Calendar = .current) -> Look {
         if payload.arrival != nil { return Look(symbol: "mappin.and.ellipse", palette: palette) }
@@ -36,6 +39,7 @@ enum AlertPicture {
         return Look(symbol: payload.isAlarm ? "alarm" : ActivityArt.of(payload.title, kind: kind.rawValue).symbol,
                     detail: isTask ? "Vence " + when.lowercased() : when, hour: DayActivityText.clock(payload.moment), palette: palette)
     }
+    #endif
 
     /// Se anota en el aviso; el dibujo se hace al ponerlo en la cola.
     static func mark(_ content: UNMutableNotificationContent, _ look: Look) { content.userInfo[key] = look.stored }
@@ -65,6 +69,12 @@ enum AlertPicture {
         for request in requests where request.content.userInfo[key] != nil {
             center.add(adding(to: request)) { if $0 != nil { center.add(request, withCompletionHandler: nil) } }
         }
+    }
+
+    /// Ahora mismo, y una sola vez: puesto sin dibujo y después con él, sonaría dos veces.
+    static func ring(_ request: UNNotificationRequest) async {
+        let center = UNUserNotificationCenter.current()
+        do { try await center.add(adding(to: request)) } catch { try? await center.add(request) }
     }
 
     private static func attachment(_ look: Look) -> UNNotificationAttachment? {

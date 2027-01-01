@@ -91,6 +91,7 @@ enum AlertCards {
 
     /// Desde que arranca, también si el iPhone la abrió sola porque llegó una.
     static func watch() {
+        CardCheck.clean()
         Live.activities.forEach(follow)
         Task { for await card in Live.activityUpdates { follow(card) } }
     }
@@ -100,17 +101,29 @@ enum AlertCards {
         Task { for await state in card.activityStateUpdates where state == .active { await arrived(card) } }
     }
 
+    private static var arriving = Set<String>()
+
     private static func arrived(_ card: Live) async {
-        guard let alert = card.attributes.alert, AlertLog.add(card.content.state, alert, owner: card.attributes.owner, card: card.id) else { return }
-        await withdrawBackup(alert.request)
+        guard let alert = card.attributes.alert, !AlertLog.knows(card.id), arriving.insert(card.id).inserted else { return }
+        let extraTime = BackgroundTime("Aviso de Focus")
+        defer {
+            arriving.remove(card.id)
+            extraTime.end()
+        }
+        // Con Focus abierto el iPhone solo la hace sonar. Si se abrió después, ya está en la pantalla de bloqueo.
+        if UIApplication.shared.applicationState == .active, Date().timeIntervalSince(alert.at) < 20 { AlertBanner.shared.show(card.content.state, owner: card.attributes.owner) }
+        else if !(await DrawnCards.waits(for: card.id, seconds: 8, while: { isAlive(card) })) {
+            // Si salió de la pantalla sin dibujarse no se sabe qué pasó: queda su respaldo.
+            return isAlive(card) ? await replace(card, alert) : ()
+        }
+        AlertLog.add(card.content.state, alert, owner: card.attributes.owner, card: card.id)
+        await AlertBackup.withdraw(alert.request, of: alert.at)
         let now = Date(), thing = card.content.state.now.id
         for old in Live.activities where old.id != card.id && old.attributes.alert != nil && !isPending(old) {
             // La de «en 10 min» deja su lugar a la de «ahora», y lo que ya terminó no sigue ahí.
             let isOlder = old.content.state.now.id == thing && old.attributes.alert.map { $0.at <= alert.at } == true
             if isOlder || AlertCard.isOver(old.content.state.now, now: now) { await old.end(nil, dismissalPolicy: .immediate) }
         }
-        // Con Focus abierto el iPhone solo la hace sonar. Si se abrió después, ya está en la pantalla de bloqueo.
-        if UIApplication.shared.applicationState == .active, now.timeIntervalSince(alert.at) < 20 { AlertBanner.shared.show(card.content.state, owner: card.attributes.owner) }
         NotificationCenter.default.post(name: .focusNotificationDelivered, object: nil)
         await settle(card)
     }
@@ -127,12 +140,19 @@ enum AlertCards {
         await card.end(ActivityContent(state: state, staleDate: nil, relevanceScore: card.content.relevanceScore), dismissalPolicy: until > Date() ? .after(until) : .immediate)
     }
 
-    /// El aviso de respaldo ya no hace falta. El que se repite solo vuelve a su hora, para mañana.
-    private static func withdrawBackup(_ id: String) async {
-        let center = UNUserNotificationCenter.current()
-        guard let request = await center.pendingNotificationRequests().first(where: { $0.identifier == id && $0.content.userInfo[AlertCard.backupKey] != nil }) else { return }
-        guard let again = AlertCard.restored(request) else { return center.removePendingNotificationRequests(withIdentifiers: [id]) }
-        AlertPicture.put([again])
+    /// Quedó en blanco: el aviso llega igual, ahora, como los de cualquier app. Las que esperaban tampoco se verían, así que cada uno de
+    /// esos avisos vuelve a su hora.
+    private static func replace(_ card: Live, _ alert: DayActivityAttributes.Alert) async {
+        CardCheck.failed()
+        let center = UNUserNotificationCenter.current(), pending = await center.pendingNotificationRequests()
+        // Si ya no está, sonó: la tarjeta había llegado hace rato.
+        let backup = pending.first { $0.identifier == alert.request && AlertBackup.date(of: $0).map { abs($0.timeIntervalSince(alert.at)) < 1 } == true }
+        if let now = card.attributes.owner == sampleOwner ? sample(at: alert.at, trigger: nil) : backup.flatMap(AlertCard.atOnce) { await AlertPicture.ring(now) }
+        await AlertBackup.withdraw(alert.request, of: alert.at)
+        await card.end(nil, dismissalPolicy: .immediate)
+        for other in Live.activities where other.attributes.alert != nil && isPending(other) { await other.end(nil, dismissalPolicy: .immediate) }
+        AlertPicture.put(pending.filter { $0.identifier != alert.request }.compactMap { AlertCard.usual($0, now: Date()) })
+        NotificationCenter.default.post(name: .focusNotificationDelivered, object: nil)
     }
 
     // MARK: El botón
@@ -169,23 +189,26 @@ enum AlertCards {
 
     /// Llega en unos segundos, como llega cualquiera. Sin tarjetas (antes de iOS 26, o apagadas), un aviso del iPhone.
     static func sendSample(in seconds: TimeInterval = 5) async {
-        let title = "Regar las plantas", text = "Así te aviso.", at = Date().addingTimeInterval(seconds)
-        let state = DayActivityAttributes.ContentState(now: .init(id: UUID(), title: title, start: at, end: nil, kind: EventSection.reminder.rawValue, pointInTime: true), done: DoneWord.of(title))
+        let at = Date().addingTimeInterval(seconds)
+        let state = DayActivityAttributes.ContentState(now: .init(id: UUID(), title: sampleTitle, start: at, end: nil, kind: EventSection.reminder.rawValue, pointInTime: true), done: DoneWord.of(sampleTitle))
         for old in Live.activities where old.attributes.owner == sampleOwner { await old.end(nil, dismissalPolicy: .immediate) }
-        if #available(iOS 26.0, *), ActivityAuthorizationInfo().areActivitiesEnabled {
+        if #available(iOS 26.0, *), CardCheck.allows(), ActivityAuthorizationInfo().areActivitiesEnabled {
             await DayActivityService.shared.makeRoom(for: 1, things: [])
             let content = ActivityContent(state: state, staleDate: DayActivityPlan.staleDate(state, now: at), relevanceScore: relevance(at))
-            if let card = try? Live.request(attributes: .init(owner: sampleOwner, alert: .init(request: sampleID, at: at, text: text)), content: content, pushType: nil,
-                                            style: .standard, alertConfiguration: AlertConfiguration(title: "\(title)", body: "\(text)", sound: .default), start: at) { return follow(card) }
+            if let card = try? Live.request(attributes: .init(owner: sampleOwner, alert: .init(request: sampleID, at: at, text: sampleText)), content: content, pushType: nil,
+                                            style: .standard, alertConfiguration: AlertConfiguration(title: "\(sampleTitle)", body: "\(sampleText)", sound: .default), start: at) { return follow(card) }
         }
-        let content = UNMutableNotificationContent()
-        (content.title, content.body, content.sound) = (title, text, .default)
-        AlertPicture.mark(content, AlertPicture.Look(symbol: ActivityArt.of(title, kind: EventSection.reminder.rawValue).symbol, detail: "Ahora", hour: DayActivityText.clock(at)))
-        let request = UNNotificationRequest(identifier: sampleID, content: content, trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false))
-        AlertPicture.put([request])
+        AlertPicture.put([sample(at: at, trigger: UNTimeIntervalNotificationTrigger(timeInterval: seconds, repeats: false))])
     }
 
-    private static let sampleID = "focus-sample"
+    private static let sampleID = "focus-sample", sampleTitle = "Regar las plantas", sampleText = "Así te aviso."
+
+    private static func sample(at date: Date, trigger: UNNotificationTrigger?) -> UNNotificationRequest {
+        let content = UNMutableNotificationContent()
+        (content.title, content.body, content.sound) = (sampleTitle, sampleText, .default)
+        AlertPicture.mark(content, AlertPicture.Look(symbol: ActivityArt.of(sampleTitle, kind: EventSection.reminder.rawValue).symbol, detail: "Ahora", hour: DayActivityText.clock(date)))
+        return UNNotificationRequest(identifier: sampleID, content: content, trigger: trigger)
+    }
 }
 
 /// Las tarjetas que ya llegaron. Ninguna se cuenta dos veces, y se le puede contestar como a cualquier aviso: «ya lo hice».
@@ -206,13 +229,14 @@ struct AlertLog: Codable, Equatable {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode([AlertLog].self, from: $0) } ?? []
     }
 
+    static func knows(_ card: String, in defaults: UserDefaults = .standard) -> Bool { all(in: defaults).contains { $0.card == card } }
+
     /// `false`: esa ya estaba.
     @discardableResult
     static func add(_ state: DayActivityAttributes.ContentState, _ alert: DayActivityAttributes.Alert, owner: String, card: String, now: Date = Date(), in defaults: UserDefaults = .standard) -> Bool {
-        let known = all(in: defaults)
-        guard !known.contains(where: { $0.card == card }) else { return false }
+        guard !knows(card, in: defaults) else { return false }
         let new = AlertLog(card: card, request: alert.request, owner: owner, id: state.now.id, title: state.now.title, text: alert.text, at: alert.at, seen: now)
-        defaults.set(try? JSONEncoder().encode((known + [new]).suffix(20)), forKey: key)
+        defaults.set(try? JSONEncoder().encode((all(in: defaults) + [new]).suffix(20)), forKey: key)
         return true
     }
 

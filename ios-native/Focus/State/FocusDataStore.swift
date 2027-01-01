@@ -6728,10 +6728,21 @@ final class FocusDataStore: ObservableObject {
         if Self.showsLiveActivities {
             let session = focusSession.flatMap { $0.endedAt == nil ? $0 : nil }
             DayActivityService.shared.synchronize(
-                settings.liveActivityOn ? WidgetFeed.activity(agendaWithSystemEvents).filter { $0.id != session?.eventID } : [], owner: widgetOwner,
+                settings.liveActivityOn && CardCheck.allows() ? WidgetFeed.activity(agendaWithSystemEvents).filter { $0.id != session?.eventID } : [], owner: widgetOwner,
                 quietUntil: session.map { $0.isPaused ? .distantFuture : $0.end(at: Date()) })
+            retryCards()
         }
         refreshTrips()
+    }
+
+    /// El iPhone dejó en blanco una tarjeta y los avisos volvieron a ser los de siempre: se mira si ya las dibuja.
+    private func retryCards() {
+        guard settings.liveActivityOn, !CardCheck.allows() else { return }
+        Task { [weak self] in
+            guard await CardCheck.passes() else { return }
+            self?.followAgenda()
+            self?.resyncAllLocalNotifications()
+        }
     }
 
     /// El viaje a una actividad, si todavía vale para esa hora y ese lugar.
@@ -7325,7 +7336,7 @@ final class FocusDataStore: ObservableObject {
                 style: style, name: name,
                 offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : [],
                 repeats: self.repeatRules ?? [],
-                cards: allowed && Self.showsLiveActivities && self.settings.liveActivityOn
+                cards: allowed && Self.showsLiveActivities && self.settings.liveActivityOn && CardCheck.allows()
             )
             let hasAlarms = !AlarmService.planned(self.events, now: Date()).isEmpty
             let asksFirst = hasAlarms && AlarmService.shared.access == .notDetermined

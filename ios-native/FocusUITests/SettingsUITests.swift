@@ -155,6 +155,19 @@ final class SettingsUITests: FocusUITestCase {
         shot("Uno de prueba, en camino")
     }
 
+    /// Si el iPhone dejó en blanco una tarjeta, ahí mismo dice por qué los avisos llegan distintos y cómo se arregla. Si no, no dice nada.
+    func testItSaysWhenTheCardsAreNotShowing() {
+        launch()
+        openSettings("settings.alerts", in: app)
+        XCTAssertTrue(element("alerts.look").waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertFalse(element("alerts.look.blank").exists)
+        app.terminate()
+        launch(["--cards-blank"])
+        openSettings("settings.alerts", in: app)
+        check("alerts.look.blank", says: "reiniciar el iPhone")
+        shot("Sin tarjetas por ahora")
+    }
+
     /// Bajar por una página con el dedo sobre un interruptor no lo cambia; un toque sí. Hasta iOS 18 también lo cambiaba.
     func testSlidingOverASwitchDoesNotChangeIt() {
         launch()

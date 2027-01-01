@@ -91,6 +91,8 @@
 		D0A7692300000000000000A1 /* FocusSessionCenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7692300000000000000A2 /* FocusSessionCenter.swift */; };
 		D0A763DB00000000000000A1 /* DayActivityService.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763DB00000000000000A2 /* DayActivityService.swift */; };
 		D0D0A7701100000000000000A1 /* AlertPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7701100000000000000A2 /* AlertPicture.swift */; };
+		D0D0A7701100000000000000A3 /* AlertPicture.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7701100000000000000A2 /* AlertPicture.swift */; };
+		D0D0A7702000000000000000A1 /* CardCheck.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7702000000000000000A2 /* CardCheck.swift */; };
 		D0D0A7701000000000000000A1 /* AlertCards.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7701000000000000000A2 /* AlertCards.swift */; };
 		D0D0A7701500000000000000A1 /* AlertBanner.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7701500000000000000A2 /* AlertBanner.swift */; };
 		D0A7693600000000000000A1 /* PlaceFinder.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7693600000000000000A2 /* PlaceFinder.swift */; };
@@ -181,6 +183,7 @@
 		D0A763D500000000000000A1 /* FocusIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D500000000000000A2 /* FocusIntents.swift */; };
 		D0D0A7700900000000000000A1 /* MarkFromAlertIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7700900000000000000A2 /* MarkFromAlertIntent.swift */; };
 		D0D0A7700800000000000000A1 /* AlertCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7700800000000000000A2 /* AlertCard.swift */; };
+		D0D0A7701900000000000000A1 /* AlertBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7701900000000000000A2 /* AlertBackup.swift */; };
 		D0A7692200000000000000A1 /* FocusSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7692200000000000000A2 /* FocusSession.swift */; };
 		D0A7692200000000000000A3 /* FocusSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7692200000000000000A2 /* FocusSession.swift */; };
 		D0A763DD00000000000000A1 /* DayActivity.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763DD00000000000000A2 /* DayActivity.swift */; };
@@ -192,6 +195,7 @@
 		D0A763D500000000000000A3 /* FocusIntents.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D500000000000000A2 /* FocusIntents.swift */; };
 		D0D0A7700900000000000000A3 /* MarkFromAlertIntent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7700900000000000000A2 /* MarkFromAlertIntent.swift */; };
 		D0D0A7700800000000000000A3 /* AlertCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7700800000000000000A2 /* AlertCard.swift */; };
+		D0D0A7701900000000000000A3 /* AlertBackup.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0D0A7701900000000000000A2 /* AlertBackup.swift */; };
 		D0A763D600000000000000A3 /* TalkToFocusControl.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A763D600000000000000A2 /* TalkToFocusControl.swift */; };
 		7C1E5A2D9B3F4E60A1D2C4B0 /* WidgetBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C1E5A2D9B3F4E60A1D2C4B1 /* WidgetBridge.swift */; };
 		D0A7690900000000000000A1 /* FocusPalette.swift in Sources */ = {isa = PBXBuildFile; fileRef = D0A7690500000000000000A2 /* FocusPalette.swift */; };
@@ -394,6 +398,7 @@
 		D0A7692300000000000000A2 /* FocusSessionCenter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusSessionCenter.swift; sourceTree = "<group>"; };
 		D0A763DB00000000000000A2 /* DayActivityService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DayActivityService.swift; sourceTree = "<group>"; };
 		D0D0A7701100000000000000A2 /* AlertPicture.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertPicture.swift; sourceTree = "<group>"; };
+		D0D0A7702000000000000000A2 /* CardCheck.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CardCheck.swift; sourceTree = "<group>"; };
 		D0D0A7701000000000000000A2 /* AlertCards.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertCards.swift; sourceTree = "<group>"; };
 		D0D0A7701500000000000000A2 /* AlertBanner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertBanner.swift; sourceTree = "<group>"; };
 		D0A7693600000000000000A2 /* PlaceFinder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaceFinder.swift; sourceTree = "<group>"; };
@@ -492,6 +497,7 @@
 		D0A763D500000000000000A2 /* FocusIntents.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FocusIntents.swift; sourceTree = "<group>"; };
 		D0D0A7700900000000000000A2 /* MarkFromAlertIntent.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkFromAlertIntent.swift; sourceTree = "<group>"; };
 		D0D0A7700800000000000000A2 /* AlertCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertCard.swift; sourceTree = "<group>"; };
+		D0D0A7701900000000000000A2 /* AlertBackup.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AlertBackup.swift; sourceTree = "<group>"; };
 		D0A763D600000000000000A2 /* TalkToFocusControl.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TalkToFocusControl.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B1 /* WidgetBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetBridge.swift; sourceTree = "<group>"; };
 		7C1E5A2D9B3F4E60A1D2C4B4 /* WidgetFeed.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WidgetFeed.swift; sourceTree = "<group>"; };
@@ -810,6 +816,7 @@
 				D0A763D500000000000000A2 /* FocusIntents.swift */,
 				D0D0A7700900000000000000A2 /* MarkFromAlertIntent.swift */,
 				D0D0A7700800000000000000A2 /* AlertCard.swift */,
+				D0D0A7701900000000000000A2 /* AlertBackup.swift */,
 				D0A7692200000000000000A2 /* FocusSession.swift */,
 				D0A763DD00000000000000A2 /* DayActivity.swift */,
 				7C1E5A2D9B3F4E60A1D2C4B1 /* WidgetBridge.swift */,
@@ -899,6 +906,7 @@
 				D0A7692300000000000000A2 /* FocusSessionCenter.swift */,
 				D0A763DB00000000000000A2 /* DayActivityService.swift */,
 				D0D0A7701100000000000000A2 /* AlertPicture.swift */,
+				D0D0A7702000000000000000A2 /* CardCheck.swift */,
 				D0D0A7701000000000000000A2 /* AlertCards.swift */,
 				D0D0A7701500000000000000A2 /* AlertBanner.swift */,
 				D0A7693600000000000000A2 /* PlaceFinder.swift */,
@@ -1283,6 +1291,7 @@
 				D0A763D500000000000000A1 /* FocusIntents.swift in Sources */,
 				D0D0A7700900000000000000A1 /* MarkFromAlertIntent.swift in Sources */,
 				D0D0A7700800000000000000A1 /* AlertCard.swift in Sources */,
+				D0D0A7701900000000000000A1 /* AlertBackup.swift in Sources */,
 				D0A7692200000000000000A1 /* FocusSession.swift in Sources */,
 				D0A763DD00000000000000A1 /* DayActivity.swift in Sources */,
 				7C1E5A2D9B3F4E60A1D2C4B0 /* WidgetBridge.swift in Sources */,
@@ -1319,6 +1328,7 @@
 				D0A7692300000000000000A1 /* FocusSessionCenter.swift in Sources */,
 				D0A763DB00000000000000A1 /* DayActivityService.swift in Sources */,
 				D0D0A7701100000000000000A1 /* AlertPicture.swift in Sources */,
+				D0D0A7702000000000000000A1 /* CardCheck.swift in Sources */,
 				D0D0A7701000000000000000A1 /* AlertCards.swift in Sources */,
 				D0D0A7701500000000000000A1 /* AlertBanner.swift in Sources */,
 				D0A7693600000000000000A1 /* PlaceFinder.swift in Sources */,
@@ -1378,6 +1388,8 @@
 				D0A763D500000000000000A3 /* FocusIntents.swift in Sources */,
 				D0D0A7700900000000000000A3 /* MarkFromAlertIntent.swift in Sources */,
 				D0D0A7700800000000000000A3 /* AlertCard.swift in Sources */,
+				D0D0A7701900000000000000A3 /* AlertBackup.swift in Sources */,
+				D0D0A7701100000000000000A3 /* AlertPicture.swift in Sources */,
 				D0A763DD00000000000000A3 /* DayActivity.swift in Sources */,
 				D0A7692200000000000000A3 /* FocusSession.swift in Sources */,
 				D0A7692500000000000000A1 /* SessionActivityWidget.swift in Sources */,

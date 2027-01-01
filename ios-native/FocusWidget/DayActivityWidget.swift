@@ -8,6 +8,7 @@ import WidgetKit
 struct DayActivityWidget: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: DayActivityAttributes.self) { context in
+            let _ = DrawnCards.drew(context.activityID, alert: context.attributes.alert)
             DayActivityCard(state: context.state, isStale: context.isStale, owner: context.attributes.owner)
                 .foregroundStyle(.white)
                 .environment(\.colorScheme, .dark)

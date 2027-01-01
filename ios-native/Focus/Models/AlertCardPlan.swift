@@ -110,47 +110,45 @@ struct AlertCard: Equatable {
 
     // MARK: El aviso de respaldo
 
-    /// Ningún aviso puede perderse: el del iPhone queda puesto para un poco después. Cuando la tarjeta llega, Focus despierta y lo quita.
-    static let backupDelay: TimeInterval = 90
-    /// A qué hora llegaba la tarjeta que respalda.
-    static let backupKey = "card"
-
     /// El mismo aviso, para un minuto y medio después. El que se repite solo también, hasta que la tarjeta llegue. `nil` si no se puede
     /// correr: pasada la medianoche serían otro día.
     static func backup(of request: UNNotificationRequest, for fireDate: Date, calendar: Calendar = .current) -> UNNotificationRequest? {
         guard let content = request.content.mutableCopy() as? UNMutableNotificationContent, let trigger = request.trigger as? UNCalendarNotificationTrigger else { return nil }
-        content.userInfo[backupKey] = fireDate.timeIntervalSince1970
+        content.userInfo[AlertBackup.key] = fireDate.timeIntervalSince1970
         guard trigger.repeats else {
-            return UNNotificationRequest(identifier: request.identifier, content: content, trigger: FocusAlerts.trigger(at: fireDate.addingTimeInterval(backupDelay)))
+            return UNNotificationRequest(identifier: request.identifier, content: content, trigger: FocusAlerts.trigger(at: fireDate.addingTimeInterval(AlertBackup.delay)))
         }
         // De qué día es lo saca de la hora en que suena (`SeriesDay.current`).
         let moment = fireDate.addingTimeInterval(Double(content.userInfo[SeriesDay.leadKey] as? Int ?? 0) * 60)
-        guard let beat = moved(trigger.dateComponents, by: backupDelay), calendar.isDate(moment, inSameDayAs: moment.addingTimeInterval(backupDelay)) else { return nil }
+        guard let beat = AlertBackup.moved(trigger.dateComponents, by: AlertBackup.delay), calendar.isDate(moment, inSameDayAs: moment.addingTimeInterval(AlertBackup.delay)) else { return nil }
         return UNNotificationRequest(identifier: request.identifier, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: beat, repeats: true))
-    }
-
-    /// El que se repite vuelve a su hora: el de hoy ya llegó como tarjeta.
-    static func restored(_ request: UNNotificationRequest) -> UNNotificationRequest? {
-        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent, let trigger = request.trigger as? UNCalendarNotificationTrigger, trigger.repeats,
-              content.userInfo.removeValue(forKey: backupKey) != nil, let beat = moved(trigger.dateComponents, by: -backupDelay) else { return nil }
-        // El archivo del dibujo era del que se quita.
-        content.attachments = []
-        return UNNotificationRequest(identifier: request.identifier, content: content, trigger: UNCalendarNotificationTrigger(dateMatching: beat, repeats: true))
-    }
-
-    /// Solo dentro del mismo día: pasada la medianoche serían otro día de la semana y otro día del mes.
-    static func moved(_ beat: DateComponents, by seconds: TimeInterval) -> DateComponents? {
-        guard let hour = beat.hour, let minute = beat.minute else { return nil }
-        let total = hour * 3600 + minute * 60 + (beat.second ?? 0) + Int(seconds)
-        guard (0..<86_400).contains(total) else { return nil }
-        var result = beat
-        (result.hour, result.minute, result.second) = (total / 3600, total / 60 % 60, total % 60)
-        return result
     }
 
     /// A qué hora tenía que llegar la tarjeta de un respaldo que está por sonar. Mientras no llegue, ese aviso no se toca.
     static func missed(_ request: UNNotificationRequest, now: Date) -> Date? {
-        guard let at = (request.content.userInfo[backupKey] as? Double).map(Date.init(timeIntervalSince1970:)), at <= now, now < at.addingTimeInterval(backupDelay + 5) else { return nil }
+        guard let at = AlertBackup.date(of: request), at <= now, now < at.addingTimeInterval(AlertBackup.delay + 5) else { return nil }
         return at
+    }
+
+    /// Sin tarjeta, el aviso vuelve a su hora. `nil`: no respaldaba a ninguna, o esa hora ya pasó.
+    static func usual(_ request: UNNotificationRequest, now: Date) -> UNNotificationRequest? {
+        guard let at = AlertBackup.date(of: request), at > now else { return nil }
+        return AlertBackup.restored(request) ?? alone(request, info: request.content.userInfo, trigger: FocusAlerts.trigger(at: at))
+    }
+
+    /// El mismo aviso, ahora: la tarjeta que tenía que llegar quedó en blanco. Si se repite solo, este es el de hoy.
+    static func atOnce(_ request: UNNotificationRequest) -> UNNotificationRequest? {
+        guard let at = AlertBackup.date(of: request) else { return nil }
+        let id = request.trigger?.repeats == true ? "\(request.identifier)-\(Int(at.timeIntervalSince1970))" : request.identifier
+        return alone(request, id: id, info: SeriesDay.current(request.content.userInfo, deliveredAt: at), trigger: nil)
+    }
+
+    private static func alone(_ request: UNNotificationRequest, id: String? = nil, info: [AnyHashable: Any], trigger: UNNotificationTrigger?) -> UNNotificationRequest? {
+        guard let content = request.content.mutableCopy() as? UNMutableNotificationContent else { return nil }
+        content.userInfo = info
+        content.userInfo[AlertBackup.key] = nil
+        // El archivo del dibujo era del que se quita.
+        content.attachments = []
+        return UNNotificationRequest(identifier: id ?? request.identifier, content: content, trigger: trigger)
     }
 }

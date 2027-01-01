@@ -300,11 +300,11 @@ final class AlertCardTests: XCTestCase {
         XCTAssertEqual([moved.dateComponents.hour, moved.dateComponents.minute, moved.dateComponents.second], [20, 1, 30])
         // Aunque suene ese, sigue siendo lo de hoy.
         XCTAssertEqual(SeriesDay.current(backup.content.userInfo, deliveredAt: at(20, 1).addingTimeInterval(30))["eventId"] as? String, events[0].id.uuidString)
-        let again = try XCTUnwrap(AlertCard.restored(backup)), usual = try XCTUnwrap(again.trigger as? UNCalendarNotificationTrigger)
+        let again = try XCTUnwrap(AlertBackup.restored(backup)), usual = try XCTUnwrap(again.trigger as? UNCalendarNotificationTrigger)
         XCTAssertEqual([usual.dateComponents.hour, usual.dateComponents.minute, usual.dateComponents.second], [20, 0, 0])
-        XCTAssertNil(again.content.userInfo[AlertCard.backupKey])
+        XCTAssertNil(again.content.userInfo[AlertBackup.key])
         XCTAssertEqual(again.content.userInfo as NSDictionary, request.content.userInfo as NSDictionary)
-        XCTAssertNil(AlertCard.restored(request), "El que no respalda a ninguna se deja como está")
+        XCTAssertNil(AlertBackup.restored(request), "El que no respalda a ninguna se deja como está")
     }
 
     // MARK: Ningún aviso se pierde
@@ -315,8 +315,8 @@ final class AlertCardTests: XCTestCase {
         let backup = try XCTUnwrap(AlertCard.backup(of: request, for: at(20)))
         XCTAssertEqual(backup.identifier, request.identifier, "Con el mismo nombre reemplaza al de la hora: no suenan los dos")
         XCTAssertEqual([backup.content.title, backup.content.body], [request.content.title, request.content.body])
-        XCTAssertEqual(calendar.date(from: try XCTUnwrap(backup.trigger as? UNCalendarNotificationTrigger).dateComponents), at(20).addingTimeInterval(AlertCard.backupDelay))
-        XCTAssertNil(AlertCard.restored(backup), "El de una sola vez se quita")
+        XCTAssertEqual(calendar.date(from: try XCTUnwrap(backup.trigger as? UNCalendarNotificationTrigger).dateComponents), at(20).addingTimeInterval(AlertBackup.delay))
+        XCTAssertNil(AlertBackup.restored(backup), "El de una sola vez se quita")
         // Antes de su hora no le falta nada; justo después, si la tarjeta no llegó, no se toca; pasado su turno, ya sonó.
         XCTAssertNil(AlertCard.missed(backup, now: at(19, 59)))
         XCTAssertEqual(AlertCard.missed(backup, now: at(20, 1)), at(20))
@@ -328,11 +328,92 @@ final class AlertCardTests: XCTestCase {
     func testARepeatedAlertNeverChangesDay() {
         var late = DateComponents()
         (late.hour, late.minute, late.second, late.weekday) = (23, 59, 0, 2)
-        XCTAssertNil(AlertCard.moved(late, by: AlertCard.backupDelay))
+        XCTAssertNil(AlertBackup.moved(late, by: AlertBackup.delay))
         (late.hour, late.minute) = (23, 58)
-        XCTAssertEqual(AlertCard.moved(late, by: AlertCard.backupDelay)?.weekday, 2)
-        XCTAssertEqual(AlertCard.moved(late, by: AlertCard.backupDelay)?.second, 30)
-        XCTAssertNil(AlertCard.moved(DateComponents(hour: 0, minute: 1), by: -AlertCard.backupDelay))
+        XCTAssertEqual(AlertBackup.moved(late, by: AlertBackup.delay)?.weekday, 2)
+        XCTAssertEqual(AlertBackup.moved(late, by: AlertBackup.delay)?.second, 30)
+        XCTAssertNil(AlertBackup.moved(DateComponents(hour: 0, minute: 1), by: -AlertBackup.delay))
+    }
+
+    /// iOS no dice cuándo dejó una tarjeta en blanco. Lo sabe la extensión, que es quien las dibuja.
+    func testOnlyACardThatWasDrawnCounts() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "dibujadas-\(UUID().uuidString)"))
+        XCTAssertFalse(DrawnCards.has("a", build: "141", in: defaults))
+        DrawnCards.add("a", build: "141", in: defaults)
+        DrawnCards.add("a", build: "141", in: defaults)
+        XCTAssertTrue(DrawnCards.has("a", build: "141", in: defaults))
+        XCTAssertFalse(DrawnCards.has("b", build: "141", in: defaults))
+        XCTAssertFalse(DrawnCards.has("a", build: "142", in: defaults), "Recién actualizada, tiene que dibujarla de nuevo")
+        for number in 0..<60 { DrawnCards.add("otra \(number)", build: "141", in: defaults) }
+        XCTAssertFalse(DrawnCards.has("a", build: "141", in: defaults), "Solo importan las últimas")
+        XCTAssertTrue(DrawnCards.has("otra 59", build: "141", in: defaults))
+        XCTAssertEqual(defaults.stringArray(forKey: "focus.cards.drawn")?.count, 24)
+        XCTAssertFalse(DrawnCards.has("a", build: "141", in: nil))
+
+        // Aparece mientras la espera, o no aparece nunca.
+        let id = "prueba-\(UUID().uuidString)"
+        Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            DrawnCards.add(id)
+        }
+        let isDrawn = await DrawnCards.waits(for: id, seconds: 20)
+        XCTAssertTrue(isDrawn)
+        let isLost = await DrawnCards.waits(for: "nunca", seconds: 0.4)
+        XCTAssertFalse(isLost)
+        let isUseless = await DrawnCards.waits(for: "nunca", seconds: 600) { false }
+        XCTAssertFalse(isUseless, "Sin Focus a la vista no hay nada que esperar")
+    }
+
+    /// Si la tarjeta quedó en blanco, su aviso llega en el momento, y los que esperaban detrás de otra vuelven a su hora.
+    func testABlankCardGivesItsAlertBack() throws {
+        let event = FocusEvent(title: "Dentista", startTime: at(20), endTime: at(21), section: .personal)
+        let request = FocusAlerts.eventRequest(for: event, at: at(20), owner: "qa", style: .focus, name: nil)
+        let backup = try XCTUnwrap(AlertCard.backup(of: request, for: at(20)))
+        let now = try XCTUnwrap(AlertCard.atOnce(backup))
+        XCTAssertNil(now.trigger, "Sin esperar más")
+        XCTAssertEqual(now.identifier, request.identifier, "Reemplaza al que esperaba: no suenan los dos")
+        XCTAssertEqual([now.content.title, now.content.body, now.content.categoryIdentifier], [request.content.title, request.content.body, request.content.categoryIdentifier])
+        XCTAssertEqual(now.content.userInfo as NSDictionary, request.content.userInfo as NSDictionary, "Con su dibujo y sus botones")
+        XCTAssertNil(AlertCard.atOnce(request), "Ese no esperaba detrás de ninguna")
+
+        let usual = try XCTUnwrap(AlertCard.usual(backup, now: at(19)))
+        XCTAssertEqual(usual.identifier, request.identifier)
+        XCTAssertEqual(calendar.date(from: try XCTUnwrap(usual.trigger as? UNCalendarNotificationTrigger).dateComponents), at(20))
+        XCTAssertEqual(usual.content.userInfo as NSDictionary, request.content.userInfo as NSDictionary)
+        XCTAssertNil(AlertCard.usual(backup, now: at(20, 1)), "Esa hora ya pasó: está por sonar")
+        XCTAssertNil(AlertCard.usual(request, now: at(19)))
+    }
+
+    /// El de hoy llega aparte, y el que se repite solo sigue para mañana.
+    func testABlankCardOfSomethingDailyKeepsTheOtherDays() throws {
+        let model = FocusEvent(title: "Yoga", startTime: at(20), endTime: nil, section: .personal, isReminder: true, reminderOffsets: [0])
+        let rule = RepeatRule(id: UUID(), every: .everyDay, model: model, until: nil, filled: day)
+        let beat = DateComponents(hour: 20, minute: 0, second: 0)
+        let request = FocusAlerts.repeatingRequest(.init(rule: rule, lead: 0, beat: beat, next: at(20)), owner: "qa", style: .focus, name: nil)
+        let backup = try XCTUnwrap(AlertCard.backup(of: request, for: at(20)))
+        let now = try XCTUnwrap(AlertCard.atOnce(backup))
+        XCTAssertNil(now.trigger)
+        XCTAssertNotEqual(now.identifier, request.identifier, "Con el mismo nombre se llevaría los demás días")
+        XCTAssertTrue(FocusAlerts.isOurs(now.identifier))
+        XCTAssertEqual(now.content.userInfo["eventId"] as? String, SeriesDay.id(of: rule.id, on: day).uuidString, "El botón marca el de hoy")
+        let usual = try XCTUnwrap(AlertCard.usual(backup, now: at(19))?.trigger as? UNCalendarNotificationTrigger)
+        XCTAssertTrue(usual.repeats)
+        XCTAssertEqual([usual.dateComponents.hour, usual.dateComponents.minute, usual.dateComponents.second], [20, 0, 0])
+    }
+
+    /// Mientras no las dibuje, los avisos llegan como siempre. Otra build, u otro día, empieza de nuevo.
+    func testAfterABlankCardTheUsualAlertsComeBack() throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "en-blanco-\(UUID().uuidString)"))
+        XCTAssertTrue(CardCheck.allows(in: defaults), "Sin motivo para dudar, llegan como tarjeta")
+        CardCheck.failed(in: defaults)
+        XCTAssertFalse(CardCheck.allows(in: defaults))
+        CardCheck.passed(in: defaults)
+        XCTAssertTrue(CardCheck.allows(in: defaults))
+        CardCheck.failed(now: at(8), in: defaults)
+        XCTAssertFalse(CardCheck.allows(now: at(23), in: defaults))
+        XCTAssertTrue(CardCheck.allows(now: at(8).addingTimeInterval(86_500), in: defaults), "Al otro día se prueba de nuevo")
+        defaults.set(["90|Version 26.0": Date().timeIntervalSince1970], forKey: "focus.v2.cardsBlank")
+        XCTAssertTrue(CardCheck.allows(in: defaults), "Lo que pasó con otra build no cuenta")
     }
 
     func testACardIsCountedOnceAndCanBeAnswered() throws {
@@ -341,6 +422,8 @@ final class AlertCardTests: XCTestCase {
         let alert = DayActivityAttributes.Alert(request: "a", at: at(20), text: "Recuerda que tienes que regar las plantas.")
         XCTAssertTrue(AlertLog.add(state, alert, owner: "qa", card: "1", now: at(20), in: defaults))
         XCTAssertFalse(AlertLog.add(state, alert, owner: "qa", card: "1", now: at(20, 1), in: defaults))
+        XCTAssertTrue(AlertLog.knows("1", in: defaults))
+        XCTAssertFalse(AlertLog.knows("2", in: defaults))
         XCTAssertTrue(AlertLog.has("a", at: at(20), in: defaults))
         XCTAssertFalse(AlertLog.has("a", at: at(20).addingTimeInterval(86_400), in: defaults), "La de mañana todavía no llega")
         XCTAssertFalse(AlertLog.has("b", at: at(20), in: defaults))
