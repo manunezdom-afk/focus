@@ -8,7 +8,7 @@ import { NOVA_MAX_ACTIONS } from './novaPendingReview.js'
 import { beforeOffsets } from './novaTemporalEvidence.js'
 import { partActions } from './partOfReview.js'
 import { isPhoto, PHOTO_MARK } from './photoNote.js'
-import { onDays } from './repeats.js'
+import { onDays, weekdaysOf } from './repeats.js'
 import { DAYS, MONTHS, arePeople, datedFrom, hoursIn, mondayOf, monthOf, peopleIn, plain, sameOne, shiftsFor, tablesIn, weekday, wordsIn } from './shiftTable.js'
 
 const DAY_NAMES = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado']
@@ -30,6 +30,8 @@ const whose = /¿(?:De quién agendo los turnos|Cuál eres tú en la tabla)/
 const HOURLESS = /(?:^|\n)(.+?) aparecen? .+, pero la foto no dice la hora\. ¿De qué hora a qué hora/
 /** Y cuando no trae ninguna fecha: «esta», «la próxima», «desde el lunes 8» o «todas». */
 const WEEKLESS = /¿(?:En qué semana|Desde cuándo) agendo los turnos de (.+?): /, REPEATS = /\bLos repito cada \d+ semanas\b/
+/** De quién son los que acaba de proponer: «mejor la próxima» habla de esa persona. Con una fecha suelta («el sábado 6») puede ser solo ese día. */
+const OF = /\bturnos? de (.+?)(?: en «[^»]+»)?(?:, (?:el|del) \d| por semana| en \d+ semanas| que salen en la foto)/i, WEEKISH = /\b(?:semanas?|proxim[ao]|siguiente|otra|esta|viene|desde|partir|todas|siempre|repit\w*)\b/
 const quantity = String.raw`(?:\d{1,3}|una?|dos|tres|cuatro|cinco|diez|quince|veinte|treinta|media|horas?|hrs?|h|minutos?|min|dias?|y|de|con|anticipacion|antelacion|antes)`
 /** «Y avísame una hora antes»: la única condición que no cambia qué turnos son. */
 const NOTICE = new RegExp(String.raw`[,.;]?\s*(?:\b(?:y|con|pero|ponles?|pon|dame|un|unos)\b\s*)*(?:que\s+)?(?:me\s+)?\b(?:avis|record|recuerd|alert|notific)[a-z]*(?:[\s,]+${quantity}\b)*[\s,]+(?:antes|anticipacion|antelacion)\b(?:\s+de\s+(?:cada\s+(?:uno|turno)|entrar|empezar)\b)?`)
@@ -104,7 +106,8 @@ function weekSaid(text, today, people, answers = false) {
   let rest = String(text || '').normalize('NFC')
   const take = pattern => { const found = plain(rest).match(pattern); if (found) rest = `${rest.slice(0, found.index)} ${rest.slice(found.index + found[0].length)}`; return found }
   const lead = String.raw`(?:\b(?:desde|a partir|parten?|partiendo|empieza[n]?|empezando|comienza[n]?|en|de|para|la|el|del|semana|que)\s+)*`
-  const every = !!take(answers ? /(?:\b(?:en|de|para|son|es)\s+)?\b(?:tod[oa]s(?:\s+las\s+semanas)?|cada\s+semana|semanalmente|siempre|fij[oa]s?)\b/ : /(?:\b(?:en|de|para)\s+)?\b(?:todas\s+las\s+semanas|cada\s+semana|semanalmente|siempre)\b/)
+  const again = String.raw`(?:\b(?:que\s+)?(?:se\s+)?(?:repit\w+|repet\w+)\s+)?(?:\b(?:en|de|para|son|es)\s+)?`
+  const every = !!take(new RegExp(answers ? again + String.raw`\b(?:tod[oa]s(?:\s+las\s+semanas)?|cada\s+semana|semanalmente|siempre|fij[oa]s?)\b` : again + String.raw`\b(?:todas\s+las\s+semanas|cada\s+semana|semanalmente|siempre)\b`))
   const both = answers && !!take(/\b(?:l[oa]s\s+dos|ambas)\b/), froms = []
   const dated = take(new RegExp(answers ? lead + String.raw`\b` + SPOKEN_DATE : String.raw`\b(?:desde|a partir|parten?|partiendo|empieza[n]?|empezando|comienza[n]?|semana)\s+${lead}${SPOKEN_DATE}`))
   if (dated) {
@@ -129,16 +132,27 @@ function repliedTo(question, history) {
   const from = history.findLastIndex(item => item?.role === 'user' && isPhoto(item.content)), at = history.findLastIndex((item, index) => index > from && item?.role === 'assistant' && question.test(String(item.content || '')))
   return at < 0 ? '' : String(history.slice(at + 1).find(item => item?.role === 'user')?.content || '')
 }
+/** Lo último que dijo manda: «mejor la próxima» es solo esa. «Desde el lunes 8» cambia desde cuándo, y lo que se repetía se sigue repitiendo. */
+const thenSaid = (before, week, text, repeats) => !week ? before : { every: week.every || repeats || !!before?.every && /\b(?:desde|partir|part\w+|empie\w+|comien\w+)\b/.test(plain(text)), ...(week.month || week.froms.length ? { month: week.month, froms: week.froms } : { month: before?.month, froms: before?.froms || [] }) }
 /**
  * La tabla sin fechas, con las semanas que dijo la persona: al pedirlo, ahora o cuando Focus se las preguntó.
  * `isEvery`: se repite. `isMonth`: todo un mes. Las tablas vuelven iguales si todavía no se sabe desde cuándo.
  */
-function weeksSaid(tables, { photo, note, message, history, today, weekless = null, last = '' }) {
-  const isNew = message === null, people = peopleIn(tables), noted = weekSaid(note, today, people), asking = isNew ? null : weekless ? weekAnswered(message, today, people) : weekSaid(message, today, people)
-  const said = [asking, ...(isNew ? [] : [weekAnswered(repliedTo(WEEKLESS, history), today, people), weekSaid(repliedTo(whose, history), today, people)]), noted].filter(Boolean)
-  const isEvery = said.some(week => week.every) || !!weekless && REPEATS.test(last), starts = said.find(week => week.month || week.froms.length), isMonth = !!starts?.month
-  const dated = isMonth ? tablesIn(`Turnos de ${MONTHS[starts.month - 1]}\n${photo}`, today) : starts || isEvery && tables[0].weeks === 1 ? datedFrom(tables, starts?.froms || [mondayOf(today)]) : tables
-  return { tables: dated, note: noted ? noted.rest : note, rest: asking ? asking.rest : message, isAnswer: !!asking, isEvery: isEvery && !isMonth, isMonth }
+function weeksSaid(tables, { photo, note, message, history, today, weekless = null }) {
+  const isNew = message === null, people = peopleIn(tables), noted = weekSaid(note, today, people)
+  const from = history.findLastIndex(item => item?.role === 'user' && isPhoto(item.content)), at = history.findLastIndex((item, index) => index > from && item?.role === 'assistant' && WEEKLESS.test(String(item.content || '')))
+  const answered = (text, isFirst) => isFirst || WEEKISH.test(plain(text)) ? weekAnswered(text, today, people) : null
+  const asking = isNew ? null : weekless ? weekAnswered(message, today, people) : at >= 0 && answered(message, false) || weekSaid(message, today, people)
+  let told = thenSaid(null, noted, note)
+  if (!isNew) {
+    const first = repliedTo(whose, history), repeats = at >= 0 && REPEATS.test(history[at].content)
+    told = thenSaid(told, weekSaid(first, today, people), first)
+    if (at >= 0) for (const [index, { content }] of history.slice(at + 1).filter(item => item?.role === 'user').entries()) told = thenSaid(told, answered(content, !index), content, !index && repeats)
+    told = thenSaid(told, asking, message, !!weekless && repeats)
+  }
+  const isMonth = !!told?.month, starts = !!told && (isMonth || told.froms.length > 0)
+  const dated = isMonth ? tablesIn(`Turnos de ${MONTHS[told.month - 1]}\n${photo}`, today) : starts || told?.every && tables[0].weeks === 1 ? datedFrom(tables, starts ? told.froms : [mondayOf(today)]) : tables
+  return { tables: dated, note: noted ? noted.rest : note, rest: asking ? asking.rest : message, isAnswer: !!asking, isEvery: !!told?.every && !isMonth }
 }
 const isLooseTable = tables => tables.length > 0 && tables.every(table => table.weeks > 0 && !table.isDated)
 /** De quién lo pide, qué parte y con qué aviso. Null si pide otra cosa. */
@@ -201,12 +215,21 @@ const parts = content => { const [note, ...rest] = String(content).split(PHOTO_M
 /** «Quita los de la bodega», «sin los sábados», «avísame una hora antes», con los turnos en pantalla: se ajustan esos mismos. */
 function adjusted(sent, { groups, notices, whom, out, called }, today, requestId) {
   const drafts = groups.length || notices || called || out.length || whom.length ? partActions(sent, today) : null
-  if (!drafts?.length || !drafts.every(action => action?.type === 'add_event')) return null
+  // Los que se repiten: «sin los sábados» le saca ese día a la regla. Una fecha suelta la mira la IA.
+  const daysOf = ({ event, recurrence: rule }) => ({ weekly: rule?.weekdays || [weekday(event.date)], weekdays: [1, 2, 3, 4, 5], daily: [0, 1, 2, 3, 4, 5, 6] })[rule?.pattern]
+  const isWeekly = !!drafts?.length && drafts.every(action => action?.type === 'add_recurring_event' && daysOf(action))
+  if (!drafts?.length || !isWeekly && !drafts.every(action => action?.type === 'add_event') || isWeekly && groups.some(group => group.days.length || group.spans.length || group.dates.length || group.weeks.length)) return null
+  const on = (day, from) => addCivilDays(from, (day - weekday(from) + 7) % 7), each = isWeekly ? drafts.flatMap(action => daysOf(action).map(day => ({ ...action, of: action, event: { ...action.event, date: on(day, action.event.date) } }))) : drafts
   // «Solo los de Ana», «quita los de Leo», cuando hay de los dos: el nombre está en el título.
   const isOf = (title, names) => names.some(name => plain(title).endsWith(`(${plain(name)})`)), cuts = groups.length || out.length || whom.length
-  const kept = drafts.filter(({ event }) => passes({ title: event.title, date: event.date, from: minutes(event.time) }, groups, today) && !isOf(event.title, out) && (!whom.length || isOf(event.title, whom) || !/\)$/.test(event.title)))
-  if (!kept.length || cuts && kept.length === drafts.length) return null
-  const events = kept.map(action => action.event), text = `${events.length === 1 ? 'Queda 1 turno' : `Quedan ${events.length} turnos`}, ${spanned(events)}${counted(events, 'title')}.`
+  const left = each.filter(({ event }) => passes({ title: event.title, date: event.date, from: minutes(event.time) }, groups, today) && !isOf(event.title, out) && (!whom.length || isOf(event.title, whom) || !/\)$/.test(event.title)))
+  if (!left.length || cuts && left.length === each.length) return null
+  const events = left.map(action => action.event), cycle = isWeekly && drafts[0].recurrence.interval || 1, when = isWeekly ? cycle > 1 ? ` cada ${cycle} semanas` : ' por semana' : `, ${spanned(events)}`
+  const text = `${events.length === 1 ? 'Queda 1 turno' : `Quedan ${events.length} turnos`}${when}${counted(events, 'title')}.`
+  const kept = !isWeekly ? left : drafts.flatMap(action => {
+    const dates = left.filter(item => item.of === action).map(item => item.event.date).sort()
+    return dates.length === daysOf(action).length ? [action] : dates.length ? [{ ...action, event: { ...action.event, date: dates[0] }, recurrence: { ...action.recurrence, pattern: 'weekly', ...onDays(dates.map(weekday).sort((x, y) => x - y)), startDate: dates[0] } }] : []
+  })
   return proposal(requestId, notices || called ? kept.map(action => ({ ...action, event: { ...action.event, ...(called ? calledAs(called, action.event.title) : {}), ...(notices ? { reminderOffsets: notices } : {}) } })) : kept, [cuts ? text : null, toldName(called), toldNotices(notices)].filter(Boolean).join(' '), sent.pendingReview.id)
 }
 
@@ -220,7 +243,7 @@ export function shiftPlan(sent, requestId = null) {
   const isLoose = isLooseTable(tables)
   if (!tables.length || !isLoose && !tables.every(table => table.isDated) || !ROTA.test(plain(content))) return null
   const told = history.filter(item => item?.role === 'assistant').map(item => String(item.content || '')), last = told.at(-1) || '', answers = !isNew && whose.test(last)
-  const weekless = isNew || !isLoose ? null : last.match(WEEKLESS)?.[1], week = isLoose ? weeksSaid(tables, { photo, note: written, message: isNew ? null : message, history, today, weekless, last }) : null
+  const weekless = isNew || !isLoose ? null : last.match(WEEKLESS)?.[1], week = isLoose ? weeksSaid(tables, { photo, note: written, message: isNew ? null : message, history, today, weekless }) : null
   if (weekless && !week.isAnswer) return null
   if (week) tables = week.tables
   const note = week ? week.note : written, isEvery = !!week?.isEvery
@@ -229,16 +252,19 @@ export function shiftPlan(sent, requestId = null) {
   if (hourless && (said.length !== 1 || said[0].to === null || wordsIn(message).length > 12)) return null
   // «Aplícalos y pídeme los que faltan» → «los que faltan»: los mismos nombres, sin los que ya están en la agenda.
   const before = !isNew && REST.test(plain(message)) ? told.slice(-4).findLast(text => /pídeme los que faltan/.test(text))?.match(/turnos? de (.+?)(?: en «[^»]+»)?, (?:el|del) \d/)?.[1] : null
-  const own = isNew ? note : before || hourless || weekless ? `agrega los de ${before || hourless || weekless}` : (week ? week.rest : message).replace(/^\s*(?:no|nop|perd[oó]n|mejor|ya|ok|s[ií]|dale)\s*(?:[,.:;]+\s*|(?=l[oa]s? de\b))/iu, ''), asked = wanted(own, tables)
+  const rest = (!isNew && week ? week.rest : message).replace(/^\s*(?:no|nop|perd[oó]n|mejor|ya|ok|s[ií]|dale)\s*(?:[,.:;]+\s*|(?=l[oa]s? de\b))/iu, '')
+  // «Mejor la próxima», con los de Ana recién propuestos: los mismos, en otra semana.
+  const again = !isNew && !weekless && week?.isAnswer && !peopleIn(tables).some(name => saysName(name, wordsIn(message)).length) ? last.match(OF)?.[1] : null
+  const own = isNew ? note : before || hourless || weekless ? `agrega los de ${before || hourless || weekless}` : again ? `agrega los de ${again}, ${rest}` : rest, asked = wanted(own, tables)
   if (!asked) return null
   // Lo que está en pantalla, ¿salió de esta tabla?
-  const open = sent.pendingReview || null, heads = [...new Set(tables.flatMap(table => table.columns || []))].map(plain), isOurs = !!open && open.actionLabels.every(label => /^Crear: /.test(label) && (/^Crear: Turno\b/.test(label) || heads.some(head => plain(label).includes(head))))
+  const open = sent.pendingReview || null, isMore = /\b(?:tambien|ademas|sum\w*|falt\w*)\b|^\W*y\b/.test(plain(message)), heads = [...new Set(tables.flatMap(table => table.columns || []))].map(plain), isOurs = !!open && open.actionLabels.every(label => /^Crear: /.test(label) && (/^Crear: Turno\b/.test(label) || heads.some(head => plain(label).includes(head))))
   const shownFor = isOurs ? open.actionLabels.join(' ') : ''
-  if (!isNew && isOurs && !asked.whom.some(who => !last.includes(who) && !shownFor.includes(who))) { const change = adjusted(sent, asked, today, requestId); if (change) return change }
+  if (!isNew && !again && isOurs && !asked.whom.some(who => !last.includes(who) && !shownFor.includes(who))) { const change = adjusted(sent, asked, today, requestId); if (change) return change }
   // «Ana», a secas, es la respuesta cuando Focus acaba de preguntar algo; si no, hace falta que pida agregarlo.
   if (!isNew && !answers && !(asked.whom.length && (asked.asks || /\?\s*$/.test(last) || /\b(?:l[oa]s?|cosas|turnos|horarios?) de\b/.test(plain(own))))) return null
   // Lo que ya había pedido cuando Focus le preguntó algo: «los de la bodega» → «Ana, sin los sábados» → «la próxima».
-  const atFirst = answers || weekless || hourless ? wanted(note, tables) : null, then = weekless || hourless ? wanted(repliedTo(whose, history), tables) : null
+  const atFirst = answers || weekless || hourless || again ? wanted(note, tables) : null, then = weekless || hourless || again ? wanted(repliedTo(whose, history), tables) : null
   if (answers && !atFirst) return null
   const first = atFirst || then ? { groups: then?.groups.length ? then.groups : atFirst?.groups, months: then?.months.length ? then.months : atFirst?.months, notices: then?.notices || atFirst?.notices, called: then?.called || atFirst?.called, isMine: atFirst?.isMine } : null
   const people = peopleIn(tables), line = (sent.userMemories || []).find(text => /^(?:nombre|apodo|mi_nombre)\s*:/.test(plain(text))) || '', me = String(sent.name || line.slice(line.indexOf(':') + 1)).trim()
@@ -273,6 +299,12 @@ export function shiftPlan(sent, requestId = null) {
   const saved = shift => events.some(event => event?.date === shift.date && minutes(event.time) === shift.from && (plain(event.title).includes(plain(shift.title)) || called && plain(event.title).includes(plain(called.text))) && (whom.length < 2 || plain(event.title).includes(plain(shift.who))))
   const left = found.flatMap(item => item.noHour).filter(item => passes(item, groups, today)), outside = left.filter(item => !item.isUnread).map(item => weekday(item.date))
   const isOut = outside.length && new Set(outside).size < 4 ? `${daysNamed(outside)} ${new Set(outside).size > 1 ? 'no traen hora y quedaron' : 'no trae hora y quedó'} fuera.` : null
+  // «No, los de Leo», con los de Ana en pantalla: los cambia. «También los de Leo» los suma, sin repetir los que ya están ahí.
+  const replaces = !isNew && isOurs && !isMore ? open.id : null, isShown = shift => !isNew && isOurs && isMore && open.actionLabels.some(label => {
+    if (!plain(label).startsWith(plain(`Crear: ${eventOf(shift, { called, named }).title} · `)) || !label.includes(` · ${twelve(shift.from)}`)) return false
+    const [, rule, since] = label.match(/ · ([^·]+) · desde (\d{4}-\d{2}-\d{2})$/) || []
+    return rule ? shift.date >= since && !!weekdaysOf(rule)?.includes(weekday(shift.date)) : label.includes(` · ${shift.date} · `)
+  })
   if (isEvery && asks.length) {
     // «Todas»: una repetición por cada hora, desde la primera vez que falta. Dos semanas que se alternan se repiten cada dos.
     const cycle = 7 * tables[0].weeks, next = shift => { let date = shift.date; while (date < today || date === today && shift.from <= now) date = addCivilDays(date, cycle); return { ...shift, date } }, series = new Map()
@@ -282,9 +314,10 @@ export function shiftPlan(sent, requestId = null) {
     const unread = [...new Set(left.filter(item => item.isUnread).map(item => weekday(item.date)))]
     if (!actions.length) return answer(requestId, { reply: `Los turnos de ${names} que salen en la foto ya están en tu agenda.` })
     return proposal(requestId, actions.slice(0, NOVA_MAX_ACTIONS), [`Encontré ${asks.length} ${asks.length === 1 ? 'turno' : 'turnos'} de ${names} ${cycle > 7 ? `en ${cycle / 7} semanas` : 'por semana'}${counted(asks, whom.length > 1 ? 'who' : 'title')}. ${sent.repeats ? `Se repiten ${cycle > 7 ? `cada ${cycle / 7} semanas` : 'todas las semanas'}` : 'Van por tres meses'}, desde el ${dayOf(actions[0].event.date)}.`,
-      toldName(called), toldNotices(notices), isOut, unread.length ? `No alcancé a leer ${listed(unread.map(day => `el ${DAY_NAMES[day]}`))}: ${unread.length > 1 ? 'compáralos' : 'compáralo'} con la foto.` : null].filter(Boolean).join(' '))
+      toldName(called), toldNotices(notices), isOut, unread.length ? `No alcancé a leer ${listed(unread.map(day => `el ${DAY_NAMES[day]}`))}: ${unread.length > 1 ? 'compáralos' : 'compáralo'} con la foto.` : null].filter(Boolean).join(' '), replaces)
   }
-  const fresh = ahead.filter(shift => !saved(shift)), bare = all.length ? [] : found.flatMap(item => item.noHour).filter(item => !item.isClosed && !item.isUnread && item.date >= today && (!months.length || months.includes(Number(item.date.slice(5, 7)))) && passes(item, groups, today))
+  if (ahead.length && ahead.every(isShown)) return answer(requestId, { reply: `Los turnos de ${names} que salen en la foto ya están en la propuesta.` })
+  const fresh = ahead.filter(shift => !saved(shift) && !isShown(shift)), kept = ahead.filter(saved).length, shownToo = ahead.length - fresh.length - kept, bare = all.length ? [] : found.flatMap(item => item.noHour).filter(item => !item.isClosed && !item.isUnread && item.date >= today && (!months.length || months.includes(Number(item.date.slice(5, 7)))) && passes(item, groups, today))
   // «Día» y «Noche» sin explicar no son la misma hora: con una sola respuesta no alcanza.
   if (new Set(bare.map(item => item.title)).size > 1) return null
   if (bare.length) { const days = new Set(bare.map(item => item.date)).size; return answer(requestId, { mode: 'clarification', shouldAskUser: true, reply: `${names} ${whom.length > 1 ? 'aparecen' : 'aparece'} ${days === 1 ? '1 día' : `${days} días`}, ${spanned(bare.sort((a, b) => a.date.localeCompare(b.date)))}, pero la foto no dice la hora. ¿De qué hora a qué hora ${whom.length > 1 ? 'son sus turnos' : days === 1 ? 'es su turno' : 'son sus turnos'}?` }) }
@@ -297,10 +330,9 @@ export function shiftPlan(sent, requestId = null) {
     isOut,
     unread.length ? unread.length > 3 ? `Hay ${unread.length} días que no alcancé a leer: compáralos con la foto.` : `No alcancé a leer ${listed(unread.map(date => `el ${DAY_NAMES[weekday(date)]} ${Number(date.slice(8))}`))}: ${unread.length > 1 ? 'compáralos' : 'compáralo'} con la foto.` : null,
     starred.length ? `${daysNamed(starred)} ${new Set(starred).size > 1 ? 'traen' : 'trae'} un asterisco: mira la nota de la foto.` : null,
-    ahead.length > fresh.length ? `${ahead.length - fresh.length === 1 ? 'Otro ya estaba' : `Otros ${ahead.length - fresh.length} ya estaban`} en tu agenda.` : null,
+    kept ? `${kept === 1 ? 'Otro ya estaba' : `Otros ${kept} ya estaban`} en tu agenda.` : null, shownToo > 0 ? `${shownToo === 1 ? 'Otro ya estaba' : `Otros ${shownToo} ya estaban`} en la propuesta.` : null,
     clash ? `${clash} Revísalo antes de aplicar.` : null].filter(Boolean).join(' ')
-  // «No, los de Leo», con los de Ana en pantalla: los cambia. «También los de Leo» los suma.
-  return proposal(requestId, actions, text, !isNew && isOurs && !/\b(?:tambien|ademas|sum\w*|falt\w*)\b|^\W*y\b/.test(plain(message)) ? open.id : null)
+  return proposal(requestId, actions, text, replaces)
 }
 
 /** Las tablas de turnos de las que se habla, y quiénes nombra. */

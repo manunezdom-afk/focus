@@ -235,6 +235,28 @@ test('who, which ones, which week and what time are asked one at a time, and not
   assert.equal(hours, 'Ana aparece 2 días, el 1 y el 3 de febrero, pero la foto no dice la hora. ¿De qué hora a qué hora son sus turnos?')
   assert.deepEqual(brief(plan('de 9 a 15', { history: talk(photo('los de Ana', bare), first, 'la próxima', hours) })), ['2027-02-01 9:00 AM-3:00 PM Turno', '2027-02-03 9:00 AM-3:00 PM Turno'])
 })
+test('with the shifts on screen, the week is changed in the same words', () => {
+  const first = photo('los de Ana', LOOSE), question = plan(first).reply, names = ['domingos', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábados']
+  const onScreen = action => `${label(action)}${action.recurrence ? ` · ${action.recurrence.weekdays.length > 1 ? '' : 'todos '}los ${action.recurrence.weekdays.map(day => names[day]).join(' y ')} · desde ${action.recurrence.startDate}` : ''}`
+  const after = (answer, words) => { const shown = plan(answer, { repeats: true, history: talk(first, question) }); return plan(words, { repeats: true, history: talk(first, question, answer, shown.follow_up_question), pendingReview: { id: 'p1', originalRequest: first, actionLabels: shown.proposed_actions.map(onScreen) } }) }
+  const rules = result => result.proposed_actions.map(({ recurrence }) => recurrence && `${recurrence.startDate.slice(5)} ${recurrence.weekdays}`)
+  for (const words of ['mejor la próxima', 'no, la próxima semana']) for (const answer of ['esta', 'todas']) { const result = after(answer, words); assert.deepEqual(days(result), ['02-01', '02-03', '02-06'], words); assert.equal(result.replacesProposalId, 'p1'); assert.deepEqual(rules(result), [undefined, undefined, undefined]) }
+  for (const words of ['mejor todas las semanas', 'que se repitan todas las semanas']) { const result = after('la próxima', words); assert.deepEqual(rules(result), ['02-01 1', '02-03 3', '02-06 6'], words); assert.equal(result.replacesProposalId, 'p1') }
+  // Lo que se repetía se sigue repitiendo si solo cambia desde cuándo, y quitar un día lo quita de la regla.
+  assert.deepEqual(rules(after('todas', 'mejor desde el lunes 8')), ['02-08 1', '02-10 3', '02-13 6'])
+  const fewer = after('todas', 'sin los sábados'); assert.deepEqual(rules(fewer), ['02-01 1', '02-03 3']); assert.equal(fewer.follow_up_question, 'Quedan 2 turnos por semana.'); assert.equal(fewer.replacesProposalId, 'p1')
+  // La misma hora de lunes a viernes es una sola repetición, y se le saca un día igual.
+  const office = photo('los de Ana', `Turnos\n${['lunes', 'martes', 'miércoles', 'jueves', 'viernes'].map(day => `${day}: Ana: 9-15 | Leo: 15-21`).join('\n')}`), asked = plan(office).reply, all = plan('todas', { repeats: true, history: talk(office, asked) })
+  // El de hoy ya empezó: parte mañana, viernes.
+  assert.deepEqual(rules(all), ['01-29 1,2,3,4,5'])
+  const shorter = plan('sin los viernes', { repeats: true, history: talk(office, asked, 'todas', all.follow_up_question), pendingReview: { id: 'p1', originalRequest: office, actionLabels: ['Crear: Turno · 2027-01-29 · 9:00 AM–3:00 PM · de lunes a viernes · desde 2027-01-29'] } })
+  assert.deepEqual([rules(shorter), shorter.follow_up_question], [['02-01 1,2,3,4'], 'Quedan 4 turnos por semana.'])
+  // «También» suma, sin repetir lo que ya está en pantalla.
+  const more = after('esta', 'también la próxima'); assert.deepEqual(days(more), ['02-01', '02-03', '02-06']); assert.equal(more.replacesProposalId, undefined)
+  for (const answer of ['la próxima', 'todas']) assert.equal(after(answer, 'también la próxima').reply, 'Los turnos de Ana que salen en la foto ya están en la propuesta.', answer)
+  assert.deepEqual(days(after('la próxima', 'también los de Leo')), ['02-01', '02-02']); assert.deepEqual(rules(after('todas', 'mejor los de Leo')), ['02-01 1', '02-02 2'])
+  for (const words of ['gracias', '¿qué tengo mañana?', 'mañana tengo dentista']) assert.equal(after('la próxima', words), null, words)
+})
 test('with something else to do, the AI gets the same weeks and never makes them up', async () => {
   const more = ' y recuérdame comprar pan el lunes a las 8', context = { todayISO: today }
   assert.match(shiftNote(photo(`los de Ana${more}`, LOOSE), [], context, now), /SIN FECHAS: la foto trae una semana y no dice cuál es\. No la adivines/)
