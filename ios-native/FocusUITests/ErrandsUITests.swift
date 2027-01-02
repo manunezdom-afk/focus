@@ -105,7 +105,8 @@ final class ErrandsUITests: FocusUITestCase {
     /// Un encargo entero sin escribir nada: lo que Focus ya sabe de Ana queda puesto, y lo demás se toca.
     func testAnErrandArrivesAndGoesToTheAgenda() {
         // En un Mac lento, con menos llegaba antes de mirar cómo se ve mientras busca.
-        launch(["--nova-preview-flow", "--nova-preview-delay=25", "--ask-ai-consent", "--birthday-preview=12"])
+        // Y «Deshacer» dura 10 segundos: en iOS 17.5 la prueba llegó a tocarlo a los 11,7.
+        launch(["--nova-preview-flow", "--nova-preview-delay=25", "--ask-ai-consent", "--birthday-preview=12", "--notice-seconds=60"])
         reveal(element("errand.idea.gift"))
         shot("Encargos: por dónde empezar")
         XCTAssertTrue(element("errand.new").isHittable, "También se puede pedir sin una idea")
