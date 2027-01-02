@@ -531,7 +531,7 @@ struct PlacesView: View {
                 .accessibilityElement(children: .combine)
                 .accessibilityHint("Abre para cambiarlo")
                 .accessibilityIdentifier("places.row.\(place.name)")
-                .swipeActions { Button("Quitar", role: .destructive) { remove(place) }.tint(.red) }
+                .swipeActions { Button("Quitar", role: .sweep) { remove(place) }.tint(.red) }
             }
             if let removed {
                 HStack {

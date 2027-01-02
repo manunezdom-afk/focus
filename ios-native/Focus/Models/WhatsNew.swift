@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 149, note: "En un iPhone chico, los ejemplos de Novedades se ven enteros. Y en iOS 17, borrar deslizando es más seguro."),
         Release(build: 148, note: "En iOS 17, Focus se quedaba pegado al decirme desde la barra cosas como «divide la cuenta». Ya no."),
         Release(build: 147, note: "En un iPhone chico, la hoja donde armas un encargo o una ayuda se abre más alta, y se lee entera."),
         Release(build: 146, note: "Si se acaban tus mensajes del día, te digo cuándo vuelven. Lo que ibas a pedirme queda como tarea con un toque."),

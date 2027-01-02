@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 148
+const BUILD = 149
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,

@@ -5260,6 +5260,9 @@ final class FocusDataStore: ObservableObject {
     /// Dictado o escrito mientras Focus aún respondía lo anterior. Sale solo al
     /// terminar, aunque la persona haya cambiado de pestaña.
     @Published private(set) var novaWaitingText: String?
+    /// Lo que se viene a ver al tocar la pestaña Focus: está respondiendo o algo falló. Entre una respuesta y el mensaje que
+    /// esperaba su turno hay un instante sin nada en curso: tocarla justo ahí abría la portada y no la conversación.
+    var isTalkOpen: Bool { isNovaTyping || novaWaitingText != nil || novaErrorMessage != nil || novaAccountGateText != nil }
     /// El último que ya salió, para que su campo se vacíe.
     private(set) var novaWaitingTextSent: String?
     /// Lo que se reintentó y ya salió: deja de ser un borrador y su campo se vacía.

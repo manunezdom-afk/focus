@@ -1039,7 +1039,7 @@ struct MiDiaView: View {
         // solo deja de verse aquí: el Calendario no se toca.
         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
             // Con el papel de borrar, la fila se va antes de preguntar.
-            Button(role: store.repeatRule(of: event) == nil ? .destructive : nil) { delete(event) } label: { Label("Eliminar", systemImage: "trash") }
+            Button(role: store.repeatRule(of: event) == nil ? .sweep : nil) { delete(event) } label: { Label("Eliminar", systemImage: "trash") }
                 .buttonStyle(.automatic).labelStyle(.automatic).tint(.red)
         }
         // Lo que ya hizo sale de Hoy y deja de avisar, sin tener que borrarlo.

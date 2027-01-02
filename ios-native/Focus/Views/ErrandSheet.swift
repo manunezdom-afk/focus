@@ -31,26 +31,38 @@ struct ErrandStarts: View {
                 Text("Toca una idea y la armamos juntos. Busco en internet, reviso cada página y te aviso.").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: typeSize.isAccessibilitySize ? 1 : 2), spacing: 10) {
-                ForEach(ErrandStart.all(for: store.birthdayBook, now: NovaResponder.referenceNow)) { start in
-                    Button {
-                        HapticManager.shared.tick()
-                        onPick(start)
-                    } label: {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Image(systemName: start.idea.symbol).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).frame(height: 22).accessibilityHidden(true)
-                            Text(start.title).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
-                                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
-                        .focusPanel()
-                    }
-                    .buttonStyle(.focusPress)
-                    .accessibilityIdentifier("\(identifier).\(start.id)")
+            let starts = ErrandStart.all(for: store.birthdayBook, now: NovaResponder.referenceNow), across = typeSize.isAccessibilitySize ? 1 : 2
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: across), spacing: 10) {
+                ForEach(Array(starts.enumerated()), id: \.element.id) { index, start in
+                    let first = index / across * across
+                    card(start, beside: starts[first..<min(first + across, starts.count)])
                 }
             }
         }
+    }
+
+    /// `beside`: las de su renglón. Cada una guarda el alto del nombre más largo: con «Un regalo para Ana» en dos líneas, la de
+    /// al lado quedaba más baja y a media altura.
+    private func card(_ start: ErrandStart, beside: ArraySlice<ErrandStart>) -> some View {
+        Button {
+            HapticManager.shared.tick()
+            onPick(start)
+        } label: {
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: start.idea.symbol).font(.body.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).frame(height: 22).accessibilityHidden(true)
+                ZStack(alignment: .topLeading) {
+                    ForEach(beside) { Text($0.title).hidden() }
+                    Text(start.title)
+                }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+                .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, minHeight: 78, alignment: .topLeading)
+            .focusPanel()
+        }
+        .buttonStyle(.focusPress)
+        .accessibilityIdentifier("\(identifier).\(start.id)")
     }
 }
 

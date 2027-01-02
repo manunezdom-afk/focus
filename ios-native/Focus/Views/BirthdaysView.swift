@@ -74,7 +74,7 @@ struct BirthdaysView: View {
                 .accessibilityHint("Abre para cambiarlo o quitarlo")
                 .accessibilityIdentifier("birthdays.row.\(next.person.name)")
                 .swipeActions {
-                    Button("Quitar", role: .destructive) { remove(next.person) }.tint(.red)
+                    Button("Quitar", role: .sweep) { remove(next.person) }.tint(.red)
                 }
             }
             if let removed {

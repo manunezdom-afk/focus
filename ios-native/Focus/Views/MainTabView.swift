@@ -546,7 +546,7 @@ struct MainTabView: View {
         .onChange(of: nav.selectedTab) { _, tab in
             guard tab == .nova else { return }
             // Focus está respondiendo, o algo falló: eso es lo que viene a ver.
-            if store.isNovaTyping || store.novaErrorMessage != nil || store.novaAccountGateText != nil { nav.conversing = true }
+            if store.isTalkOpen { nav.conversing = true }
         }
         .onChange(of: notificationService.pendingEventTap, initial: true) { _, tap in
             guard let tap else { return }

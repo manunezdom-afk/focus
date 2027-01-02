@@ -235,7 +235,10 @@ struct WhatsNewView: View {
 
     /// El ejemplo ocupa poco más de la mitad, y nunca menos de lo que necesita para verse entero.
     private func stage<Scene: View>(@ViewBuilder _ scene: () -> Scene) -> some View {
-        scene().containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.57, 280), 400) }
+        NewsStageHeight {
+            Color.clear.frame(width: 1).containerRelativeFrame(.vertical) { height, _ in min(max(height * 0.57, 280), 400) }
+            scene()
+        }
     }
 
     private func words(_ title: String, _ detail: String, id: String) -> some View {
@@ -443,6 +446,30 @@ struct WhatsNewView: View {
             pages = WhatsNew.features.map(Page.feature)
             current = pages.first
         }
+    }
+}
+
+/// El alto previsto (el de lo primero que lleva) o más, si el ejemplo lo pide: en un iPhone SE más de la mitad se salían de su tarjeta,
+/// que quedaba sin su borde de arriba y pegada al título. Crece con el ejemplo y no vuelve a achicarse: el texto de abajo no sube y baja.
+private struct NewsStageHeight: Layout {
+    struct Tallest { var width: CGFloat = 0, height: CGFloat = 0 }
+
+    func makeCache(subviews: Subviews) -> Tallest { Tallest() }
+    func updateCache(_ cache: inout Tallest, subviews: Subviews) {}
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Tallest) -> CGSize {
+        let planned = subviews[0].sizeThatFits(.unspecified).height
+        let scene = subviews[1].sizeThatFits(.init(width: proposal.width, height: planned))
+        // Se recuerda solo lo que no cupo: lo previsto baja cuando aparece la barra de abajo. Con otro ancho, tampoco cuenta.
+        let asked = scene.height > planned ? scene.height : 0
+        guard let width = proposal.width else { return CGSize(width: scene.width, height: max(planned, asked)) }
+        cache = Tallest(width: width, height: max(asked, width == cache.width ? cache.height : 0))
+        return CGSize(width: width, height: max(planned, cache.height))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Tallest) {
+        subviews[0].place(at: bounds.origin, proposal: .unspecified)
+        subviews[1].place(at: bounds.origin, proposal: .init(bounds.size))
     }
 }
 

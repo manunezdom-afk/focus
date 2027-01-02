@@ -1,3 +1,4 @@
+import Combine
 import XCTest
 import AVFoundation
 import Speech
@@ -1578,13 +1579,18 @@ extension NovaExecutionTests {
             for _ in 0..<300 where !ready() { try await Task.sleep(for: .milliseconds(10)) }
         }
 
+        // Entre una respuesta y el mensaje que sigue hay un instante sin nada en curso: tocar Focus justo ahí abría la portada.
+        var isOpen: [Bool] = []
+        let pauses = store.$isNovaTyping.removeDuplicates().dropFirst().filter { !$0 }.sink { _ in Task { @MainActor in isOpen.append(store.isTalkOpen) } }
         store.sendNovaMessage("primero")
         try await until { release != nil }
         store.sendNovaMessageWhenFree(" segundo ")
         XCTAssertEqual(store.novaWaitingText, "segundo")
         XCTAssertEqual(messages, ["primero"])
         release?.resume(); release = nil
-        try await until { messages.count == 2 && !store.isNovaTyping }
+        try await until { messages.count == 2 && !store.isNovaTyping && isOpen.count == 2 }
+        XCTAssertEqual(isOpen, [true, false], "Sigue en la conversación hasta que no quede nada por contestar")
+        pauses.cancel()
         XCTAssertEqual(messages, ["primero", "segundo"])
         XCTAssertNil(store.novaWaitingText)
         XCTAssertEqual(store.novaWaitingTextSent, "segundo")

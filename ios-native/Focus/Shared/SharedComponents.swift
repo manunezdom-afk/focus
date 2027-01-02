@@ -1084,6 +1084,14 @@ extension View {
     }
 }
 
+/// El papel del botón que borra al deslizar una fila. Con `.destructive`, iOS saca la fila antes de que cambie lo que muestra la lista,
+/// y después la pone al día otra vez. En iOS 17 Focus se cerró una vez en ese segundo paso: ahí va sin papel, con un solo cambio.
+extension ButtonRole {
+    static var sweep: ButtonRole? {
+        if #available(iOS 18, *) { return .destructive } else { return nil }
+    }
+}
+
 /// El alto de las hojas donde se arma una frase o un encargo. En un iPhone chico, una parte de la pantalla no basta: la última línea
 /// quedaba detrás del botón.
 extension PresentationDetent {

@@ -762,9 +762,9 @@ enum VoicePreview {
                 }
             }))
         if mode == "processing" || mode == "late" { service.quietBeforeFinishing = 30 }
-        // En silencio se cierra solo a los 10 s: una prueba lenta creía que lo había cerrado ella.
-        if mode == "silence" { service.silenceWithoutWords = 120 }
-        if mode == "long" || mode == "slow" { service.silenceAfterWords = 120 }
+        // Callado se cierra solo, a los 10 s o a los 15 de la última palabra: una prueba lenta creía que lo había cerrado ella.
+        service.silenceWithoutWords = 120
+        service.silenceAfterWords = 120
         return service
     }
 

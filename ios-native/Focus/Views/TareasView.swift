@@ -252,7 +252,7 @@ struct TareasView: View {
                     }
                     .fadesAway(isTurning)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
+                        Button(role: .sweep) {
                             store.deleteTaskWithUndo(task.id)
                         } label: { Label("Eliminar", systemImage: "trash") }
                         .tint(.red).labelStyle(.automatic)
