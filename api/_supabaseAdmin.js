@@ -72,7 +72,7 @@ export async function getUserFromAuthDetailed(req, { admin, diagnostics = true }
     const { data, error } = await client.auth.getUser(token)
     if (error) return classifyAuthError(error, result)
     if (typeof data?.user?.id !== 'string' || !data.user.id) return result('unavailable', 'invalid_response')
-    return result('authenticated', 'verified', { id: data.user.id, email: data.user.email || null })
+    return result('authenticated', 'verified', { id: data.user.id, email: data.user.email || null, createdAt: data.user.created_at || null })
   } catch (error) {
     return classifyAuthError(error, result)
   }

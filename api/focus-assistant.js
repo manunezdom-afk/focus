@@ -44,7 +44,7 @@ export default async function handler(req, res) {
   Object.assign(validated.body, { iosBuild: build, quietApp: !!build && !validated.body.alarms })
   const requestId = novaRequestId(req.headers['x-request-id'])
   const admin = getSupabaseAdmin()
-  const plan = await getUserPlan(admin, userId)
+  const plan = await getUserPlan(admin, userId, auth.user)
   try {
     const result = await execute({ admin, userId, requestId, body: validated.body, plan, forecast: cityForecast })
     return res.status(result.httpStatus).json(result.body)

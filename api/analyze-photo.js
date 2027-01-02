@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto'
 import { rateLimited, clientIp } from './_lib/rateLimit.js'
 import { rejectCrossSiteUnsafe, setCorsHeaders } from './_lib/security.js'
-import { getSupabaseAdmin, getUserIdFromAuth } from './_supabaseAdmin.js'
+import { getSupabaseAdmin, getUserFromAuth } from './_supabaseAdmin.js'
 import { ACTION_TYPES, getUserPlan, messageForLimit } from './_lib/usageLimits.js'
 import { extractAnthropicUsage, trackAIUsageEvent } from './_lib/aiUsageTracking.js'
 import { calculateAICost } from './_lib/aiPricing.js'
@@ -250,7 +250,7 @@ export async function executePhotoRequest({ admin, userId, requestId, plan, inpu
   return finalized.status === 'completed' ? response : unavailable(requestId)
 }
 
-export function createPhotoHandler({ authenticate = getUserIdFromAuth, getAdmin = getSupabaseAdmin,
+export function createPhotoHandler({ authenticate = getUserFromAuth, getAdmin = getSupabaseAdmin,
   getPlan = getUserPlan, execute = executePhotoRequest, limited = rateLimited } = {}) {
   return async function handler(req, res) {
     setCorsHeaders(req, res, { methods: 'POST, OPTIONS' })
@@ -260,9 +260,9 @@ export function createPhotoHandler({ authenticate = getUserIdFromAuth, getAdmin 
     if (req.method !== 'POST') return res.status(405).json({ error: 'method_not_allowed' })
     if (rejectCrossSiteUnsafe(req, res)) return
     if (limited(clientIp(req), { max: 12, windowMs: 60_000 })) return res.status(429).json({ error: 'rate_limit', message: 'Demasiadas solicitudes. Espera un momento.' })
-    let userId
-    try { userId = await authenticate(req) } catch { return res.status(503).json({ error: 'auth_unavailable', message: 'No pude comprobar tu sesión. Vuelve a intentarlo.' }) }
-    if (!userId) return res.status(401).json({ error: 'auth_required', message: 'Inicia sesión para analizar fotos.' })
+    let user
+    try { user = await authenticate(req) } catch { return res.status(503).json({ error: 'auth_unavailable', message: 'No pude comprobar tu sesión. Vuelve a intentarlo.' }) }
+    if (!user) return res.status(401).json({ error: 'auth_required', message: 'Inicia sesión para analizar fotos.' })
     const requestId = novaRequestId(req.headers?.['x-request-id'] || req.body?.requestId)
     let input
     try { input = preparePhotoInput(req.body) } catch (error) {
@@ -272,8 +272,8 @@ export function createPhotoHandler({ authenticate = getUserIdFromAuth, getAdmin 
     let response
     try {
       const admin = getAdmin()
-      const plan = await getPlan(admin, userId)
-      response = await execute({ admin, userId, requestId, plan, input })
+      const plan = await getPlan(admin, user.id, user)
+      response = await execute({ admin, userId: user.id, requestId, plan, input })
     } catch { response = unavailable(requestId) }
     return res.status(response.httpStatus).json(response.body)
   }

@@ -29,12 +29,22 @@
 export const PLANS = Object.freeze({
   FREE:         'free',
   EARLY_ACCESS: 'early_access',
-  PLUS:         'plus',     // reservado, sin pagos todavía
+  PLUS:         'plus',     // Focus Plus: se compra en la app (`plusPlan.js`)
   PRO:          'pro',      // reservado, sin pagos todavía
   ADMIN:        'admin',
 })
 
 export const VALID_PLANS = new Set(Object.values(PLANS))
+
+/**
+ * Focus Plus en venta. **Prenderlo es decisión del dueño**: desde ese momento el plan gratis queda con menos mensajes y
+ * encargos (`FREE_ON_SALE`), y quien ya tenía su cuenta antes de `since` conserva Plus sin pagar. Apagado, nadie ve que
+ * existe y los límites de todos siguen como siempre. Antes solo lo ven la cuenta con que revisa Apple (`early_access`) y las
+ * del dueño (`admin`), para probarlo.
+ */
+export const SALE = Object.freeze({ isOn: false, since: null })
+/** Si a una cuenta con este plan se le puede ofrecer Focus Plus. */
+export const canBuyPlus = (plan, { isOn } = SALE) => (isOn ? [PLANS.FREE, PLANS.EARLY_ACCESS] : [PLANS.EARLY_ACCESS, PLANS.ADMIN]).includes(plan)
 
 // Action types canónicos. Los handlers DEBEN usar estos valores; no llaves
 // libres tipo 'focus-assistant' o el nombre del archivo. Esto desacopla los
@@ -70,8 +80,9 @@ export const VALID_ACTION_TYPES = new Set(Object.values(ACTION_TYPES))
 //     procesamiento backend significativo.
 //   * Free es conservador: priorizamos contener costos antes que volumen.
 //   * Early Access es ~3x free, pensado para 60-90 días de cohort beta.
-//   * Plus/Pro están como placeholder con números altos pero no operan
-//     todavía (no hay pagos).
+//   * Plus es lo que se vende en la app (`SALE`). Su gasto sigue dentro de los
+//     topes por persona y de todos juntos (`novaAdmission.js`).
+//   * Pro está como placeholder con números altos pero no opera todavía.
 //   * Admin tiene techo muy alto pero no infinito → un bug en el cliente
 //     no nos vacía el presupuesto.
 
@@ -106,15 +117,15 @@ const LIMITS = Object.freeze({
     [ACTION_TYPES.ERRAND_CHECK]:         { daily: 3, monthly: 60 },
   },
   [PLANS.PLUS]: {
-    [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 200 },
-    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 200 },
-    [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]: { daily: 50  },
-    [ACTION_TYPES.ORGANIZE_DAY]:         { daily: 30  },
-    [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 10 },
-    [ACTION_TYPES.VOICE_AI]:             { daily: 100 },
-    [ACTION_TYPES.PHOTO_ANALYSIS]:       { daily: 50  },
-    [ACTION_TYPES.ERRAND]:               { daily: 10, monthly: 100 },
-    [ACTION_TYPES.ERRAND_CHECK]:         { daily: 6, monthly: 180 },
+    [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 50  },
+    [ACTION_TYPES.NOVA_SMART_ACTION]:    { daily: 50  },
+    [ACTION_TYPES.NOVA_PREMIUM_MESSAGE]: { daily: 20  },
+    [ACTION_TYPES.ORGANIZE_DAY]:         { daily: 10  },
+    [ACTION_TYPES.WEEKLY_PLANNING]:      { weekly: 3  },
+    [ACTION_TYPES.VOICE_AI]:             { daily: 30  },
+    [ACTION_TYPES.PHOTO_ANALYSIS]:       { daily: 15  },
+    [ACTION_TYPES.ERRAND]:               { daily: 5, monthly: 30 },
+    [ACTION_TYPES.ERRAND_CHECK]:         { daily: 3, monthly: 60 },
   },
   [PLANS.PRO]: {
     [ACTION_TYPES.NOVA_MESSAGE]:         { daily: 1000 },
@@ -138,6 +149,14 @@ const LIMITS = Object.freeze({
     [ACTION_TYPES.ERRAND]:               { daily: HUGE },
     [ACTION_TYPES.ERRAND_CHECK]:         { daily: HUGE },
   },
+})
+
+/** El plan gratis cuando Focus Plus está en venta. Todo lo que no cuesta IA sigue sin límite. */
+const FREE_ON_SALE = Object.freeze({
+  [ACTION_TYPES.NOVA_MESSAGE]:      { daily: 10 },
+  [ACTION_TYPES.NOVA_SMART_ACTION]: { daily: 10 },
+  [ACTION_TYPES.ERRAND]:            { daily: 3, monthly: 3 },
+  [ACTION_TYPES.ERRAND_CHECK]:      { daily: 1, monthly: 15 },
 })
 
 // Mensajes humanos por (plan, action_type). Devolvemos uno fallback si la
@@ -217,12 +236,6 @@ function normalizePlan(value) {
   return VALID_PLANS.has(v) ? v : PLANS.FREE
 }
 
-function isExpired(expiresAt) {
-  if (!expiresAt) return false
-  const t = new Date(expiresAt).getTime()
-  return Number.isFinite(t) && t < Date.now()
-}
-
 /**
  * Devuelve el plan efectivo del usuario.
  *   * Sin fila → 'free'
@@ -230,34 +243,43 @@ function isExpired(expiresAt) {
  *   * Plan inválido (legacy) → 'free'
  *   * Falla de DB → 'free' (degradación segura: el peor caso es bloquear
  *     más rápido a un usuario premium, no dejar pasar a un free).
+ *   * Con Plus en venta, quien ya tenía su cuenta lo conserva gratis.
  */
-export async function getUserPlan(admin, userId) {
-  if (!admin || !userId) return PLANS.FREE
-  try {
-    const { data, error } = await admin
-      .from('user_plans')
-      .select('plan, expires_at')
-      .eq('user_id', userId)
-      .maybeSingle()
-    if (error) {
-      // Si la tabla aún no existe, no rompemos nada: tratamos como free.
-      if (/does not exist|relation .* does not exist/i.test(error.message || '')) {
-        return PLANS.FREE
-      }
-      return PLANS.FREE
-    }
-    if (!data) return PLANS.FREE
-    if (isExpired(data.expires_at)) return PLANS.FREE
-    return normalizePlan(data.plan)
-  } catch {
-    return PLANS.FREE
-  }
+export async function getUserPlan(admin, userId, account = {}) {
+  return (await getPlanDetails(admin, userId, account)).plan
 }
 
-export function getLimit(plan, actionType) {
+/** El plan y de dónde viene: `app_store` lo pagó, `founder` ya estaba antes de la venta, `gift` se lo dieron. */
+export async function getPlanDetails(admin, userId, { createdAt = null, sale = SALE, now = Date.now() } = {}) {
+  const row = await planRow(admin, userId), bought = String(row?.granted_by || '').startsWith('app_store')
+  // Apple renueva cerca de la hora en que vence, y su aviso puede demorar: un rato más, para no cortarle a quien ya pagó.
+  const ends = row?.expires_at ? Date.parse(row.expires_at) + (bought && row.plan === PLANS.PLUS ? RENEWAL_SLACK_MS : 0) : null
+  const plan = row && !(ends < now && ends !== null) ? normalizePlan(row.plan) : PLANS.FREE
+  if (plan !== PLANS.FREE) return { plan, source: bought ? 'app_store' : 'gift', until: bought && row.expires_at ? new Date(row.expires_at).toISOString() : null }
+  const isFounder = sale.isOn && Date.parse(createdAt) < Date.parse(sale.since)
+  return isFounder ? { plan: PLANS.PLUS, source: 'founder', until: null } : { plan: PLANS.FREE, source: null, until: null }
+}
+
+const RENEWAL_SLACK_MS = 12 * 3600_000
+
+async function planRow(admin, userId) {
+  if (!admin || !userId) return null
+  try {
+    const { data, error } = await admin.from('user_plans').select('plan, granted_by, expires_at').eq('user_id', userId).maybeSingle()
+    return error ? null : data || null
+  } catch { return null }
+}
+
+export function getLimit(plan, actionType, { sale = SALE } = {}) {
   const p = normalizePlan(plan)
-  const cfg = LIMITS?.[p]?.[actionType]
-  return cfg || null
+  return (p === PLANS.FREE && sale.isOn ? FREE_ON_SALE[actionType] : null) || LIMITS?.[p]?.[actionType] || null
+}
+
+/** Lo que trae cada plan, para contarlo en la app con los números que de verdad se aplican. */
+export function plansOnSale({ sale = SALE } = {}) {
+  const of = (plan, on) => ({ messages: getLimit(plan, ACTION_TYPES.NOVA_MESSAGE, { sale: on }).daily, errands: getLimit(plan, ACTION_TYPES.ERRAND, { sale: on }).monthly })
+  const on = { ...sale, isOn: true }
+  return { free: of(PLANS.FREE, on), plus: of(PLANS.PLUS, on) }
 }
 
 function todayUtcISO() {
@@ -527,9 +549,9 @@ export async function enforceLimit(admin, userId, plan, actionType) {
 export async function getUsageSnapshot(admin, userId, plan) {
   if (!admin || !userId) return null
   const effectivePlan = normalizePlan(plan)
-  const planCfg = LIMITS[effectivePlan] || {}
   const out = { plan: effectivePlan, actions: {} }
-  for (const [actionType, cfg] of Object.entries(planCfg)) {
+  for (const actionType of Object.keys(LIMITS[effectivePlan] || {})) {
+    const cfg = getLimit(effectivePlan, actionType)
     const usage = await getUsage(admin, userId, actionType, cfg)
     if (usage.soft) continue
     out.actions[actionType] = {
@@ -658,4 +680,4 @@ export function __resetBudgetCache() { _budgetCache = { at: 0, result: null } }
 
 // Re-exports legacy: usados por tests/auth-required.test.js antes de la
 // migración. Mantenemos hasta limpiar tests viejos.
-export const __test__ = { LIMITS, normalizePlan, isExpired }
+export const __test__ = { LIMITS, normalizePlan }

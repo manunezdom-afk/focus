@@ -297,7 +297,7 @@ test('photo input refuses malformed base64, spoofed types, URLs, dimensions and 
 
 test('handler rejects unauthenticated and invalid uploads before quota, model or ledger', async () => {
   let executed = 0
-  const handler = createPhotoHandler({ authenticate: async req => req.headers.authorization ? 'user' : null,
+  const handler = createPhotoHandler({ authenticate: async req => req.headers.authorization ? { id: 'user' } : null,
     limited: () => false, getPlan: async () => assert.fail('no quota read for invalid image'),
     execute: async () => { executed++; assert.fail('no paid execution') } })
   const anonymous = responseRecorder(); await handler(request(), anonymous)
@@ -309,7 +309,7 @@ test('handler rejects unauthenticated and invalid uploads before quota, model or
 
 test('handler preserves request ID for retry and never returns a cacheable photo preview', async () => {
   let received
-  const handler = createPhotoHandler({ authenticate: async () => 'user', getAdmin: () => ({}),
+  const handler = createPhotoHandler({ authenticate: async () => ({ id: 'user' }), getAdmin: () => ({}),
     getPlan: async () => 'free', limited: () => false, execute: async args => {
       received = args; return { httpStatus: 200, body: { events: [event()], requestId: args.requestId } }
     } })

@@ -1,6 +1,8 @@
 // «¿Cómo hago para que no me escribas tanto?», «¿puedo tener esto en el calendario del trabajo?»: preguntan por la app. Sin un
 // mapa, la IA inventaba rutas («Ajustes → Apariencia») o decía que no se podía algo que la app ya hace.
 // Los nombres entre «» son los que se leen en el iPhone: `tests/guide.test.js` los busca en el código de la app.
+import { ACTION_TYPES, getLimit, plansOnSale, SALE } from './usageLimits.js'
+
 const norm = text => String(text || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
 
 /** La primera versión con los Ajustes de ahora: antes las páginas se llamaban de otra forma. */
@@ -20,6 +22,18 @@ const WHAT = /\b(?:que (?:es|son|significan?|quiere decir|version|cambio|(?:hay|
 const HOURS = 'Cuánto y a qué horas le escribes sin que te hable: Ajustes › «Cuándo te escribe». «Cuánto» va desde «Solo cuando le hablo» hasta «Hasta tres al día»; en «A qué horas» elige «Desde», «Hasta» y qué pasa los «Fines de semana»; más abajo se apagan «Durante el día» y «Un aviso sobre tu día». También basta con que lo escriba solo, tal cual: «No me escribas después de las 9», «No me escribas los fines de semana». Los recordatorios y las alarmas llegan siempre a su hora. Ya no le mandas consejos: le preguntas algo, le ofreces ayuda o le cuentas un hecho que averiguaste. No es lo mismo que contestar más corto'
 /** El segundo interruptor cambió de nombre en la 119: Focus ya no da consejos cuando escribe primero. */
 const WRITES = daily => `Cuánto le escribes sin que te hable: Ajustes › «Cuándo te escribe» › «Cuánto», desde «Solo cuando le hablo» hasta «Hasta tres al día»; ahí también se apagan «Durante el día» y «${daily}». Ya no le mandas consejos: le preguntas algo, le ofreces ayuda o le cuentas un hecho que averiguaste. No es lo mismo que contestar más corto`
+
+/** Qué cuesta y cuánto trae, con los números que de verdad se aplican. Mientras Focus Plus no esté en venta, no se nombra. */
+export function aboutPrice(sale = SALE) {
+  const daily = type => getLimit('free', type, { sale }).daily, photos = daily(ACTION_TYPES.PHOTO_ANALYSIS)
+  const after = 'Al llegar, le sale a qué hora vuelven; mientras tanto se anota a mano y los avisos llegan igual'
+  if (!sale.isOn) return { cost: ['Focus es gratis, también con cuenta; dentro de la app no se paga nada', { what: true }],
+    limits: [`Con la cuenta gratis son ${daily(ACTION_TYPES.NOVA_MESSAGE)} mensajes al día contigo, ${photos} fotos y ${daily(ACTION_TYPES.ERRAND)} encargos. ${after}`, { what: true }] }
+  const { free, plus } = plansOnSale({ sale }), always = 'Focus es gratis: la agenda, las tareas, los avisos y las ayudas no se pagan nunca'
+  const more = `Focus Plus es una suscripción para conversar más: ${plus.messages} mensajes al día contigo y ${plus.errands} encargos al mes, en vez de ${free.messages} y ${free.errands}. Quien ya usaba Focus antes de que existiera lo tiene sin pagar`
+  return { cost: [`${always}. ${more}. El precio, y cómo cambiarla o cancelarla: Ajustes › «Focus Plus»`, { what: true, since: 146, before: `${always}. ${more}. Se ve en la próxima actualización de la app` }],
+    limits: [`Gratis son ${free.messages} mensajes al día contigo, ${photos} fotos y ${free.errands} encargos al mes; con Focus Plus, ${plus.messages} mensajes y ${plus.errands} encargos. ${after}`, { what: true }] }
+}
 
 // [cuándo viene al caso, qué hay, { how: solo si pregunta cómo o dónde, what: también si pregunta qué, por qué o quién, named: además, pedido así («pon mi lista de Spotify»), since: desde qué versión, before: lo que hay en las anteriores }]
 const LINES = [
@@ -166,10 +180,10 @@ const LINES = [
     { since: 115, before: 'No se exporta ni se imprime desde la app' }],
   [/\b(?:borr|elimin|limpi|vaci)\w*\b.*\b(?:conversacion|chat|historial|mensajes)\b/, 'La conversación no se puede borrar; está solo en su iPhone. Lo que sabes de la persona sí: Ajustes › «Lo que sabe de ti»'],
   [/\bsin que (?:(?:lo|la|las|los|me|te) )?(?:anot|guard|agend)\w*/, 'Una pregunta no se anota. Si algo quedó sin querer: «Deshacer», o decírtelo', { how: true }],
-  [/\b(?:focus|app|aplicacion|esto)\b.*\b(?:grat\w+|cuesta|vale|pag(?:o|a|ar)|suscripcion)\b|\b(?:grat\w+|cuesta|vale|pag(?:o|a|ar)|suscripcion)\b.*\b(?:focus|app|aplicacion)\b|^\W*(?:es|eres) grat\w+\W*$/,
-    'Focus es gratis, también con cuenta; dentro de la app no se paga nada', { what: true }],
+  [/\b(?:focus|app|aplicacion|esto)\b.*\b(?:grat\w+|cuesta|vale|pag(?:o|a|ar)|suscripcion)\b|\b(?:grat\w+|cuesta|vale|pag(?:o|a|ar)|suscripcion)\b.*\b(?:focus|app|aplicacion)\b|^\W*(?:es|eres) grat\w+\W*$|\bfocus plus\b/,
+    ...aboutPrice().cost],
   [/\blimites?\b.*\b(?:mensajes?|preguntas|uso|diario|dia|asistente|ia|focus|app)\b|\b(?:llegue|llegaste|alcance|pase)\b.*\blimite\b|\b(?:tienes?|hay) (?:un |algun )?limites?\b(?=\W*$)|\bcuant[oa]s (?:mensajes|preguntas|cosas)\b.*\b(?:mandar\w*|pedir\w*|preguntar\w*|escribir\w*|al dia|tengo al)\b|\bcuant[oa]s mensajes\b/,
-    'Con la cuenta gratis son 30 mensajes al día contigo, 5 fotos y 4 encargos. Al llegar, le sale a qué hora vuelven; mientras tanto se anota a mano y los avisos llegan igual', { what: true }],
+    ...aboutPrice().limits],
   [/\bcambi\w*\b.*\b(?:correo|mail|email)\b|\b(?:correo|mail|email)\b.*\bcuenta\b/, 'El correo de su cuenta se lee en Ajustes › arriba, donde sale su nombre. No se puede cambiar: con otro correo se abre otra cuenta, vacía', { how: true }],
   [/\bcontrasena\b|\bcodigo\b.*\b(?:lleg|entr|correo)\w*|\b(?:lleg|entr)\w*\b.*\bcodigo\b/, 'No hay contraseña: se entra con un código que llega al correo. Si no llega, mirar en spam o pedir otro', { what: true }],
   [/\b(?:otro|nuevo|cambi\w* (?:de|el)) (?:iphone|telefono|celular)\b/, 'En otro iPhone se entra con la misma cuenta y ahí están su agenda y sus tareas. La conversación y lo que sabes de la persona quedan en el de antes', { what: true }],

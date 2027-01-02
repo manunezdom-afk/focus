@@ -38,7 +38,7 @@ test('only one successful server verification returns the server user, preservin
   const result = await getUserFromAuthDetailed(req(`Bearer ${token}`), {
     admin: adminWith(async actual => { called++; assert.equal(actual, token); return { data: { user: { ...user, privateMetadata: 'excluded' } } } }),
   })
-  assert.deepEqual(result, { status: 'authenticated', user }); assert.equal(called, 1)
+  assert.deepEqual(result, { status: 'authenticated', user: { ...user, createdAt: null } }); assert.equal(called, 1)
 }))
 
 test('invalid and expired credentials remain 401-class failures; availability is never authentication', async () => logsDuring(async () => {
@@ -105,7 +105,7 @@ test('real SDK and endpoint distinguish transient failures without admission, re
     assert.equal(await getUserFromAuth(req(`Bearer ${token}`)), null)
     assert.equal(await getUserIdFromAuth(req(`Bearer ${token}`)), null)
     mode = 200
-    assert.deepEqual(await getUserFromAuth(req(`Bearer ${token}`)), { id: 'verified-owner', email: 'synthetic@example.invalid' })
+    assert.deepEqual(await getUserFromAuth(req(`Bearer ${token}`)), { id: 'verified-owner', email: 'synthetic@example.invalid', createdAt: null })
     assert.equal(await getUserIdFromAuth(req(`Bearer ${token}`)), 'verified-owner')
     assert.ok(logs.every(entry => entry.level === 'info'))
     for (const { args } of logs) {

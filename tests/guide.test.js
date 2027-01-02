@@ -2,7 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readdirSync, readFileSync } from 'node:fs'
-import { guideFor, guideNote } from '../api/_lib/guideAsk.js'
+import { aboutPrice, guideFor, guideNote } from '../api/_lib/guideAsk.js'
 import { buildDateContext } from '../api/_lib/dateContext.js'
 import { prepareNovaRoute, selectNovaRoutes } from '../api/_lib/novaRuntime.js'
 import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
@@ -132,6 +132,11 @@ test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la ap
 test('los números del límite son los de la cuenta gratis', () => {
   const { nova_message, photo_analysis, errand } = __test__.LIMITS.free
   assert.ok(about('¿tienes límite de mensajes?').includes(`${nova_message.daily} mensajes al día contigo, ${photo_analysis.daily} fotos y ${errand.daily} encargos`))
+  // Sin vender Focus Plus no se nombra. El día que se venda, lo que se dice son los límites que se aplican.
+  assert.doesNotMatch(about('¿qué es Focus Plus?') + about('¿tienes límite de mensajes?'), /Plus/)
+  const { cost: [price, only], limits: [limits] } = aboutPrice({ isOn: true, since: '2027-02-01T00:00:00Z' })
+  assert.match(price, /es gratis.*50 mensajes al día.*30 encargos al mes, en vez de 10 y 3.*Ajustes › «Focus Plus»/); assert.match(only.before, /próxima actualización/)
+  assert.match(limits, /^Gratis son 10 mensajes al día contigo, 5 fotos y 3 encargos al mes; con Focus Plus, 50 mensajes y 30 encargos/)
 })
 test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una versión no tiene se dice', () => {
   const copying = '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?'
