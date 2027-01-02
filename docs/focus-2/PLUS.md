@@ -30,8 +30,9 @@ su cuenta antes de la venta conserva Plus sin pagar. El gasto de una persona con
 1. En App Store Connect: el acuerdo de apps de pago firmado y con banco, el grupo «Focus Plus» con `me.usefocus.app.plus.monthly` y
    `me.usefocus.app.plus.yearly` (los nombres no se pueden cambiar ni volver a usar) y la dirección de avisos de la versión 2:
    `https://www.usefocus.me/api/app-store`, en producción y en pruebas.
-2. Enviar los dos productos junto con la versión que los trae. Hasta entonces los ven solo las cuentas `early_access` (la de la revisión) y
-   `admin`.
+2. Enviar los dos productos junto con la versión que los trae, con `inReview: true` en `SALE` mientras Apple la mira: así la cuenta de la
+   revisión (`early_access`) los ve. Hasta entonces solo los ven las cuentas `admin`. En una versión que todavía no los envía, `inReview` queda
+   en falso: que quien revisa encuentre una compra sin enviar es motivo de rechazo.
 3. Aprobados, `SALE = { isOn: true, since: '<fecha y hora en UTC>' }`. Desde ahí cambian los límites del plan gratis, la app ofrece Plus y la guía
    lo cuenta. Revisar el mismo día `index.html` («empieza gratis» sigue siendo cierto), `public/terminos.html`, `public/privacidad.html` y las
    respuestas de privacidad de la ficha (historial de compras, unido a la cuenta).

@@ -120,8 +120,12 @@ test('the app sends its purchase and Apple its notices', async () => {
   assert.equal(free.code, 200); assert.deepEqual(free.body.plus, { onSale: false, isActive: false, source: null, until: null, free: { messages: 10, errands: 3 }, paid: { messages: 50, errands: 30 } })
   const sale = { isOn: true, since: '2027-01-01T00:00:00Z' }; assert.equal((await call({ method: 'GET', sale })).body.plus.onSale, true)
   assert.deepEqual((await call({ method: 'GET', sale: { ...sale, since: '2027-02-01T00:00:00Z' } })).body.plus.source, 'founder')
-  // La cuenta con que revisa Apple y la del dueño la ven antes que nadie, para probarla.
-  for (const plan of ['early_access', 'admin']) assert.equal((await call({ method: 'GET', db: database({ user_id: ANA, plan }) })).body.plus.onSale, true)
+  // La del dueño lo ve antes que nadie, para probarlo.
+  const sees = async (plan, sale) => (await call({ method: 'GET', db: database({ user_id: ANA, plan }), sale })).body.plus.onSale
+  assert.equal(await sees('admin'), true)
+  // La cuenta con que revisa Apple, solo mientras mira la versión que trae los productos.
+  assert.equal(await sees('early_access'), false)
+  assert.equal(await sees('early_access', { isOn: false, since: null, inReview: true }), true); assert.equal(await sees('free', { isOn: false, since: null, inReview: true }), false)
   assert.equal((await call({ method: 'GET', sale, db: database({ user_id: ANA, plan: 'admin' }) })).body.plus.onSale, false)
   const paid = await call({ body: { transaction: store.signed(bought()) } })
   assert.equal(paid.code, 200); assert.equal(paid.body.purchase, 'saved'); assert.equal(paid.body.plan, 'plus'); assert.equal(paid.body.plus.isActive, true); assert.equal(paid.body.plus.until, iso(NOW + 29 * DAY)); assert.equal(paid.body.plus.onSale, false)

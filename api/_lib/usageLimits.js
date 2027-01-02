@@ -39,12 +39,14 @@ export const VALID_PLANS = new Set(Object.values(PLANS))
 /**
  * Focus Plus en venta. **Prenderlo es decisión del dueño**: desde ese momento el plan gratis queda con menos mensajes y
  * encargos (`FREE_ON_SALE`), y quien ya tenía su cuenta antes de `since` conserva Plus sin pagar. Apagado, nadie ve que
- * existe y los límites de todos siguen como siempre. Antes solo lo ven la cuenta con que revisa Apple (`early_access`) y las
- * del dueño (`admin`), para probarlo.
+ * existe y los límites de todos siguen como siempre. Antes solo lo ven las cuentas del dueño (`admin`), para probarlo, y con
+ * `inReview` la cuenta con que revisa Apple (`early_access`): solo mientras mira la versión que trae los productos. En una
+ * que todavía no los envía, encontrarse una compra sería motivo de rechazo.
  */
-export const SALE = Object.freeze({ isOn: false, since: null })
+export const SALE = Object.freeze({ isOn: false, since: null, inReview: false })
 /** Si a una cuenta con este plan se le puede ofrecer Focus Plus. */
-export const canBuyPlus = (plan, { isOn } = SALE) => (isOn ? [PLANS.FREE, PLANS.EARLY_ACCESS] : [PLANS.EARLY_ACCESS, PLANS.ADMIN]).includes(plan)
+export const canBuyPlus = (plan, { isOn, inReview = false } = SALE) =>
+  isOn ? [PLANS.FREE, PLANS.EARLY_ACCESS].includes(plan) : plan === PLANS.ADMIN || inReview && plan === PLANS.EARLY_ACCESS
 
 // Action types canónicos. Los handlers DEBEN usar estos valores; no llaves
 // libres tipo 'focus-assistant' o el nombre del archivo. Esto desacopla los

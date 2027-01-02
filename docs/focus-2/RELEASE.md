@@ -38,21 +38,45 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 
 ### Descripción
 
-> Cuando se te ocurra algo, anótalo en Focus. Puedes empezar sin cuenta y guardar tus tareas y eventos en el iPhone.
+> Cuéntale a Focus lo que tienes en la cabeza, como te salga, y lo ordena contigo.
 >
-> Abre Hoy para ver qué toca ahora y qué viene después. En Tareas puedes dar prioridad a una tarea, añadirle una fecha y marcarla cuando termines. En Agenda puedes ver la semana, el mes o tu tiempo libre y elegir cuándo quieres recibir un aviso.
+> «Mañana dentista a las 4, el viernes cumpleaños de mi mamá y en una hora tengo que salir». Escríbelo o díctalo todo junto: Focus separa cada cosa, te muestra cómo queda y te avisa a tiempo.
 >
-> Para organizar varios planes, escribe o dicta una petición a Focus. Por ejemplo, pídele que te ayude a encontrar una hora para estudiar esta tarde. Puedes revisar su propuesta y pedirle que ajuste el horario antes de aceptarla.
+> TU DÍA, DE UN VISTAZO
+> • Hoy: solo lo de hoy, con lo que viene y cuánto falta.
+> • Tareas: lo que hay que hacer, con fecha o sin ella.
+> • Agenda: tu semana, tu mes y tus ratos libres, junto al calendario de tu iPhone.
 >
-> Si quieres, Focus también te escribe: hasta tres mensajes al día para preguntarte cómo te fue en algo, ofrecerte un rato libre para algo pendiente o contarte algo que averiguó. Puedes contestarle en el chat. Viene apagado y lo activas tú.
+> UN ASISTENTE QUE SE OCUPA
+> • Te arma el día completo según lo que toma cada cosa. Cambias lo que quieras antes de aceptarlo.
+> • Lleva a tu agenda la foto de una invitación, un horario o una tabla de turnos.
+> • Hace encargos: busca un regalo, un precio o un trámite en internet y te avisa cuando lo tiene, con sus páginas.
+> • Si se te atrasó todo, reacomoda el resto del día.
 >
-> Con tu permiso, Focus lee de la app Salud cuánto dormiste y tus entrenamientos: si dormiste poco te propone un día más liviano, y lo que entrenas cuenta para tus metas. Se lee en tu iPhone y no sale de ahí.
+> AVISOS QUE SIRVEN
+> • Antes de cada actividad, al llegar a un lugar o al salir de él. Con iOS 26, también como alarma.
+> • Te dicen qué llevar y cuánto falta, también en la pantalla de bloqueo.
 >
-> El dictado necesita reconocimiento de voz disponible en tu dispositivo. Para conversar con el asistente y recibir sus mensajes necesitas una cuenta, conexión a internet y tu permiso para enviar los datos a OpenAI. Puedes seguir usando las herramientas manuales sin activar la IA.
+> AYUDAS PARA TODOS LOS DÍAS
+> Dónde dejaste algo, la lista de compras por pasillo, dónde estacionaste, lo que te deben, cuánto paga cada uno, qué alcanzas a hacer en un rato libre y qué está por vencer.
+>
+> SE LLEVA CON TUS OTRAS APPS
+> Abre el camino en Waze, Google Maps o Mapas, pone tu lista de música cuando te concentras y trae tus pruebas de Canvas o Moodle.
+>
+> A TU MANERA
+> Elige cómo te habla, cuánto te escribe y a qué horas. Siete colores, modo claro y oscuro, y widgets.
+>
+> TUS DATOS
+> • Empiezas sin cuenta: tus tareas y actividades quedan en el iPhone.
+> • Tu voz y tus fotos se leen en el iPhone. Al asistente solo le llega el texto.
+> • Con tu permiso, Focus lee de la app Salud cuánto dormiste y tus entrenamientos: si dormiste poco te propone un día más liviano, y lo que entrenas cuenta para tus metas. Se lee en tu iPhone y no sale de ahí.
+> • Para conversar con el asistente y pedirle encargos necesitas una cuenta, internet y tu permiso para enviar lo que le escribes a OpenAI. Tiene un límite de mensajes al día. Lo demás funciona sin eso.
+>
+> El dictado necesita reconocimiento de voz disponible en el iPhone. La app está en español.
 
 ### Texto promocional
 
-> Anota lo que tienes en mente, mira tu día de un vistazo y pídele a Focus que te ayude a organizarlo. Puedes empezar sin cuenta.
+> Dile a Focus lo que tienes en la cabeza, escrito o hablado. Lo ordena, lo agenda y te avisa a tiempo. Puedes empezar sin cuenta.
 
 ### TestFlight
 
@@ -78,7 +102,11 @@ Introducir los datos de acceso solo en los campos privados de App Review tras co
 
 > You can create tasks and events without signing in. Use Tareas (Tasks) to add a task, then Agenda to add an event. For cloud sync and the assistant, enter the supplied review email on the sign-in screen. A password field will appear for that account. Other accounts use an email code.
 >
-> To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change. Long-press a reply and choose “Reportar respuesta” to open an email draft. Daily messages are off by default. To see them, tap “Sí, escríbeme” in Hoy or open Ajustes → Mensajes del día; the first one arrives as a local notification a few minutes later during daytime. Calendar, microphone, notification and alarm permissions are optional.
+> To test the assistant, accept the AI disclosure and enter “Organiza mi tarde con una hora de estudio”. You can review the proposed time and ask for a change before accepting it. Long-press a reply and choose “Reportar respuesta” to open an email draft. Daily messages are off by default: turn them on in Ajustes → Cuándo te escribe; the first one arrives as a local notification during daytime. Calendar, microphone, camera, location, contacts, notification and alarm permissions are all optional, and the app asks for each one only when its feature is used.
+>
+> “Encargos” (Focus tab → Encargos) asks the assistant to look something up on the web. It answers with its sources, usually within a few minutes.
+>
+> Voice is transcribed and photos are read on the device (Speech and Vision frameworks). Only the resulting text is sent, and only if the user sends the message.
 >
 > On iOS 26, ask “Despiértame mañana a las 8” to set an alarm (AlarmKit). iOS asks for the alarm permission the first time; without it, Focus sends a notification instead. iPhone calendar events can be opened, edited and removed inside Focus. An edited event is kept as a Focus event and the original in Calendar is never changed. The assistant only receives their title, day and time if the user allows it.
 >
