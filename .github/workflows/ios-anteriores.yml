@@ -23,6 +23,9 @@ on:
       mac:
         description: Otro tipo de Mac, si los de siempre están en cola (macos-15, macos-26)
         default: ''
+      iphone:
+        description: 'Otro iPhone, por ejemplo «iPhone 15» (vacío: el SE en iOS 17, el 16 en iOS 18 y el 17 en las demás)'
+        default: ''
       parche:
         description: Un cambio para probar sin subirlo a main (git diff | gzip | base64)
         default: ''
@@ -44,7 +47,7 @@ jobs:
         ios: ${{ fromJSON(inputs.versiones) }}
     env:
       IOS: ${{ matrix.ios }}
-      IPHONE: ${{ matrix.ios == '17.5' && 'iPhone SE (3rd generation)' || matrix.ios == '18.6' && 'iPhone 16' || 'iPhone 17' }}
+      IPHONE: ${{ inputs.iphone || matrix.ios == '17.5' && 'iPhone SE (3rd generation)' || matrix.ios == '18.6' && 'iPhone 16' || 'iPhone 17' }}
       VECES: ${{ inputs.veces }}
       PRUEBAS: ${{ inputs.pruebas }}
       # xcodebuild se la pasa a las pruebas sin el prefijo.
