@@ -822,7 +822,7 @@ enum HilantePresentationFixture {
         // «Organízame el día» se arma en el iPhone: aquí también sigue su camino de verdad.
         // «Llama a Ana» lo abre el iPhone, y el enlace de un calendario lo lee el iPhone.
         // «Dejé las llaves en el bolso» también lo lleva el iPhone.
-        guard DayAsk(text) == nil, AppDoor(text) == nil, HandyAsk(text) == nil, CalendarAddress.found(in: text) == nil else { return false }
+        guard DayAsk(text) == nil, AppDoor(text) == nil, HandyAsk(text) == nil, PlanAsk(text) == nil, CalendarAddress.found(in: text) == nil else { return false }
         guard !store.isNovaTyping else { return true }
         let message = NovaMessage(role: .user, content: text)
         store.novaMessages.append(message)
@@ -840,6 +840,7 @@ enum HilantePresentationFixture {
             guard !Task.isCancelled, let store, store.isNovaTyping,
                   store.novaMessages.last(where: { $0.role == .user })?.id == message.id else { return }
             store.isNovaTyping = false
+            if args.contains("--photo-preview=turnos") { return store.receiveNovaResult(shifts(text), userText: text) }
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
@@ -864,6 +865,20 @@ enum HilantePresentationFixture {
             mode: .proposal, proposedActions: [.addEvent(BackendEventCreate(title: "Cumpleaños de Sofía", timeString: "16:00", endTimeString: "19:00",
                 dateString: "2027-01-09", section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: "Parque Central", notes: nil, subtitle: nil))],
             requestId: UUID().uuidString, followUpQuestion: "Encontré un cumpleaños en la foto; revísalo antes de guardarlo.")
+    }
+
+    /// Lo que contesta el servidor a la tabla de `--photo-preview=turnos`: pregunta de quién, y con «Ana» propone solo los suyos.
+    private static func shifts(_ text: String) -> NovaService.Result {
+        guard AboutMe.fold(PhotoNote.parse(text)?.note ?? text).contains("ana") else {
+            return NovaService.Result(reply: "¿De quién agendo los turnos: Ana, Leo o Pía?", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1,
+                                      shouldAskUser: true, mode: .chatOnly, proposedActions: [], requestId: UUID().uuidString)
+        }
+        let hers = [(0, "9:00 AM", "3:00 PM"), (2, "3:00 PM", "9:00 PM"), (3, "9:00 AM", "3:00 PM")].map { day, from, to in
+            BackendAction.addEvent(BackendEventCreate(title: "Turno", timeString: from, endTimeString: to, dateString: NovaTimeFormatter.formatISODate(from: PhotoReader.sampleDay(day)),
+                                                      section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+        }
+        return NovaService.Result(reply: "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false, mode: .proposal,
+                                  proposedActions: hers, requestId: UUID().uuidString, followUpQuestion: "Encontré 3 turnos de Ana.")
     }
 
     /// Lo que contesta el servidor a «voy a estudiar 45 minutos», «pausa», «sigue», «10 minutos más» y «ya terminé».

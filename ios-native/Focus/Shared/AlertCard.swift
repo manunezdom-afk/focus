@@ -11,27 +11,33 @@ struct AlertCardView<Trailing: View>: View {
     var iconSize: CGFloat = 44
     /// Hasta dónde crece un nombre largo cuando el botón va abajo. En la pantalla de bloqueo no cabe más.
     var lines = 2
+    /// «Lleva toalla y lentes»: lo que hay que alcanzar a leer antes de salir.
+    var note: String?
     @ViewBuilder var trailing: Trailing
 
     /// Lo primero que cabe entero: el nombre en una línea, en dos o, en un iPhone angosto, con el botón abajo. Nunca «Regar…» porque
     /// el botón ocupa su lugar.
     var body: some View {
         let less = AlertCardDetail.short(detail).map { [$0] } ?? detail.components(separatedBy: " · ")
-        ViewThatFits(in: .horizontal) {
-            beside([title], [detail])
-            if less != [detail] { beside([title], less) }
-            if let halves = AlertCardDetail.halves(title) { beside(halves, less) }
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 14) {
-                    AlertCardIcon(symbol: symbol, size: iconSize)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(title).font(.headline).lineLimit(lines).minimumScaleFactor(0.85)
-                        AlertCardDetail(text: detail).font(.subheadline).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 7) {
+            ViewThatFits(in: .horizontal) {
+                beside([title], [detail])
+                if less != [detail] { beside([title], less) }
+                if let halves = AlertCardDetail.halves(title) { beside(halves, less) }
+                VStack(alignment: .leading, spacing: note == nil ? 12 : 8) {
+                    HStack(spacing: 14) {
+                        AlertCardIcon(symbol: symbol, size: iconSize)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(title).font(.headline).lineLimit(lines).minimumScaleFactor(0.85)
+                            AlertCardDetail(text: detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    trailing.frame(maxWidth: .infinity, alignment: .trailing)
                 }
-                trailing.frame(maxWidth: .infinity, alignment: .trailing)
             }
+            // A todo el ancho que dejan las palabras de arriba: así cabe en uno o dos renglones.
+            if let note { Text(note).font(.subheadline).lineLimit(2).minimumScaleFactor(0.85).fixedSize(horizontal: false, vertical: true).padding(.leading, iconSize + 14) }
         }
     }
 

@@ -407,6 +407,7 @@ struct WhatsNewView: View {
                 case .dayPlan: nav.openDayPlan(fromOutside: true)
                 case .settings: nav.openSettings(fromOutside: true)
                 case .help: nav.openHelp(feature.help)
+                case .photo: nav.openPhoto()
                 case .focusTab: if feature == .errands || feature == .tapped { nav.openErrands() } else { nav.openDesk() }
                 }
             })

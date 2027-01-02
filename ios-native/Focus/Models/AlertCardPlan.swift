@@ -23,9 +23,18 @@ struct AlertCard: Equatable {
 
     // MARK: Qué muestra
 
-    /// Una actividad: hasta cuándo, si se sabe, y el botón, si es algo que hace la persona.
-    static func state(_ event: FocusEvent) -> State {
-        State(now: WidgetFeed.activity(event), done: canBeDone(event) ? DoneWord.of(event.title) : nil, isAway: event.isAway ? true : nil)
+    /// Una actividad: hasta cuándo, si se sabe, y el botón, si es algo que hace la persona. `fireDate`: a qué hora llega, para decir
+    /// lo de ese aviso.
+    static func state(_ event: FocusEvent, at fireDate: Date? = nil) -> State {
+        State(now: WidgetFeed.activity(event), done: canBeDone(event) ? DoneWord.of(event.title) : nil, isAway: event.isAway ? true : nil,
+              note: fireDate.flatMap { note(FocusAlerts.note(of: event, at: $0), FocusAlerts.extra(of: event, at: $0)) })
+    }
+
+    /// Lo que hay que leer además del nombre y la hora. En la tarjeta caben dos renglones.
+    static func note(_ note: String?, _ extra: String?) -> String? {
+        let parts = ([note.map(Handy.title)].compactMap { $0 } + (extra ?? "").components(separatedBy: "\n")).filter { !$0.isEmpty }
+        // Con tres cosas, una por renglón dejaba afuera la última.
+        return parts.isEmpty ? nil : parts.joined(separator: parts.count > 2 ? ". " : "\n")
     }
 
     /// Las que llevan el botón: un recordatorio, y lo que hace la persona y no tiene hora de término, como «Buscar a mi hermano».
@@ -44,7 +53,7 @@ struct AlertCard: Equatable {
     static func state(_ alert: AlertPayload) -> State {
         if alert.kind == .task { return due(alert.id, alert.title, at: alert.moment) }
         return State(now: .init(id: alert.id, title: alert.title, start: alert.moment, end: alert.end, kind: alert.section.rawValue, pointInTime: alert.end == nil),
-                     done: alert.canBeDone ? DoneWord.of(alert.title) : nil, isAway: alert.isAway ? true : nil)
+                     done: alert.canBeDone ? DoneWord.of(alert.title) : nil, isAway: alert.isAway ? true : nil, note: note(alert.note, alert.extra))
     }
 
     private static func due(_ id: UUID, _ title: String, at date: Date) -> State {

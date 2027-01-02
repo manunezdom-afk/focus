@@ -82,6 +82,36 @@ final class AssistantUpgradeUITests: FocusUITestCase {
         screenshot("La foto en la conversación")
     }
 
+    /// La foto de una tabla de turnos, de punta a punta: se lee, pregunta de quién, se toca el nombre, se aplican solo los suyos y se deshacen de una vez.
+    func testTheShiftsOfOnePersonAreScheduledWithATap() {
+        launch(["--home-preview=quiet", "--nova-preview-flow", "--nova-preview-delay=0.5", "--photo-preview=turnos", "--notice-seconds=90"])
+        XCTAssertTrue(element("capture.photo").waitForExistence(timeout: 30))
+        element("capture.photo").tap()
+        XCTAssertTrue(app.buttons["Elegir una foto"].waitForExistence(timeout: 20))
+        app.buttons["Elegir una foto"].tap()
+        XCTAssertTrue(element("photo.send").waitForExistence(timeout: 120))
+        let read = element("photo.text").label
+        XCTAssertTrue(read.contains("Ana: 9:00-15:00 | Leo: 15:00-21:00 | Pía: Libre"), read)
+        screenshot("Turnos: lo que leyó")
+        element("photo.send").tap()
+        let names = app.buttons.matching(identifier: "nova.answer")
+        XCTAssertTrue(names.firstMatch.waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertEqual(names.allElementsBoundByIndex.map(\.label), ["Ana", "Leo", "Pía"])
+        Thread.sleep(forTimeInterval: 0.6)
+        screenshot("Turnos: de quién")
+        names.element(boundBy: 0).tap()
+        XCTAssertTrue(element("nova.proposal").waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertFalse(names.firstMatch.exists, "Con la propuesta a la vista, ya no se pregunta")
+        Thread.sleep(forTimeInterval: 0.6)
+        screenshot("Turnos: la propuesta")
+        element("nova.confirm").tap()
+        XCTAssertTrue(app.staticTexts["Agendé 3 actividades"].waitForExistence(timeout: 30), app.debugDescription)
+        screenshot("Turnos: agendados")
+        element("today.undo").tap()
+        let gone = XCTNSPredicateExpectation(predicate: NSPredicate(format: "exists == false"), object: app.staticTexts["Agendé 3 actividades"])
+        XCTAssertEqual(XCTWaiter.wait(for: [gone], timeout: 20), .completed, app.debugDescription)
+    }
+
     func testAPhotoWithoutTextSaysSo() {
         launch(["--home-preview=one", "--photo-preview=empty"])
         XCTAssertTrue(element("capture.photo").waitForExistence(timeout: 30))

@@ -164,14 +164,25 @@ enum FocusAlerts {
         return content
     }
 
-    private static func payload(for event: FocusEvent, at fireDate: Date, owner: String, style: NovaPersonality, name: String?) -> AlertPayload {
+    /// Lo que la persona pidió recordar en ese aviso: «llevar el informe».
+    static func note(of event: FocusEvent, at fireDate: Date) -> String? {
         let offset = NotificationCopy.minutes(from: fireDate, to: event.startTime)
         let note = event.reminderOffsets?.firstIndex(of: offset).flatMap { event.reminderNote(at: $0) }
-        let place = event.placeLabel
+        return note?.isEmpty == false ? note : nil
+    }
+
+    /// Lo que Focus le agrega: qué llevar, mientras todavía sirve, y qué tiene pendiente con quien va a ver.
+    static func extra(of event: FocusEvent, at fireDate: Date) -> String? {
+        let parts = [fireDate < event.startTime ? event.toTake : nil, event.extra].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: "\n")
+    }
+
+    private static func payload(for event: FocusEvent, at fireDate: Date, owner: String, style: NovaPersonality, name: String?) -> AlertPayload {
+        let note = note(of: event, at: fireDate), place = event.placeLabel
         return AlertPayload(
             kind: .event, id: event.id, owner: owner, title: event.title, moment: event.startTime, end: event.knownEnd,
             section: event.section, isReminder: event.isReminder == true, style: style,
-            name: PersonalGreeting.preferred(name), note: note?.isEmpty == false ? note : nil,
+            name: PersonalGreeting.preferred(name), note: note, extra: extra(of: event, at: fireDate),
             location: place?.isEmpty == false ? place : nil, isAlarm: event.alarm == true,
             isAway: event.isAway, canBeDone: AlertCard.canBeDone(event)
         )
@@ -880,7 +891,7 @@ final class LocalNotificationService: NSObject, ObservableObject, UNUserNotifica
         let queued = Dictionary(requests.map { ($0.identifier, $0) }, uniquingKeysWith: { first, _ in first })
         func card(_ event: FocusEvent, _ id: String, _ date: Date) -> AlertCard? {
             guard let request = queued[id], event.alarm != true, AlertCard.backup(of: request, for: date) != nil else { return nil }
-            return AlertCard(request, at: date, state: AlertCard.state(event))
+            return AlertCard(request, at: date, state: AlertCard.state(event, at: date))
         }
         return share.alerts.compactMap { alert -> AlertCard? in
             switch alert {

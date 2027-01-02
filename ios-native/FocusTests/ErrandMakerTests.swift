@@ -228,6 +228,28 @@ final class ErrandMakerTests: XCTestCase {
         XCTAssertEqual(replies("¿En qué ciudad lo busco?").first, "Donde estoy ahora", "Sin saber su ciudad, se la pregunta al iPhone")
     }
 
+    /// Donde caben varias respuestas, lo que se dijo con palabras queda a la vista, marcado: se puede sacar, y siempre hay con qué terminar.
+    func testWhatWasSaidCanBeTakenBack() throws {
+        for known in [[], [ErrandMaker.Choice("Leo")]] {
+            var maker = ErrandMaker("Me deben $13.200", [.init(id: "who", text: "¿Quiénes?", blank: "quiénes", mark: ":", choices: known, takesMany: true, isNeeded: true, own: "Otra persona", takesName: true)])
+            let question = try XCTUnwrap(maker.question)
+            XCTAssertEqual(maker.options(of: question), known)
+            XCTAssertFalse(maker.isReady)
+            maker.take(own: "Ana y Diego")
+            XCTAssertEqual(maker.options(of: question).map(\.label), known.map(\.label) + ["Ana y Diego"])
+            XCTAssertEqual(maker.said("who"), "Ana y Diego")
+            XCTAssertTrue(maker.isReady)
+            maker.take(try XCTUnwrap(maker.options(of: question).last))
+            XCTAssertEqual(maker.options(of: question), known)
+            XCTAssertFalse(maker.isReady)
+        }
+        // Donde cabe una sola, lo que dijo ya está en la frase.
+        var gift = ErrandMaker(.gift)
+        gift.take(own: "mi vecina")
+        gift.open("who")
+        XCTAssertFalse(gift.options(of: try XCTUnwrap(gift.question)).contains { $0.label == "mi vecina" })
+    }
+
     func testAListIsSaidLikeAPerson() {
         XCTAssertEqual(ErrandMaker.joined(["cine"]), "cine")
         XCTAssertEqual(ErrandMaker.joined(["el café", "la música", "leer"]), "el café, la música y leer")

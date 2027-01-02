@@ -27,6 +27,7 @@ struct CaptureDock: View {
     var onFocusChange: (Bool) -> Void = { _ in }
     var onSend: () -> Void = {}
     @State private var writing = false
+    @State private var quickSend: String?
     @State private var answerHeight: CGFloat = 0
 
     private var showsAnswer: Bool {
@@ -41,16 +42,23 @@ struct CaptureDock: View {
     /// Cuenta que algo quedó guardado: se va solo, así que no lleva equis.
     private var isPassing: Bool { !needsAttention && store.homeReply.map(store.isPassing) == true }
 
+    /// Las respuestas de la pregunta que se está viendo aquí.
+    private var choices: [String] { showsAnswer && !writing && bar.text.isEmpty ? store.askedChoices : [] }
+
     var body: some View {
         VStack(spacing: 8) {
             if showsAnswer { answer.transition(.opacity) }
-            if store.canUndo { LastChangeBanner(surface: surface) }
+            if store.canUndo {
+                LastChangeBanner(surface: surface)
+            } else if !choices.isEmpty {
+                AnswerChoices(choices: choices) { quickSend = $0 }.padding(.horizontal, -20).transition(.opacity)
+            }
             NovaCaptureField(text: $bar.text, identifier: "capture", placeholder: "Anota o dicta algo",
                              restoresCarriedDraft: true,
                              onFocusChange: { writing = $0; onFocusChange($0); if $0 { nav.startedSomething() } },
                              onDictationChange: { if $0 { nav.startedSomething() } },
                              isCovered: nav.showSettings || nav.showNews || isCovered,
-                             isInCharge: nav.barTab == tab) {
+                             isInCharge: nav.barTab == tab, quickSend: $quickSend) {
                 bar.askedFrom = tab
                 onSend()
             }
@@ -60,6 +68,7 @@ struct CaptureDock: View {
         .padding(.bottom, 8)
         .focusBottomFade()
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: showsAnswer)
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: choices)
     }
 
     /// Lo más alto que puede ser la respuesta: deja ver la pestaña.

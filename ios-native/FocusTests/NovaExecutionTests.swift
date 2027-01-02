@@ -2673,6 +2673,64 @@ extension NovaExecutionTests {
         guard case .forgetMemory("gente_pia") = read[0], case .forgetMemory("gente_ana") = read[1], case .unsupported = read[2] else { return XCTFail("\(read)") }
     }
 
+    /// Los turnos de una foto, tal como los manda el servidor: se revisan todos juntos, se cambian con la propuesta en pantalla, se guardan y se deshacen.
+    func testTheShiftsOfAPhotoAreReviewedSavedAndUndone() async throws {
+        let store = store()
+        let session = capabilitySession()
+        defer { session.invalidateAndCancel() }
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: Date()))!
+        let days = (0..<18).map { Calendar.current.date(byAdding: .day, value: $0, to: tomorrow)! }
+        let stamp = DateFormatter()
+        stamp.locale = Locale(identifier: "en_US_POSIX"); stamp.dateFormat = "yyyy-MM-dd"
+        func answer(_ kept: [Int], said: String, replaces: String? = nil) -> String {
+            let shifts = kept.enumerated().map { place, day in
+                let hours = day.isMultiple(of: 2) ? (#""9:00 AM""#, #""3:00 PM""#) : (#""1:00 PM""#, #""9:00 PM""#)
+                return """
+                {"type":"add_event","event":{"title":"\(day < 12 ? "Tienda" : "Bodega")","date":"\(stamp.string(from: days[day]))","time":\(hours.0),"endTime":\(hours.1),"section":"evening","icon":"event"},"actionId":"r:\(place)"}
+                """
+            }.joined(separator: ",")
+            return """
+            {"reply":"Revisa estos cambios antes de aplicarlos.","actions":[],"proposed_actions":[\(shifts)],"mode":"proposal","shouldAskUser":false,"confidence":0.9,"smart_actions_blocked":false,"smart_actions_message":null,"follow_up_question":"\(said)","execution_pending":true,"validation":{"ok":true,"issues":[]},"_dropped":[]\(replaces.map { ",\"replacesProposalId\":\"\($0)\"" } ?? "")}
+            """
+        }
+        let photo = PhotoNote.message(text: "Turnos\nlunes: 09:00-15:00 | Ana | Leo", note: "las cosas de Ana, agrégalas")
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: answer(Array(0..<18), said: "Encontré 18 turnos de Ana."))
+        let result = try await NovaService.send(message: photo, events: [], tasks: [], history: [], accessToken: "synthetic-only", session: session, runtimeCheck: .init())
+        XCTAssertEqual(result.proposedActions.count, 18)
+        store.receiveNovaResult(result, userText: photo)
+        let first = try XCTUnwrap(store.novaPendingProposal)
+        XCTAssertEqual(first.actionLabels.count, 18)
+        XCTAssertTrue(store.events.isEmpty)
+        XCTAssertTrue(store.novaMessages.contains { $0.content.contains("Encontré 18 turnos de Ana.") })
+
+        // «Quita los de la bodega», con los turnos en pantalla.
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: answer(Array(0..<12), said: "Quedan 12 turnos.", replaces: first.id.uuidString))
+        let fewer = try await NovaService.send(message: "quita los de la bodega", events: [], tasks: [], history: [], accessToken: "synthetic-only", session: session, runtimeCheck: .init())
+        store.receiveNovaResult(fewer, userText: "quita los de la bodega")
+        XCTAssertEqual(store.novaPendingProposal?.actionLabels.count, 12)
+        XCTAssertNotEqual(store.novaPendingProposal?.id, first.id)
+
+        store.confirmNovaProposal()
+        XCTAssertNil(store.novaErrorMessage)
+        let saved = store.events.sorted { $0.startTime < $1.startTime }
+        XCTAssertEqual(saved.map(\.startTime).map { Calendar.current.startOfDay(for: $0) }, Array(days.prefix(12)))
+        XCTAssertEqual(Set(saved.map(\.title)), ["Tienda"])
+        XCTAssertEqual(saved.map { Calendar.current.component(.hour, from: $0.startTime) }, (0..<12).map { $0.isMultiple(of: 2) ? 9 : 13 })
+        XCTAssertEqual(saved.compactMap(\.endTime).map { Calendar.current.component(.hour, from: $0) }, (0..<12).map { $0.isMultiple(of: 2) ? 15 : 21 })
+        XCTAssertTrue(saved.allSatisfy { $0.seriesID == nil })
+        let receipt = try XCTUnwrap(store.pendingChange)
+        XCTAssertEqual(receipt.text, "Agendé 12 actividades")
+        XCTAssertTrue(store.undoChange(receipt))
+        XCTAssertTrue(store.events.isEmpty)
+
+        // Una o dos se borran tocándolas: no dejan una barra en pantalla.
+        NovaCapabilityURLProtocol.configure(.init(), chatBody: answer([0, 1], said: "Encontré 2 turnos de Ana."))
+        store.receiveNovaResult(try await NovaService.send(message: photo, events: [], tasks: [], history: [], accessToken: "synthetic-only", session: session, runtimeCheck: .init()), userText: photo)
+        store.confirmNovaProposal()
+        XCTAssertEqual(store.events.count, 2)
+        XCTAssertNil(store.pendingChange)
+    }
+
     /// El servidor sabe qué se repite, y la app entiende lo que contesta sobre una serie entera.
     func testWhatRepeatsTravelsBothWays() async throws {
         let session = capabilitySession()

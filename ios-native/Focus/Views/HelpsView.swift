@@ -14,22 +14,31 @@ struct HelpsPage: View {
                 Text("Toca una, o dímelo en cualquier parte de Focus: «dejé las llaves en el bolso».").font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
             }
             .fixedSize(horizontal: false, vertical: true)
-            // De a dos y del mismo alto; la que queda sola ocupa todo el ancho.
-            VStack(spacing: 10) {
-                let pages = Handy.Page.allCases, wide = typeSize.isAccessibilitySize ? 1 : 2
-                ForEach(Array(stride(from: 0, to: pages.count, by: wide)), id: \.self) { start in
-                    HStack(spacing: 10) {
-                        ForEach(pages[start..<min(start + wide, pages.count)]) { page in
-                            NavigationLink(value: FocusDesk.Page(page)) { tile(page) }
-                                .buttonStyle(TilePress())
-                                .accessibilityElement(children: .combine)
-                                .accessibilityIdentifier("help.\(page.rawValue)")
-                        }
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
+            ForEach(Handy.Page.groups, id: \.title) { group in
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(group.title).focusSectionTitle().accessibilityAddTraits(.isHeader)
+                    tiles(group.pages)
                 }
             }
         } bar: {}
+    }
+
+    /// De a dos y del mismo alto.
+    private func tiles(_ pages: [Handy.Page]) -> some View {
+        let wide = typeSize.isAccessibilitySize ? 1 : 2
+        return VStack(spacing: 10) {
+            ForEach(Array(stride(from: 0, to: pages.count, by: wide)), id: \.self) { start in
+                HStack(spacing: 10) {
+                    ForEach(pages[start..<min(start + wide, pages.count)]) { page in
+                        NavigationLink(value: FocusDesk.Page(page)) { tile(page) }
+                            .buttonStyle(TilePress())
+                            .accessibilityElement(children: .combine)
+                            .accessibilityIdentifier("help.\(page.rawValue)")
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 
     private func tile(_ page: Handy.Page) -> some View {
@@ -52,7 +61,7 @@ struct HelpsPage: View {
 }
 
 /// Como `.focusPress`, sin fijar su alto: en una fila, las dos miden lo mismo.
-private struct TilePress: ButtonStyle {
+struct TilePress: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeBody(configuration: Configuration) -> some View {
@@ -87,6 +96,21 @@ extension FocusDataStore {
             return mine.isEmpty ? nil : mine.count > 2 ? "Les debes a \(mine.count) personas" : "Le\(mine.count == 1 ? "" : "s") debes a \(Handy.and(mine.map(Handy.inside)))"
         case .spare:
             return spareTime(now: now).next.map { "Libre hasta las \(NotificationCopy.clock($0.startTime))" }
+        case .split: return nil
+        case .meet:
+            let waiting = handyBook.meetings.filter { $0.slots.contains { $0 > now } }
+            return waiting.isEmpty ? nil : waiting.count == 1 ? "Esperas a \(Handy.inside(waiting[0].who))" : "Esperas \(waiting.count) respuestas"
+        case .mentions:
+            let all = handyBook.mentions
+            guard let first = all.first else { return nil }
+            return all.count == 1 ? "\(first.who): \(Handy.lower(first.what))" : handyBook.mentioned.count == 1 ? "\(all.count) cosas con \(Handy.inside(first.who))" : "\(all.count) cosas con \(handyBook.mentioned.count) personas"
+        case .kits:
+            guard let first = handyBook.kits.first else { return nil }
+            return handyBook.kits.count == 1 ? "\(first.what): \(Handy.and(first.things.map(Handy.lower)))" : "\(first.what) y \(handyBook.kits.count - 1) más"
+        case .expiries:
+            let today = Calendar.current.startOfDay(for: now)
+            guard let next = handyBook.expiries.sorted(by: { $0.day < $1.day }).first(where: { $0.day >= today }) ?? handyBook.expiries.last else { return nil }
+            return "\(next.what), \(Expiring.left(next.day, now: now))"
         }
     }
 
@@ -95,6 +119,8 @@ extension FocusDataStore {
         if let car = handyBook.car, car.hasPoint, now.timeIntervalSince(car.at) < 12 * 3600 { return "Tu auto: \(Handy.ago(car.at, now: now))\(car.note.map { ", \($0.prefix(1).lowercased() + $0.dropFirst())" } ?? "")" }
         let left = handyBook.items.filter { !$0.isTaken }.count
         if left > 0 { return left == 1 ? "Te falta comprar una cosa" : "Te faltan \(left) cosas por comprar" }
+        // Lo que vence esta semana no espera a que la persona abra la página.
+        if let soon = handyBook.expiries.sorted(by: { $0.day < $1.day }).first(where: { (0...7).contains(Calendar.current.days(from: now, to: $0.day)) }) { return "\(soon.what), \(Expiring.left(soon.day, now: now))" }
         if let loan = handyBook.loans.first(where: { !$0.isMine }) { return "\(loan.who) te debe \(loan.what)" }
         return "Compras, el auto y más."
     }
@@ -115,6 +141,7 @@ struct HelpStart: Identifiable {
         case .page(let page): return page
         case .park, .toCar: return .car
         case .spare: return .spare
+        case .split: return .split
         }
     }
 }
@@ -126,6 +153,7 @@ struct HelpSheet: View {
     var body: some View {
         NavigationStack {
             HelpPage(page: start.page, door: start.door, isSheet: true)
+                .navigationDestination(for: FocusDesk.Page.self) { page in if let help = page.help { HelpPage(page: help) } }
                 .toolbar { ToolbarItem(placement: .topBarLeading) { CloseButton("help.close") { dismiss() } } }
         }
         .opensRoutes()
@@ -147,6 +175,11 @@ struct HelpPage: View {
         case .shopping: ShoppingPage()
         case .loans: LoansPage()
         case .spare: SparePage(door: door, isSheet: isSheet)
+        case .split: SplitPage(door: door)
+        case .meet: MeetPage()
+        case .mentions: MentionsPage()
+        case .kits: KitsPage()
+        case .expiries: ExpiriesPage()
         }
     }
 }
@@ -172,13 +205,16 @@ struct HelpFrame<Content: View, Bar: View>: View {
         .modifier(ReadableTitleBar())
         .background { FocusAmbientBackground() }
         .safeAreaInset(edge: .bottom, spacing: 0) {
+            // Sin botones ni nada que deshacer no queda ni el fondo: se veía un cuadro de su margen sobre las pestañas.
+            let isEmpty = Bar.self == EmptyView.self && !store.canUndo
             VStack(spacing: 8) {
                 if store.canUndo { LastChangeBanner(surface: "help").transition(.page()) }
                 bar
             }
-            .padding(.horizontal, 20).padding(.vertical, 8)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 20).padding(.vertical, isEmpty ? 0 : 8)
             .animation(change, value: store.canUndo)
-            .focusBottomFade()
+            .focusBottomFade(isShown: !isEmpty)
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
@@ -334,7 +370,7 @@ struct LoansPage: View {
         let theirs = store.handyBook.loans.filter { !$0.isMine }, mine = store.handyBook.loans.filter(\.isMine)
         HelpFrame(title: Handy.Page.loans.title) {
             if theirs.isEmpty, mine.isEmpty {
-                HelpIntro(title: "Que no se te olvide", detail: "Anoto lo que prestas y lo que te prestan. Y cuando quieras pedirlo de vuelta, te dejo el mensaje escrito.", said: "Le presté 5 lucas a Ana", feature: .loans)
+                HelpIntro(title: "Que no se te olvide", detail: "Anoto lo que prestas y lo que te prestan. Y cuando quieras pedirlo de vuelta, te dejo el mensaje escrito.", said: "Le presté 5 mil a Ana", feature: .loans)
             }
             if theirs.isEmpty, mine.isEmpty { starters }
             if !theirs.isEmpty { group("Te deben", theirs) }
@@ -427,11 +463,8 @@ struct LoansPage: View {
     }
 
     static func maker(isMine: Bool, known: ErrandMaker.Known) -> ErrandMaker {
-        let people = (known.birthdays.prefix(3).map { ErrandMaker.label(of: $0.person) } + known.names.prefix(4)).reduce(into: [String]()) { names, name in
-            if !names.contains(where: { AboutMe.fold($0) == AboutMe.fold(name) }) { names.append(name) }
-        }.prefix(5)
-        return ErrandMaker(isMine ? "Le debo a" : "Le presté a", [
-            .init(id: "who", text: isMine ? "¿A quién?" : "¿A quién le prestaste?", blank: "quién", choices: people.map { .init($0, $0.lowercased().hasPrefix("tu ") ? "mi" + $0.dropFirst(2) : $0) }, isNeeded: true, own: "Otra persona", takesName: true),
+        ErrandMaker(isMine ? "Le debo a" : "Le presté a", [
+            .init(id: "who", text: isMine ? "¿A quién?" : "¿A quién le prestaste?", blank: "quién", choices: known.people, isNeeded: true, own: "Otra persona", takesName: true),
             .init(id: "what", text: isMine ? "¿Qué le debes?" : "¿Qué le prestaste?", blank: "qué",
                   choices: ErrandMaker.amounts([1, 2, 4, 10], region: known.region, isLimit: false) + [.init("Un libro", "un libro", symbol: "book"), .init("Ropa", "ropa", symbol: "tshirt"),
                             .init("Un cargador", "un cargador", symbol: "bolt"), .init("Herramientas", "unas herramientas", symbol: "hammer")], isNeeded: true, own: "Otra cosa"),

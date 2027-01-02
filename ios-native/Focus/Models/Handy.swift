@@ -43,12 +43,57 @@ struct HandyBook: Codable, Equatable {
         var at: Date
     }
 
+    /// Lo que siempre lleva a algo: «Natación», toalla y lentes.
+    struct Kit: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var what: String
+        var things: [String]
+        var at: Date
+    }
+
+    /// Lo que quiere decirle o entregarle a alguien cuando se vean.
+    struct Mention: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var who: String
+        /// «Devolverle el libro».
+        var what: String
+        var at: Date
+    }
+
+    /// Las horas que le mandó a alguien, hasta que esa persona elija.
+    struct Meeting: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var who: String
+        /// «Tomar un café».
+        var plan: String
+        var slots: [Date]
+        var at: Date
+        /// Para cuándo lo pidió, y las que ya le mostró: «Otras horas» trae otras de verdad.
+        var when: Meetup.When?
+        var shown: [Date]?
+    }
+
+    struct Expiry: Codable, Equatable, Identifiable {
+        var id = UUID()
+        var what: String
+        var day: Date
+        /// Dijo solo el mes.
+        var isMonth: Bool?
+        /// El recordatorio que quedó en la agenda.
+        var event: UUID?
+        var at: Date
+    }
+
     var things: [Thing] = []
     var car: Car?
     var items: [Item] = []
     /// Cuántas veces compró cada cosa, para «Lo de siempre».
     var bought: [String: Int] = [:]
     var loans: [Loan] = []
+    var kits: [Kit] = []
+    var mentions: [Mention] = []
+    var meetings: [Meeting] = []
+    var expiries: [Expiry] = []
 
     /// Con esto basta para una vida ordenada, y la página sigue leyéndose.
     static let limit = 80
@@ -62,6 +107,10 @@ struct HandyBook: Codable, Equatable {
         items = try box.decodeIfPresent([Item].self, forKey: .items) ?? []
         bought = try box.decodeIfPresent([String: Int].self, forKey: .bought) ?? [:]
         loans = try box.decodeIfPresent([Loan].self, forKey: .loans) ?? []
+        kits = try box.decodeIfPresent([Kit].self, forKey: .kits) ?? []
+        mentions = try box.decodeIfPresent([Mention].self, forKey: .mentions) ?? []
+        meetings = try box.decodeIfPresent([Meeting].self, forKey: .meetings) ?? []
+        expiries = try box.decodeIfPresent([Expiry].self, forKey: .expiries) ?? []
     }
 
     var isEmpty: Bool { self == HandyBook() }
@@ -138,6 +187,108 @@ struct HandyBook: Codable, Equatable {
             return !asked.isEmpty && (asked.isSubset(of: has) || has.isSubset(of: asked))
         }
     }
+
+    // MARK: Qué llevar
+
+    /// Lo que se agrega a algo que ya estaba se suma: «para natación también llevo gorro».
+    mutating func pack(_ what: String, _ things: [String], at now: Date) {
+        if let index = kits.firstIndex(where: { Handy.isSame($0.what, what) }) {
+            kits[index].things += things.filter { thing in !kits[index].things.contains { Handy.isSame($0, thing) } }
+        } else {
+            kits.insert(Kit(what: what, things: things, at: now), at: 0)
+            kits = Array(kits.prefix(Self.limit))
+        }
+    }
+
+    /// Lo que lleva a una actividad, por las palabras de su nombre: «Clase de natación» es natación.
+    func carried(to title: String) -> [String] {
+        let words = Handy.words(title)
+        return kits.filter { kit in
+            let wanted = Handy.words(kit.what)
+            return !wanted.isEmpty && wanted.isSubset(of: words)
+        }.flatMap(\.things).reduce(into: [String]()) { all, thing in if !all.contains(where: { Handy.isSame($0, thing) }) { all.append(thing) } }
+    }
+
+    // MARK: Cuando se vean
+
+    /// Lo que tiene pendiente con alguien.
+    func mentions(for who: String) -> [Mention] {
+        let asked = Handy.words(who)
+        return mentions.filter { mention in
+            let has = Handy.words(mention.who)
+            return !asked.isEmpty && (asked.isSubset(of: has) || has.isSubset(of: asked))
+        }
+    }
+
+    /// Lo que tiene pendiente con quien nombra esa actividad: «Café con Ana».
+    func mentions(in title: String) -> [Mention] {
+        let words = Handy.words(title)
+        return mentions.filter { mention in
+            let named = Handy.words(mention.who)
+            return !named.isEmpty && named.isSubset(of: words)
+        }
+    }
+
+    /// Con quién tiene algo pendiente, lo último primero.
+    var mentioned: [String] { Self.once(mentions.map(\.who)) }
+
+    /// De quién hay algo anotado, lo último primero: al anotar otra cosa, se ofrecen.
+    var people: [String] {
+        let all = mentions.map { ($0.who, $0.at) } + loans.map { ($0.who, $0.at) } + meetings.map { ($0.who, $0.at) }
+        return Self.once(all.sorted { $0.1 > $1.1 }.map(\.0))
+    }
+
+    private static func once(_ names: [String]) -> [String] {
+        names.reduce(into: [String]()) { all, name in if !all.contains(where: { Handy.isSame($0, name) }) { all.append(name) } }
+    }
+
+    // MARK: Lo que Focus agrega a una actividad
+
+    /// «Lleva toalla y lentes», «Con Ana: devolverle el libro». Se lee en la agenda y en su aviso.
+    struct Companion: Equatable, Identifiable {
+        let text: String
+        let symbol: String
+        /// Sirve antes de salir, no al llegar.
+        var isToTake = false
+        var id: String { text }
+    }
+
+    /// Solo si de verdad va: «Pagar natación» no necesita toalla, y «Regalo para Ana» no es verla.
+    func companions(to title: String, isReminder: Bool = false) -> [Companion] {
+        guard !(kits.isEmpty && mentions.isEmpty) else { return [] }
+        var all: [Companion] = []
+        let isChore = Self.isChore(title), things = isChore || isReminder && !kits.contains(where: { Handy.isSame($0.what, title) }) ? [] : carried(to: title)
+        if !things.isEmpty { all.append(Companion(text: "Lleva \(Handy.and(things.map(Handy.lower)))", symbol: "bag", isToTake: true)) }
+        // «Buscar a Ana» es verla; «Llamar a Ana», no. En un recordatorio, solo si dice que se ven: «Ver a Ana».
+        guard !isChore || Self.isPickUp(title) else { return all }
+        let theirs = mentions(in: isReminder ? Handy.people(in: title).joined(separator: ", ") : title)
+        for who in theirs.map(\.who).reduce(into: [String](), { names, name in if !names.contains(where: { Handy.isSame($0, name) }) { names.append(name) } }) {
+            let what = theirs.filter { Handy.isSame($0.who, who) }.map { Handy.lower($0.what) }
+            all.append(Companion(text: "Con \(Handy.inside(who)): \(Handy.and(what))", symbol: "quote.bubble"))
+        }
+        return all
+    }
+
+    /// Algo que se hace por esa actividad o por esa persona, y no estar ahí.
+    static func isChore(_ title: String) -> Bool {
+        AboutMe.fold(title).range(of: #"^(?:(?:ir|pasar) a )?(?:pagar|comprar|inscribir\w*|anotar\w*|llamar|escribir\w*|cancelar|renovar|buscar|agendar|reservar|pedir|cotizar|mandar|enviar|responder|avisar\w*|regalo|cumpleanos)\b"#, options: .regularExpression) != nil
+    }
+
+    private static func isPickUp(_ title: String) -> Bool {
+        AboutMe.fold(title).range(of: #"^(?:(?:ir|pasar) a )?buscar a\b"#, options: .regularExpression) != nil
+    }
+
+    // MARK: Lo que vence
+
+    func expiries(like asked: String) -> [Expiry] {
+        let words = Handy.words(asked)
+        guard !words.isEmpty else { return [] }
+        if let same = expiries.first(where: { Handy.isSame($0.what, asked) }) { return [same] }
+        return expiries.filter { expiry in
+            let has = Handy.words(expiry.what)
+            return words.isSubset(of: has) || has.isSubset(of: words)
+        }
+    }
 }
 
 // MARK: - Cómo se dice
@@ -145,8 +296,15 @@ struct HandyBook: Codable, Equatable {
 enum Handy {
     /// Las páginas de «Ayudas».
     enum Page: String, Hashable, CaseIterable, Identifiable {
-        case things, car, shopping, loans, spare
+        case things, shopping, kits, expiries
+        case loans, split, meet, mentions
+        case car, spare
         var id: String { rawValue }
+
+        /// Por dónde se buscan: diez seguidas no se leen.
+        static let groups: [(title: String, pages: [Page])] = [
+            ("Tus cosas", [.things, .shopping, .kits, .expiries]), ("Con otros", [.loans, .split, .meet, .mentions]), ("Ahora mismo", [.car, .spare]),
+        ]
 
         var title: String {
             switch self {
@@ -155,6 +313,11 @@ enum Handy {
             case .shopping: return "Compras"
             case .loans: return "Lo que te deben"
             case .spare: return "Tengo un rato"
+            case .expiries: return "Lo que vence"
+            case .split: return "Dividir la cuenta"
+            case .meet: return "¿Cuándo nos vemos?"
+            case .mentions: return "Cuando vea a…"
+            case .kits: return "Qué llevar"
             }
         }
         var symbol: String {
@@ -164,6 +327,11 @@ enum Handy {
             case .shopping: return "cart"
             case .loans: return "arrow.left.arrow.right"
             case .spare: return "hourglass"
+            case .expiries: return "calendar.badge.exclamationmark"
+            case .split: return "divide"
+            case .meet: return "person.2"
+            case .mentions: return "quote.bubble"
+            case .kits: return "bag"
             }
         }
         /// Para qué sirve, mientras no hay nada.
@@ -174,6 +342,11 @@ enum Handy {
             case .shopping: return "Tu lista, ordenada por pasillo."
             case .loans: return "Lo anoto y te dejo listo el mensaje."
             case .spare: return "Qué alcanzas a hacer ahora."
+            case .expiries: return "Te aviso con tiempo para renovarlo."
+            case .split: return "Cuánto pone cada uno, con propina."
+            case .meet: return "Busco tres horas y te dejo el mensaje."
+            case .mentions: return "Te recuerdo qué decirle o devolverle."
+            case .kits: return "Te lo digo antes de cada actividad."
             }
         }
     }
@@ -216,11 +389,34 @@ enum Handy {
     /// «las llaves» → «Las llaves».
     static func title(_ text: String) -> String { text.prefix(1).uppercased() + text.dropFirst() }
 
+    /// Al revés que `yours`: «Tu mamá», dicho por la persona, es «Mi mamá».
+    static func mine(_ name: String) -> String {
+        for (yours, mine) in [("tu ", "Mi "), ("tus ", "Mis ")] where name.lowercased().hasPrefix(yours) { return mine + name.dropFirst(yours.count) }
+        return name
+    }
+
     /// «Las llaves» → «las llaves», en medio de una frase. «Ana» sigue siendo Ana.
     static func inside(_ text: String) -> String {
         guard let first = text.split(separator: " ").first.map({ AboutMe.fold(String($0)) }) else { return text }
         let isName = !filler.contains(first) && !["sobre", "dentro", "adentro", "debajo", "abajo", "encima", "arriba", "detras", "atras", "frente", "junto", "entre", "donde", "afuera", "don", "dona", "unos", "unas"].contains(first)
         return isName ? text : text.prefix(1).lowercased() + text.dropFirst()
+    }
+
+    /// «Devolverle el libro» → «devolverle el libro»; «PDF del contrato» se queda.
+    static func lower(_ text: String) -> String { text.dropFirst().first?.isUppercase == true ? text : text.prefix(1).lowercased() + text.dropFirst() }
+
+    /// A quién nombra una actividad: «Café con Ana», «Ver a Diego y Pía», «Cena con mi mamá». «Ir a Valparaíso» no nombra a nadie.
+    static func people(in title: String) -> [String] {
+        let person = #"(?:(?:mi|mis) \p{Ll}+|\p{Lu}\p{Ll}+(?: \p{Lu}\p{Ll}+)?)"#
+        guard let regex = try? NSRegularExpression(pattern: "(?:\\b(?i:con|ver a|visitar a|buscar a)) (\(person)(?:(?:, | y | e )\(person))*)"),
+              let match = regex.firstMatch(in: title, range: NSRange(title.startIndex..., in: title)), let range = Range(match.range(at: 1), in: title) else { return [] }
+        return names(String(title[range]))
+    }
+
+    /// «Ana, Diego y mi mamá» → los tres.
+    static func names(_ said: String) -> [String] {
+        said.components(separatedBy: ",").flatMap { $0.replacingOccurrences(of: " e ", with: " y ").components(separatedBy: " y ") }
+            .map { $0.trimmingCharacters(in: .whitespaces) }.map { $0.hasPrefix("y ") ? String($0.dropFirst(2)) : $0 }.filter { !$0.isEmpty }
     }
 
     /// Dónde quedó el auto, dicho: «Piso −2» → «en el piso −2»; «E14» → «en E14».
@@ -275,6 +471,11 @@ enum Handy {
 
     /// «5000», «5 mil», «5 lucas», «$5.000» → «$5.000», como se escribe donde vive. `nil`: no es plata. `isOwed`: «me debe 50» son 50 pesos.
     static func money(_ said: String, region: String, isOwed: Bool = false) -> String? {
+        sum(said, region: region, isOwed: isOwed).map { price($0.value, region: region, code: $0.code) }
+    }
+
+    /// Cuánto es, y en qué moneda: «10 lucas», «$5.000», «20 dólares».
+    static func sum(_ said: String, region: String, isOwed: Bool = false) -> (value: Double, code: String)? {
         let text = AboutMe.fold(said).trimmingCharacters(in: .whitespaces)
         let pattern = #"^(?:us)?\$? ?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?|un|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|quince|veinte|treinta|cincuenta|cien)?(?: ?(mil|lucas?|palos?|millon(?:es)?))?(?: (?:de )?(pesos|dolares|euros|soles|bolivianos|quetzales))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern), let match = regex.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)) else { return nil }
@@ -289,8 +490,13 @@ enum Handy {
         let times: Double = scale.map { $0.hasPrefix("mil") && !$0.hasPrefix("millon") || $0.hasPrefix("luca") ? 1_000 : 1_000_000 } ?? 1
         let locale = Locale(identifier: "es_\(region)")
         let code = coin == "dolares" || text.hasPrefix("us$") ? "USD" : coin == "euros" ? "EUR" : locale.currency?.identifier ?? "USD"
-        let value = number * times
-        return value.formatted(.currency(code: code).precision(.fractionLength(value == value.rounded() ? 0 : 2)).locale(locale)).replacingOccurrences(of: "\u{a0}", with: " ")
+        return (number * times, code)
+    }
+
+    static func price(_ value: Double, region: String, code: String? = nil) -> String {
+        // «48.000 más 10 %» da 52.800,00000000001: sin redondear salía con centavos.
+        let locale = Locale(identifier: "es_\(region)"), value = (value * 100).rounded() / 100
+        return value.formatted(.currency(code: code ?? locale.currency?.identifier ?? "USD").precision(.fractionLength(value == value.rounded() ? 0 : 2)).locale(locale)).replacingOccurrences(of: "\u{a0}", with: " ")
     }
 
     /// Lo que se debe, como se lee: «5 lucas por el almuerzo» → «$5.000 por el almuerzo».

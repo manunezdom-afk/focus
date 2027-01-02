@@ -36,6 +36,12 @@ struct NewsScene: View {
 
     @ViewBuilder private var scene: some View {
         switch feature {
+        case .shifts: ShiftsScene(isActive: isActive, onTouch: touch)
+        case .kits: KitsScene(isActive: isActive, onTouch: touch)
+        case .mentions: MentionsScene(isActive: isActive, onTouch: touch)
+        case .meet: MeetScene(isActive: isActive, onTouch: touch)
+        case .split: SplitScene(isActive: isActive, onTouch: touch)
+        case .expiries: ExpiriesScene(isActive: isActive, onTouch: touch)
         case .things: ThingsScene(isActive: isActive, onTouch: touch)
         case .car: CarScene(isActive: isActive, onTouch: touch)
         case .shopping: ShoppingScene(isActive: isActive, onTouch: touch)

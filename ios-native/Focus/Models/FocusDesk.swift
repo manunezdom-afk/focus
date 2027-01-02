@@ -192,7 +192,7 @@ enum FocusDesk {
     enum Page: String, Hashable, CaseIterable, Identifiable {
         case errands, findings, birthdays, goals, topics
         /// «Ayudas» y cada una de ellas.
-        case help, things, car, shopping, loans, spare
+        case help, things, car, shopping, loans, spare, split, meet, mentions, kits, expiries
         var id: String { rawValue }
 
         var symbol: String {
@@ -203,7 +203,7 @@ enum FocusDesk {
             case .goals: return "flag"
             case .topics: return "star"
             case .help: return "square.grid.2x2"
-            case .things, .car, .shopping, .loans, .spare: return help?.symbol ?? "square.grid.2x2"
+            case .things, .car, .shopping, .loans, .spare, .split, .meet, .mentions, .kits, .expiries: return help?.symbol ?? "square.grid.2x2"
             }
         }
     }

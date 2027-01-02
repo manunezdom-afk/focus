@@ -761,13 +761,15 @@ extension View {
 
     /// El fondo de lo que queda fijo abajo: lo que pasa por debajo se desvanece en vez de cortarse, y no se
     /// transparenta detrás de las pestañas.
-    func focusBottomFade() -> some View {
+    func focusBottomFade(isShown: Bool = true) -> some View {
         background {
-            Theme.Colors.background.overlay(alignment: .top) {
-                LinearGradient(colors: [Theme.Colors.background.opacity(0), Theme.Colors.background], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 18).offset(y: -18).allowsHitTesting(false)
+            if isShown {
+                Theme.Colors.background.overlay(alignment: .top) {
+                    LinearGradient(colors: [Theme.Colors.background.opacity(0), Theme.Colors.background], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 18).offset(y: -18).allowsHitTesting(false)
+                }
+                .ignoresSafeArea(edges: .bottom)
             }
-            .ignoresSafeArea(edges: .bottom)
         }
     }
 

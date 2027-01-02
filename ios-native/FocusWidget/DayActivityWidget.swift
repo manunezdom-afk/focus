@@ -20,7 +20,7 @@ struct DayActivityWidget: Widget {
             return DynamicIsland {
                 // La misma tarjeta, entera debajo de la cámara: a los lados le come una esquina al botón.
                 DynamicIslandExpandedRegion(.bottom) {
-                    AlertCardView(title: event.title, detail: DayActivityText.detail(state, phase, at: .now), symbol: DayActivityArt.symbol(state)) {
+                    AlertCardView(title: event.title, detail: DayActivityText.detail(state, phase, at: .now), symbol: DayActivityArt.symbol(state), note: DayActivityText.note(state, phase)) {
                         DayActivityAside(state: state, phase: phase, owner: context.attributes.owner)
                     }
                     // Las esquinas de la isla son redondas.
@@ -62,10 +62,12 @@ struct DayActivityCard: View {
 
     var body: some View {
         let phase = DayActivityPlan.phase(of: state.now, at: date, isStale: isStale)
-        AlertCardView(title: state.now.title, detail: DayActivityText.detail(state, phase, at: date), symbol: DayActivityArt.symbol(state)) {
+        let note = DayActivityText.note(state, phase)
+        AlertCardView(title: state.now.title, detail: DayActivityText.detail(state, phase, at: date), symbol: DayActivityArt.symbol(state), note: note) {
             DayActivityAside(state: state, phase: phase, owner: owner)
         }
-        .padding(.horizontal, 16).padding(.vertical, 18)
+        // Una tarjeta mide 160 puntos como mucho: lo que ocupa la nota sale del margen.
+        .padding(.horizontal, 16).padding(.vertical, note == nil ? 18 : 14)
     }
 }
 

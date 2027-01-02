@@ -40,7 +40,7 @@ final class HandyPhraseTests: XCTestCase {
 
     func testLoans() {
         for (text, who, what, isMine) in [
-            ("Ana me debe 10.000", "Ana", "10.000", false), ("le presté a Ana un libro", "Ana", "un libro", false), ("le presté mi chaqueta a Pía", "Pía", "mi chaqueta", false),
+            ("Ana me debe 10.000", "Ana", "10.000", false), ("le presté a Ana un libro", "Ana", "un libro", false), ("le presté 5 mil a Ana", "Ana", "5 mil", false), ("le presté mi chaqueta a Pía", "Pía", "mi chaqueta", false),
             ("mi hermana me debe un libro", "tu hermana", "un libro", false), ("le debo 5 mil a Diego", "Diego", "5 mil", true), ("Nico me prestó su cargador", "Nico", "su cargador", true),
         ] { XCTAssertEqual(HandyAsk(text), .owed(who: who, what: what, isMine: isMine), text) }
         XCTAssertEqual(HandyAsk("¿quién me debe?"), .owing(who: nil, isMine: false))

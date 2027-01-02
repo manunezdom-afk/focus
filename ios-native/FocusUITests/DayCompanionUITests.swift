@@ -253,9 +253,13 @@ final class DayCompanionUITests: FocusUITestCase {
         opened("tel:+56912345678")
         // Ya lo sabe: no lo vuelve a preguntar.
         XCTAssertTrue(number.waitForNonExistence(timeout: 20))
-        revealed(call).press(forDuration: 1.2)
         let whatsApp = app.buttons["WhatsApp"].firstMatch
-        XCTAssertTrue(whatsApp.waitForExistence(timeout: 20), app.debugDescription)
+        // Mantenerlo apretado solo abre el menú: en un Mac lento a veces se pierde, y se repite.
+        for _ in 0..<3 where !whatsApp.exists {
+            revealed(call).press(forDuration: 1.2)
+            _ = whatsApp.waitForExistence(timeout: 10)
+        }
+        XCTAssertTrue(whatsApp.exists, app.debugDescription)
         XCTAssertTrue(app.buttons["Cambiar el número"].exists)
         screenshot("Todas las formas")
         whatsApp.tap()

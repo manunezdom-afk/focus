@@ -74,6 +74,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var pendingCaptureFocus = false
     /// Alguien pidió hablar desde fuera (Siri, el botón de acción): Hoy empieza a escuchar.
     @Published var pendingDictation = false
+    /// Alguien pidió agendar desde una foto: Hoy pregunta cuál.
+    @Published var pendingPhoto = false
     /// Un pedido que ya viene completo: la conversación lo envía.
     @Published var pendingRequest: String?
     @Published var novaSegment: NovaSegment = .chat
@@ -153,6 +155,9 @@ final class NavigationCoordinator: ObservableObject {
         guard fromOutside else { return dayPlan = start }
         overWhateverIsOpen { [weak self] in if self?.dayPlan == nil { self?.dayPlan = start } }
     }
+
+    /// En la barra de Hoy, que es donde queda la cámara.
+    func openPhoto() { overWhateverIsOpen { [weak self] in self?.pendingPhoto = true } }
 
     /// Una hoja pedida desde fuera cierra lo que hubiera encima, y espera: no se abre mientras otra se está cerrando.
     private func overWhateverIsOpen(_ open: @escaping () -> Void) {

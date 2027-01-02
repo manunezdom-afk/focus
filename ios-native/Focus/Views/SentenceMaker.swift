@@ -11,6 +11,8 @@ struct SentenceMaker<Ready: View>: View {
     @ObservedObject var here: HereAsk
     /// Con qué empiezan sus identificadores.
     var tag = "errand"
+    /// Lo último se contesta y se guarda de una vez, sin un paso más para mirarlo.
+    var endsHere = false
     /// Lo que se ve cuando ya está todo contestado.
     @ViewBuilder let ready: (ErrandMaker) -> Ready
     @State private var flight: SentenceFlight?
@@ -32,7 +34,11 @@ struct SentenceMaker<Ready: View>: View {
             }
             ZStack(alignment: .topLeading) {
                 if let question = maker.question {
-                    ask(question).turnedPage(question.id, arrives: true, from: 30)
+                    VStack(alignment: .leading, spacing: 18) {
+                        ask(question)
+                        if endsHere, maker.ends(own: isOwn) { ready(maker).transition(.opacity) }
+                    }
+                    .turnedPage(question.id, arrives: true, from: 30)
                 } else {
                     ready(maker).turnedPage("ready", arrives: true, from: 30)
                 }
@@ -44,7 +50,7 @@ struct SentenceMaker<Ready: View>: View {
     }
 
     private func ask(_ question: ErrandMaker.Question) -> some View {
-        let hasOptions = !question.choices.isEmpty
+        let options = maker.options(of: question), hasOptions = !options.isEmpty
         return VStack(alignment: .leading, spacing: 14) {
             Text(question.text).font(.headline).foregroundStyle(Theme.Colors.textPrimary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -53,12 +59,14 @@ struct SentenceMaker<Ready: View>: View {
                 Text(problem).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                     .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("\(tag).noplace")
             }
-            if isOwn || !hasOptions {
+            if question.asksDay {
+                DayAnswer(maker: $maker, question: question, tag: tag)
+            } else if isOwn || !hasOptions {
                 SayField(saying, placeholder: "Dilo o escríbelo aquí", label: question.text, identifier: "\(tag).field", returnKey: .done)
                     .task(id: question.id) { await saying.listenIfAllowed() }
             } else {
                 ChipFlow(spacing: 8) {
-                    ForEach(question.choices) { choice in
+                    ForEach(options) { choice in
                         AnswerChip(choice: choice, isOn: maker.isChosen(choice, in: question), isBusy: choice.isHere && here.isLooking, id: "\(tag).choice") {
                             guard choice.isHere else { return pick(choice, in: question) }
                             HapticManager.shared.tick()
@@ -91,6 +99,30 @@ struct SentenceMaker<Ready: View>: View {
     }
 }
 
+/// Un día exacto: se gira, y la frase lo va diciendo.
+private struct DayAnswer: View {
+    @Binding var maker: ErrandMaker
+    let question: ErrandMaker.Question
+    let tag: String
+    @State private var day = NovaResponder.referenceNow
+
+    var body: some View {
+        let today = Calendar.current.startOfDay(for: NovaResponder.referenceNow)
+        DatePicker(question.text, selection: $day, in: today..., displayedComponents: .date)
+            .datePickerStyle(.wheel).labelsHidden()
+            // Su alto de siempre deja afuera lo que va a pasar con ese día, que se lee debajo.
+            .frame(maxWidth: .infinity).frame(height: 162).clipped()
+            .accessibilityIdentifier("\(tag).day")
+            .onAppear {
+                day = maker.answers[question.id]?.first?.day ?? Expiring.guess(maker.said("what") ?? "", now: today)
+                say()
+            }
+            .onChange(of: day) { _, _ in say() }
+    }
+
+    private func say() { maker.take(day: day, said: Expiring.date(day, now: NovaResponder.referenceNow)) }
+}
+
 /// Lo de abajo mientras contesta con sus palabras. Va en la barra y no bajo el campo: en un iPhone chico, el teclado lo tapaba.
 struct OwnAnswerBar: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -98,10 +130,12 @@ struct OwnAnswerBar: View {
     @Binding var isOwn: Bool
     @ObservedObject var saying: Saying
     var tag = "errand"
+    /// Hay algo que tocar si no quiere decirlo. `nil`: lo que ofrece la pregunta.
+    var hasOptions: Bool?
 
     var body: some View {
         HStack(spacing: 8) {
-            if !question.choices.isEmpty {
+            if hasOptions ?? !question.choices.isEmpty {
                 QuietChip(title: "Ver opciones", symbol: "chevron.left", id: "\(tag).options") {
                     saying.clear()
                     withAnimation(SentenceMaker<EmptyView>.change(reduceMotion)) { isOwn = false }
@@ -115,10 +149,14 @@ struct OwnAnswerBar: View {
 
 extension ErrandMaker {
     /// Está contestando una pregunta con sus palabras: el botón grande vuelve cuando termine.
-    func isAnswering(own: Bool) -> Bool { question.map { own || $0.choices.isEmpty } ?? false }
+    func isAnswering(own: Bool) -> Bool { question.map { !$0.asksDay && (own || options(of: $0).isEmpty) } ?? false }
     /// Eligió varias y puede elegir más: seguir lo decide ella. Abajo, donde siempre se ve.
-    func goesOn(own: Bool) -> Bool {
-        guard !own, let question, question.takesMany else { return false }
+    func goesOn(own: Bool, endsHere: Bool = false) -> Bool { isPicking(own) && !(endsHere && ends(own: own)) }
+    /// Es la última, y ya se puede guardar así.
+    func ends(own: Bool) -> Bool { isPicking(own) && !hasMore && isReady }
+
+    private func isPicking(_ own: Bool) -> Bool {
+        guard !own, let question, question.takesMany || question.asksDay else { return false }
         return answers[question.id]?.isEmpty == false
     }
 }
@@ -155,6 +193,8 @@ struct SentenceSheet: View {
     @State var maker: ErrandMaker
     /// Con qué se queda, dicho cuando ya está todo.
     var closing = ""
+    /// Lo mismo, cuando depende de lo que contestó.
+    var closes: ((ErrandMaker) -> String)?
     let onDone: (ErrandMaker) -> Void
     @StateObject private var saying = Saying()
     @StateObject private var here = HereAsk()
@@ -165,8 +205,8 @@ struct SentenceSheet: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                SentenceMaker(maker: $maker, isOwn: $isOwn, saying: saying, here: here, tag: tag) { _ in
-                    Text(closing).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
+                SentenceMaker(maker: $maker, isOwn: $isOwn, saying: saying, here: here, tag: tag, endsHere: true) { maker in
+                    Text(closes?(maker) ?? closing).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary)
                         .fixedSize(horizontal: false, vertical: true).accessibilityIdentifier("\(tag).ready")
                 }
                 .padding(.horizontal, 20).padding(.top, 10).padding(.bottom, 24)
@@ -192,10 +232,10 @@ struct SentenceSheet: View {
     }
 
     private var bar: some View {
-        let goesOn = maker.goesOn(own: isOwn)
+        let goesOn = maker.goesOn(own: isOwn, endsHere: true)
         return ZStack {
             if maker.isAnswering(own: isOwn), let question = maker.question {
-                OwnAnswerBar(question: question, isOwn: $isOwn, saying: saying, tag: tag).transition(.opacity)
+                OwnAnswerBar(question: question, isOwn: $isOwn, saying: saying, tag: tag, hasOptions: !maker.options(of: question).isEmpty).transition(.opacity)
             } else {
                 Button(goesOn ? "Seguir" : action) {
                     if goesOn { withAnimation(change) { maker.next() } } else {

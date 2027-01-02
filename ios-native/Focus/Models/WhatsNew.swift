@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 145, features: [.shifts, .kits, .mentions, .meet, .split, .expiries], note: "Son diez ayudas, en la pestaña Focus. La nota de un aviso ya se lee en su tarjeta, y a mis preguntas respondes con un toque."),
         Release(build: 144, features: [.things, .shopping, .car, .loans, .spare],
                 note: "Todo está en «Ayudas», en la pestaña Focus. O dímelo desde cualquier parte. Queda guardado solo en tu iPhone."),
         Release(build: 143, features: [.tapped], note: "Cuando me falte un dato para tu encargo, también lo eliges con un toque. Y si no era eso, tocas qué le cambio."),
@@ -108,11 +109,18 @@ enum WhatsNew {
     ]
 
     enum Feature: String, Hashable, Identifiable {
+        case shifts, kits, mentions, meet, split, expiries
         case things, car, shopping, loans, spare, tapped, waze, manner, hours, portrait, alerts, apps, rest, school, music, reach, routes, dayPlan, notice, noted, together, overnight, done, simple, lockScreen, copies, today, phrases, settings, report, countdown, late, places, repeats, session, look, quietDay, modes, errands, desk, birthdays, topics, opinions, research, bar, goals, style
         var id: String { rawValue }
 
         var title: String {
             switch self {
+            case .shifts: return "Tus turnos, desde una foto"
+            case .kits: return "Sal con todo lo que llevas"
+            case .mentions: return "Lo que tienes que decirle"
+            case .meet: return "¿Cuándo nos vemos?"
+            case .split: return "La cuenta, dividida"
+            case .expiries: return "Que no te pille vencido"
             case .things: return "¿Dónde lo dejé? Pregúntame"
             case .car: return "Te llevo de vuelta al auto"
             case .shopping: return "Las compras, por pasillo"
@@ -165,10 +173,16 @@ enum WhatsNew {
 
         var detail: String {
             switch self {
+            case .shifts: return "Mándame la foto de la tabla y dime de quién: «los de Ana». Agendo solo esos, con sus fechas y horas. También leo horarios, invitaciones y calendarios de pruebas."
+            case .kits: return "Dime una vez «para natación siempre llevo toalla y lentes». Te lo digo una hora antes, con tiempo para juntarlo, y también lo ves en tu agenda."
+            case .mentions: return "Dime «cuando vea a Ana, recuérdame devolverle el libro». Te lo recuerdo en el aviso de lo próximo que tengan juntos, justo antes de verse."
+            case .meet: return "Dime «busca una hora para un café con Ana». Encuentro tres ratos en tu agenda y te dejo el mensaje escrito. Cuando te conteste, tocas la que eligió y queda agendada."
+            case .split: return "Dime «divide 48 mil entre 4 con propina» o hazlo tocando. Si pagaste tú, anoto cuánto te debe cada uno; si no, lo mandas al grupo."
+            case .expiries: return "Dime «mi pasaporte vence en marzo» y te aviso con el tiempo que hace falta: dos meses para un pasaporte, cinco días para un cupón, uno para la leche."
             case .things: return "Dime «dejé el pasaporte en el cajón». Cuando no lo encuentres, pregúntame «¿dónde dejé el pasaporte?» y te respondo al instante, aunque no tengas internet."
             case .car: return "Al bajarte, dime «estacioné aquí» o «estacioné en el piso menos 2». Guardo el punto en tu iPhone, y para volver te abro el camino a pie."
             case .shopping: return "Díctamelo todo junto: «agrega leche, pan y dos kilos de tomates a las compras». Lo ordeno por pasillo, con lo frío al final, y recuerdo lo que compras siempre."
-            case .loans: return "Dime «le presté 5 lucas a Ana» y queda anotado. Cuando quieras pedirlo de vuelta, te dejo escrito un mensaje amable para mandarlo por WhatsApp."
+            case .loans: return "Dime «le presté 5 mil a Ana» y queda anotado. Cuando quieras pedirlo de vuelta, te dejo escrito un mensaje amable para mandarlo por WhatsApp."
             case .spare: return "Dime «tengo 20 minutos» y te muestro qué alcanzas a hacer antes de lo próximo de tu agenda. Eliges, y empezamos."
             case .tapped: return "Toca una idea y elige: para quién, hasta cuánto, para cuándo. La frase se arma sola, y lo que ya sé de esa persona queda puesto. También me lo puedes decir con tu voz."
             case .waze: return "Toca el lugar de una actividad y Waze parte navegando, sin que busques nada. Si hay varios con ese nombre, te pregunto cuál una sola vez. O escríbeme «llévame al Café Central»."
@@ -225,6 +239,12 @@ enum WhatsNew {
 
         var symbol: String {
             switch self {
+            case .shifts: return "camera"
+            case .kits: return "bag"
+            case .mentions: return "quote.bubble"
+            case .meet: return "person.2"
+            case .split: return "divide"
+            case .expiries: return "calendar.badge.exclamationmark"
             case .things: return "key"
             case .car: return "car"
             case .shopping: return "cart"
@@ -278,6 +298,12 @@ enum WhatsNew {
         /// Qué se puede hacer con su ejemplo.
         var hint: String {
             switch self {
+            case .shifts: return "Toca otro nombre"
+            case .kits: return "Toca otra actividad"
+            case .mentions: return "Toca qué recordar"
+            case .meet: return "Toca el que eligió"
+            case .split: return "Suma a alguien"
+            case .expiries: return "Toca otra cosa"
             case .things: return "Pregunta por otra"
             case .car: return "Toca para volver"
             case .shopping: return "Toca lo que falta"
@@ -328,12 +354,13 @@ enum WhatsNew {
         /// Dónde se prueba de verdad. Lo demás ya está a la vista en las pestañas.
         var help: Handy.Page? { Handy.Page(rawValue: rawValue) }
 
-        enum Place { case page, focusTab, session, lateDay, dayPlan, settings, help }
+        enum Place { case page, focusTab, session, lateDay, dayPlan, settings, help, photo }
         var place: Place? {
             switch self {
             case .waze, .manner, .hours, .portrait, .alerts, .apps, .rest, .school, .music, .routes, .reach, .copies, .phrases, .places, .look, .modes, .birthdays, .topics, .goals, .style: return .page
             case .report, .errands, .tapped, .desk: return .focusTab
-            case .things, .car, .shopping, .loans, .spare: return .help
+            case .things, .car, .shopping, .loans, .spare, .kits, .mentions, .meet, .split, .expiries: return .help
+            case .shifts: return .photo
             case .session: return .session
             case .late: return .lateDay
             case .dayPlan: return .dayPlan

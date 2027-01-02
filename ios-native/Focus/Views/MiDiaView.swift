@@ -28,6 +28,7 @@ struct MiDiaView: View {
     @State private var dictating = false
     @State private var captureFocusRequests = 0
     @State private var dictationRequests = 0
+    @State private var photoRequests = 0
     @State private var showNewTask = false
     @State private var showQuestions = false
     @State private var showNewEvent = false
@@ -423,8 +424,8 @@ struct MiDiaView: View {
             }
             .task { store.refreshHilanteInitiativesIfAutomatic() }
             .modifier(ConnectedProposals())
-            .onChange(of: isCovered) { _, covered in if covered { nav.startedSomething() } else { startDictation() } }
-            .onChange(of: nav.pendingDictation, initial: true) { _, _ in startDictation() }
+            .onChange(of: isCovered) { _, covered in if covered { nav.startedSomething() } else { startWhatWasAsked() } }
+            .onChange(of: [nav.pendingDictation, nav.pendingPhoto], initial: true) { _, _ in startWhatWasAsked() }
             .onChange(of: nav.pendingCaptureFocus, initial: true) { _, wanted in
                 guard wanted else { return }
                 nav.pendingCaptureFocus = false
@@ -485,6 +486,8 @@ struct MiDiaView: View {
                 VStack(spacing: 8) {
                     if store.canUndo {
                         LastChangeBanner(surface: "today").transition(.page())
+                    } else if !choices.isEmpty {
+                        AnswerChoices(choices: choices) { quickSend = $0 }.padding(.horizontal, -20).transition(.page())
                     } else if offersStarters {
                         FocusStartersView(style: .chips, onlyKnow: !store.canAskFocus,
                                           first: store.canAskFocus ? QuietDay.outing(city: store.aboutMe.city, now: homeNow) : nil,
@@ -500,7 +503,7 @@ struct MiDiaView: View {
                         }
                     }
                     NovaCaptureField(text: $bar.text, identifier: "capture", placeholder: "Anota o dicta algo",
-                                     restoresCarriedDraft: true, focusRequests: captureFocusRequests, dictationRequests: dictationRequests,
+                                     restoresCarriedDraft: true, focusRequests: captureFocusRequests, dictationRequests: dictationRequests, photoRequests: photoRequests,
                                      onFocusChange: captureFocusChanged,
                                      onDictationChange: { dictating = $0; if $0 { nav.startedSomething() } }, isCovered: isCovered,
                                      isInCharge: nav.barTab == .miDia, quickSend: $quickSend) {
@@ -511,6 +514,7 @@ struct MiDiaView: View {
                         .id("today.capture")
                 }
                 .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: offersStarters)
+                .animation(reduceMotion ? nil : .easeOut(duration: 0.2), value: choices)
                 .padding(.horizontal, 20)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
@@ -579,11 +583,17 @@ struct MiDiaView: View {
         }
     }
 
-    /// Lo pidieron desde fuera. Con algo abierto encima no se escucha: espera a que se cierre.
-    private func startDictation() {
-        guard nav.pendingDictation, !isCovered else { return }
-        nav.pendingDictation = false
-        dictationRequests += 1
+    /// Dictar o agendar desde una foto, pedido desde fuera. Con algo abierto encima espera a que se cierre.
+    private func startWhatWasAsked() {
+        guard !isCovered else { return }
+        if nav.pendingDictation {
+            nav.pendingDictation = false
+            dictationRequests += 1
+        }
+        if nav.pendingPhoto {
+            nav.pendingPhoto = false
+            photoRequests += 1
+        }
     }
 
     private var isCovered: Bool {
@@ -594,6 +604,9 @@ struct MiDiaView: View {
     private var waitsForAnswer: Bool {
         store.isNovaTyping || store.novaPendingProposal != nil || store.novaErrorMessage != nil || store.novaAccountGateText != nil
     }
+
+    /// Las respuestas de la pregunta que se está viendo arriba.
+    private var choices: [String] { store.homeReply != nil && !captureFocused && !dictating && draft.isEmpty ? store.askedChoices : [] }
 
     /// Con el día libre y sin otra cosa que ofrecer, lo que se le puede pedir va sobre la barra, y deja su lugar apenas se hace
     /// otra cosa.

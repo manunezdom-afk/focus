@@ -141,7 +141,8 @@ private struct AlertBannerCard: View {
 
     var body: some View {
         let state = item.state, event = state.now, phase = DayActivityPlan.phase(of: event, at: now)
-        AlertCardView(title: event.title, detail: DayActivityText.detail(state, phase, at: now), symbol: ActivityArt.of(event.title, kind: event.kind).symbol, lines: 3) {
+        AlertCardView(title: event.title, detail: DayActivityText.detail(state, phase, at: now), symbol: ActivityArt.of(event.title, kind: event.kind).symbol, lines: 3,
+                      note: DayActivityText.note(state, phase)) {
             if let done = state.done, phase == .ongoing || state.isTask == true {
                 Button { banner.mark(item) } label: { AlertCardPill(text: done, isOn: state.isMarked == true) }
                     .buttonStyle(.focusPress)

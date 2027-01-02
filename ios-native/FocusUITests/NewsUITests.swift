@@ -511,6 +511,82 @@ final class NewsUITests: FocusUITestCase {
     }
 
     /// Dos lugares con el mismo nombre: el camino va al que se toca. «Probar» lleva a donde se elige un lugar y se parte.
+    /// La segunda tanda de ayudas, con sus ejemplos.
+    func testThePlanExamples() {
+        launch(["--whats-new=144", "--whats-new-until=145"])
+        XCTAssertTrue(element("news.shifts").waitForExistence(timeout: 30), app.debugDescription)
+        func wait(_ id: String, _ text: String, line: UInt = #line) {
+            let said = XCTNSPredicateExpectation(predicate: NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", text, text), object: app.descendants(matching: .any).matching(identifier: id).firstMatch)
+            XCTAssertEqual(XCTWaiter.wait(for: [said], timeout: 25), .completed, app.debugDescription, line: line)
+        }
+        wait("scene.shifts.told", "Encontré 3 turnos de Ana")
+        option("scene.shifts", 1).tap()
+        wait("scene.shifts.told", "Encontré 4 turnos de Leo")
+        XCTAssertTrue(option("scene.shifts", 1).isSelected)
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Turnos: los de Leo")
+
+        turnNews(to: "news.kits", in: app)
+        wait("scene.kits.card", "Lleva toalla, lentes y gorro")
+        option("scene.kits", 2).tap()
+        wait("scene.kits.card", "Lleva carnet")
+        Thread.sleep(forTimeInterval: 1.6)
+        shot("Llevar: el viaje")
+
+        turnNews(to: "news.mentions", in: app)
+        wait("scene.mentions.card", "Con Ana: devolverle el libro")
+        option("scene.mentions", 1).tap()
+        wait("scene.mentions.card", "devolverle el libro y preguntarle por el viaje")
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Decirle: dos cosas")
+
+        turnNews(to: "news.meet", in: app)
+        wait("scene.meet.told", "Puedes estos tres días")
+        Thread.sleep(forTimeInterval: 1.2)
+        option("scene.meet", 1).tap()
+        wait("scene.meet.told", "Agendado: Café con Ana, el viernes")
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Vernos: agendado")
+
+        turnNews(to: "news.split", in: app)
+        wait("scene.split.each", "Cada uno pone")
+        Thread.sleep(forTimeInterval: 2.2)
+        let four = app.descendants(matching: .any).matching(identifier: "scene.split.each").firstMatch.label
+        option("scene.split", 0).tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        XCTAssertNotEqual(app.descendants(matching: .any).matching(identifier: "scene.split.each").firstMatch.label, four)
+        element("scene.split.tip").tap()
+        Thread.sleep(forTimeInterval: 0.8)
+        shot("Cuenta: entre dos, con propina")
+
+        turnNews(to: "news.expiries", in: app)
+        wait("scene.expiries.card", "El pasaporte vence")
+        option("scene.expiries", 1).tap()
+        wait("scene.expiries.card", "El cupón vence")
+        Thread.sleep(forTimeInterval: 0.9)
+        shot("Vence: un cupón")
+        element("news.try").tap()
+        XCTAssertTrue(app.navigationBars["Lo que vence"].waitForExistence(timeout: 20), app.debugDescription)
+        XCTAssertTrue(element("expiries.add").waitForExistence(timeout: 20), app.debugDescription)
+    }
+
+    /// «Probar» en la de los turnos pide la foto ahí mismo, en la barra de Hoy.
+    func testTheShiftsExampleAsksForThePhoto() {
+        launch(["--whats-new=144", "--whats-new-until=145", "--photo-preview"])
+        XCTAssertTrue(element("news.shifts").waitForExistence(timeout: 30), app.debugDescription)
+        element("news.try").tap()
+        // Con cámara pregunta cuál; un simulador sin ella va directo a las fotos.
+        let choose = app.buttons["Elegir una foto"]
+        if choose.waitForExistence(timeout: 20) {
+            shot("Turnos: cuál foto")
+            choose.tap()
+        }
+        XCTAssertTrue(app.navigationBars["Desde una foto"].waitForExistence(timeout: 30), app.debugDescription)
+        XCTAssertTrue(element("photo.note").waitForExistence(timeout: 120), app.debugDescription)
+        Thread.sleep(forTimeInterval: 0.6)
+        shot("Turnos: la foto")
+    }
+
     /// Las cinco ayudas: cada ejemplo se mueve solo, responde al tocarlo, y «Probar» abre la de verdad.
     func testTheHelpExamples() {
         launch(["--whats-new=143", "--whats-new-until=144"])

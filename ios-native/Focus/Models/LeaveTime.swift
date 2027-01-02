@@ -207,7 +207,9 @@ enum LeaveTime {
         let title = SpokenTitle(event.title), at = NotificationCopy.atClock(event.startTime, timeZone: calendar.timeZone), what: String
         // «Llegar a la reunión» no empieza: «Tienes que llegar a la reunión a las 3:30».
         if case .action = title { what = "T" + title.obligation.dropFirst() } else { what = "\(title.cited) empieza" }
-        return NotificationCopy.closed("\(what) \(at)") + " Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found). "
+        // Es el último momento en que sirve: todavía está en la casa.
+        let take = event.toTake.map { " \($0)." } ?? ""
+        return NotificationCopy.closed("\(what) \(at)") + take + " Son \(span(trip.minutes)) \(trip.mode.phrase) hasta \(trip.found). "
             + (app.map { "Toca para ir con \($0.name)." } ?? "Toca para ver el camino.")
     }
 

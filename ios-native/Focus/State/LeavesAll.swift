@@ -122,6 +122,8 @@ extension FocusDataStore {
         guard !asked.memoryOnly else { return [] }
         return [phoneBook.entries.contains { asked.names($0.name) } ? "su teléfono" : nil, placeBook.places.first { asked.names($0.name) }.map { "dónde queda «\($0.name)»" },
                 handyBook.loans.contains { asked.names($0.who) } ? "lo que se deben" : nil,
+                handyBook.mentions.contains { asked.names($0.who) } ? "lo que tenías que decirle" : nil,
+                handyBook.meetings.contains { asked.names($0.who) } ? "las horas que le propusiste" : nil,
                 handyBook.things.first { asked.names($0.name) || asked.names($0.place) }.map { "dónde quedó «\($0.name)»" }].compactMap { $0 }
     }
 
@@ -136,6 +138,8 @@ extension FocusDataStore {
         changeHandy { book in
             book.loans.removeAll { asked.names($0.who) }
             book.things.removeAll { asked.names($0.name) || asked.names($0.place) }
+            book.mentions.removeAll { asked.names($0.who) }
+            book.meetings.removeAll { asked.names($0.who) }
         }
         if undo { keepUndo("Borraste \(ErrandMaker.joined(gone))", handy: here.handy, phones: here.phones, places: here.places) }
         return "Olvidé \(ErrandMaker.joined(gone))."

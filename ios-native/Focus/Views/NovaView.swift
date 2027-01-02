@@ -186,7 +186,9 @@ struct NovaView: View {
             if store.canUndo {
                 LastChangeBanner(surface: "nova").padding(.horizontal, 20).transition(.page())
             } else if !writing && !dictating && draft.isEmpty {
-                if nav.conversing {
+                if nav.conversing, !store.askedChoices.isEmpty {
+                    AnswerChoices(choices: store.askedChoices) { quickSend = $0 }.transition(.page())
+                } else if nav.conversing {
                     if talkedToday && !isBusy && canAsk && !hasPlanWaiting { FocusStartersView(style: .chips, onPick: pick).transition(.page()) }
                 } else {
                     // Sin cuenta se ofrece lo que no la necesita: conocerte.
@@ -364,6 +366,43 @@ extension FocusDataStore {
         if CommandLine.arguments.contains("--nova-preview-flow") { return true }
         #endif
         return syncCredentials != nil && !sessionEnded
+    }
+
+    /// Lo que se puede contestar con un toque a lo último que preguntó Focus hoy. Una cosa a la vez: con algo por aplicar, eso primero.
+    var askedChoices: [String] {
+        guard canAskFocus, !isNovaTyping, novaWaitingText == nil, novaErrorMessage == nil, novaAccountGateText == nil, novaPendingProposal == nil,
+              let last = novaMessages.last, last.role == .nova, last.failed != true, !isErrand(last.id),
+              Calendar.current.isDate(last.timestamp, inSameDayAs: NovaResponder.referenceNow) else { return [] }
+        return AskedChoices.read(last.content.ownClock)
+    }
+}
+
+/// Las respuestas de lo que Focus acaba de preguntar, sobre la barra: se toca una y sale.
+struct AnswerChoices: View {
+    let choices: [String]
+    let onPick: (String) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(choices, id: \.self) { choice in
+                    Button { onPick(choice) } label: {
+                        Text(choice)
+                            .font(.subheadline.weight(.medium)).foregroundStyle(Theme.Colors.focusAccent).lineLimit(1)
+                            .padding(.horizontal, 16).frame(minHeight: 44)
+                            .background(Theme.Colors.focusAccentSoft, in: Capsule())
+                            .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("Se lo respondes a Focus")
+                    .accessibilityIdentifier("nova.answer")
+                }
+            }
+            .padding(.horizontal, 20)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("nova.answers")
     }
 }
 
@@ -802,6 +841,8 @@ struct NovaCaptureField: View {
     var focusRequests = 0
     /// Igual, pero empieza a escuchar.
     var dictationRequests = 0
+    /// Igual, pero pide una foto.
+    var photoRequests = 0
     var onFocusChange: (Bool) -> Void = { _ in }
     var onDictationChange: (Bool) -> Void = { _ in }
     /// Otra pantalla de Focus tapa el campo: ahí no se dicta.
@@ -825,6 +866,7 @@ struct NovaCaptureField: View {
     @State private var showConsent = false
     @State private var consentGeneration: UUID?
     @State private var pendingText: String?
+    @State private var photoSource: PhotoSource?
 
     private let maxLength = NovaService.maximumMessageLength
     private var length: Int { text.utf16.count }
@@ -884,12 +926,14 @@ struct NovaCaptureField: View {
 
     private var fieldWithState: some View {
         field
+            .readsPhotos($photoSource) { submit($0, keepsDraft: true) }
             .onChange(of: focused) { _, value in
                 onFocusChange(value)
                 if value { prepareAssistant() }
             }
             .onChange(of: focusRequests) { _, _ in focused = true }
             .onChange(of: dictationRequests) { _, _ in if !dictation.isActive, !waiting { dictate() } }
+            .onChange(of: photoRequests) { _, _ in photoSource = .ask }
             .onChange(of: quickSend.wrappedValue) { _, value in
                 guard let value else { return }
                 quickSend.wrappedValue = nil
@@ -997,7 +1041,7 @@ struct NovaCaptureField: View {
         HStack(spacing: 4) {
             // Con algo escrito deja su lugar al texto.
             if text.isEmpty, !dictation.isActive {
-                PhotoButton(identifier: "\(identifier).photo") { submit($0, keepsDraft: true) }
+                PhotoButton(identifier: "\(identifier).photo", source: $photoSource)
             }
             DictationButton(dictation: dictation, identifier: "\(identifier).voice", start: dictate)
                 .disabled(waiting || dictation.phase == .finishing)

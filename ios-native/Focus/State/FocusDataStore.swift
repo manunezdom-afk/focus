@@ -5523,7 +5523,7 @@ final class FocusDataStore: ObservableObject {
 
     /// Rearma los avisos si alguno depende de lo que cambió: lo que llegó con un enlace lo avisa Focus.
     private func showSystemEvents(_ next: [FocusEvent]) {
-        let alerts = settings.remindersEnabled && (systemEvents + next).contains { $0.effectiveSource == .ics }
+        let alerts = settings.remindersEnabled && (hasCompanions || (systemEvents + next).contains { $0.effectiveSource == .ics })
         systemEvents = next
         if alerts || notificationsFollowAgenda { resyncAllLocalNotifications() }
     }
@@ -7250,7 +7250,10 @@ final class FocusDataStore: ObservableObject {
         }
         // El «Deshacer» de antes volvería a como estaba antes de los dos cambios.
         if pendingChange?.handy != nil { pendingChange = nil }
+        let changesAlerts = book.kits != handyBook.kits || book.mentions != handyBook.mentions
         handyBook = book
+        // Qué llevar y qué decirle a quien va a ver se leen en los avisos que ya están puestos.
+        if changesAlerts { resyncAllLocalNotifications() }
         return true
     }
 
@@ -7289,13 +7292,13 @@ final class FocusDataStore: ObservableObject {
         let extraTime = BackgroundTime("Avisos de Focus")
         // Lo que se acaba de anotar queda puesto ya: cuando se lee «Te aviso a esa hora», el iPhone ya lo tiene.
         LocalNotificationService.shared.putNow(.init(
-            events: settings.remindersEnabled ? events : events.filter { $0.alarm == true }, standardAlerts: settings.eventAlerts.offsets,
+            events: companioned(settings.remindersEnabled ? events : events.filter { $0.alarm == true }), standardAlerts: settings.eventAlerts.offsets,
             tasks: settings.remindersEnabled ? tasks : [], style: settings.novaPersonality, name: personName
         ))
         Task { [weak self] in
             defer { extraTime.end() }
             guard let self, self.accountGeneration == generation, self.notificationRevision == revision else { return }
-            let events = self.alertingEvents
+            let own = self.companioned(self.alertingEvents), events = own + self.companionsElsewhere
             let standard = self.settings.eventAlerts.offsets
             let wantsAdvice = self.settings.proactiveAdviceOn
             let wantsSummary = self.settings.morningSummaryOn
@@ -7359,10 +7362,10 @@ final class FocusDataStore: ObservableObject {
                 notes: allowed ? notes : [],
                 birthdays: allowed ? birthdays : [],
                 places: allowed ? places : [],
-                departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.agendaWithSystemEvents, app: self.routeApp, now: Date()) : [],
+                departures: allowed && self.settings.leaveAlertsOn ? LeaveTime.alerts(self.trips, events: self.companioned(self.agendaWithSystemEvents), app: self.routeApp, now: Date()) : [],
                 style: style, name: name,
-                offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: events).map(\.last.id)).subtracting(self.unwantedSeries) : [],
-                repeats: self.repeatRules ?? [],
+                offeredSeries: self.hilanteInitiativeEnabled ? Set(DailySeries.all(in: own).map(\.last.id)).subtracting(self.unwantedSeries) : [],
+                repeats: self.companioned(self.repeatRules ?? []),
                 cards: allowed && Self.showsLiveActivities && self.settings.liveActivityOn && CardCheck.allows()
             )
             let hasAlarms = !AlarmService.planned(self.events, now: Date()).isEmpty
@@ -10182,6 +10185,10 @@ final class FocusDataStore: ObservableObject {
                 : Self.undoText(deleted: deletedNames + endedSeries, completed: completedNames)
             keepUndo(text, events: removed, tasks: changedTasks, handy: told == nil ? nil : here.handy, phones: told == nil ? nil : here.phones, places: told == nil ? nil : here.places,
                      series: series, fromAssistant: true)
+        } else {
+            // Varias de una vez («los turnos de Ana»): si no eran esas, se van todas de un toque.
+            let added = outcome.changes.compactMap { change -> UUID? in if case .event(let event) = change { event.id } else { nil } }
+            if added.count >= 3 { keepUndo("Agendé \(added.count) actividades", fromAssistant: true, accepted: AcceptedProposal(id: "", createdEvents: added)) }
         }
         // «Se me atrasó todo, el gimnasio a las 8»: esa hora ya la eligió.
         if lateDayAsked != nil { lateDayAsked?.keeps = Set(outcome.alerting.map(\.id)) }

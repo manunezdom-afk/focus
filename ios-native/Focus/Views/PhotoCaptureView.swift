@@ -1,30 +1,19 @@
 import PhotosUI
 import SwiftUI
 
-/// El botón de la cámara junto al micrófono: una invitación, un horario o un calendario de
-/// pruebas pasa a la agenda sin escribirlo.
+/// De dónde sale la foto. `ask`: se pidió desde otra pantalla, y aquí se elige entre la cámara y las que ya tiene.
+enum PhotoSource { case camera, library, ask }
+
+/// El botón de la cámara junto al micrófono: una invitación, un horario, la tabla de turnos o un calendario de pruebas pasa a la
+/// agenda sin escribirlo.
 struct PhotoButton: View {
     let identifier: String
-    /// El mensaje listo para enviar.
-    let send: (String) -> Void
-    @State private var showCamera = false
-    @State private var showLibrary = false
-    @State private var picked: PhotosPickerItem?
-    @State private var photo: CapturedPhoto?
-    /// Se envía con la hoja ya cerrada: encima de ella no se puede pedir el permiso de la IA.
-    @State private var ready: String?
-
-    private var hasCamera: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+    @Binding var source: PhotoSource?
 
     var body: some View {
         Menu {
-            if hasCamera {
-                Button {
-                    UIApplication.closeKeyboard()
-                    showCamera = true
-                } label: { Label("Tomar una foto", systemImage: "camera") }
-            }
-            Button(action: choose) { Label("Elegir una foto", systemImage: "photo.on.rectangle") }
+            if PhotoReading.hasCamera { Button { source = .camera } label: { Label("Tomar una foto", systemImage: "camera") } }
+            Button { source = .library } label: { Label("Elegir una foto", systemImage: "photo.on.rectangle") }
         } label: {
             Image(systemName: "camera").font(.system(size: 19, weight: .medium))
                 .foregroundStyle(Theme.Colors.textSecondary)
@@ -34,30 +23,69 @@ struct PhotoButton: View {
         .accessibilityLabel("Agendar desde una foto")
         .accessibilityHint("Focus lee la foto en tu iPhone y te propone los eventos que encuentre")
         .accessibilityIdentifier(identifier)
-        .photosPicker(isPresented: $showLibrary, selection: $picked, matching: .images)
-        .onChange(of: picked) { _, item in
-            guard let item else { return }
-            picked = nil
-            photo = CapturedPhoto { try? await item.loadTransferable(type: Data.self) }
-        }
-        .fullScreenCover(isPresented: $showCamera) {
-            CameraView { data in
-                showCamera = false
-                if let data { photo = CapturedPhoto { data } }
+    }
+}
+
+extension View {
+    /// Elegir o tomar la foto, leerla y enviar lo que dice. Va en la barra entera y no en el botón, que se esconde cuando hay algo escrito.
+    func readsPhotos(_ source: Binding<PhotoSource?>, send: @escaping (String) -> Void) -> some View {
+        modifier(PhotoReading(source: source, send: send))
+    }
+}
+
+private struct PhotoReading: ViewModifier {
+    static var hasCamera: Bool { UIImagePickerController.isSourceTypeAvailable(.camera) }
+
+    @Binding var source: PhotoSource?
+    /// El mensaje listo para enviar.
+    let send: (String) -> Void
+    @State private var asks = false
+    @State private var showCamera = false
+    @State private var showLibrary = false
+    @State private var picked: PhotosPickerItem?
+    @State private var photo: CapturedPhoto?
+    /// Se envía con la hoja ya cerrada: encima de ella no se puede pedir el permiso de la IA.
+    @State private var ready: String?
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: source) { _, value in
+                guard let value else { return }
+                source = nil
+                UIApplication.closeKeyboard()
+                switch value {
+                case .camera: showCamera = true
+                case .library: choose()
+                case .ask: if Self.hasCamera { asks = true } else { choose() }
+                }
             }
-            .ignoresSafeArea()
-        }
-        .sheet(item: $photo, onDismiss: {
-            guard let message = ready else { return }
-            ready = nil
-            send(message)
-        }) { photo in
-            PhotoCaptureView(photo: photo) { ready = $0 }
-        }
+            .confirmationDialog("Agendar desde una foto", isPresented: $asks, titleVisibility: .visible) {
+                Button("Tomar una foto") { showCamera = true }
+                Button("Elegir una foto", action: choose)
+            }
+            .photosPicker(isPresented: $showLibrary, selection: $picked, matching: .images)
+            .onChange(of: picked) { _, item in
+                guard let item else { return }
+                picked = nil
+                photo = CapturedPhoto { try? await item.loadTransferable(type: Data.self) }
+            }
+            .fullScreenCover(isPresented: $showCamera) {
+                CameraView { data in
+                    showCamera = false
+                    if let data { photo = CapturedPhoto { data } }
+                }
+                .ignoresSafeArea()
+            }
+            .sheet(item: $photo, onDismiss: {
+                guard let message = ready else { return }
+                ready = nil
+                send(message)
+            }) { photo in
+                PhotoCaptureView(photo: photo) { ready = $0 }
+            }
     }
 
     private func choose() {
-        UIApplication.closeKeyboard()
         #if DEBUG
         if CommandLine.arguments.contains(where: { $0.hasPrefix("--photo-preview") }) {
             photo = CapturedPhoto { PhotoReader.sample() }
@@ -114,7 +142,7 @@ struct PhotoCaptureView: View {
                 case .read(let text):
                     Section {
                         // Con letra grande el ejemplo no cabe en su renglón.
-                        TextField(dynamicTypeSize < .xxxLarge ? "Opcional: «solo matemáticas»" : "Opcional", text: $note, axis: .vertical)
+                        TextField(dynamicTypeSize < .xxxLarge ? "Opcional: «los turnos de Ana»" : "Opcional", text: $note, axis: .vertical)
                             .lineLimit(1...4)
                             .fadesAway(isTurning)
                             .accessibilityIdentifier("photo.note")

@@ -59,14 +59,14 @@ enum NotificationCopy {
     /// de actividad. Una nota que la persona escribió para ese aviso va tal
     /// cual, en lugar de esa línea.
     static func event(title: String, section: EventSection, isReminder: Bool, fireDate: Date, start: Date,
-                      note: String? = nil, location: String? = nil, style: NovaPersonality, name: String? = nil, closing: String? = nil,
+                      note: String? = nil, extra: String? = nil, location: String? = nil, style: NovaPersonality, name: String? = nil, closing: String? = nil,
                       calendar: Calendar = .current, locale: Locale = .current) -> Text {
         let minutesBefore = minutes(from: fireDate, to: start)
         let state = moment(minutesBefore: minutesBefore)
         let spoken = SpokenTitle(title)
         let person = style == .cercana ? PersonalGreeting.preferred(name) : nil
         let at = dayAndClock(start, from: fireDate, calendar: calendar, locale: locale)
-        let lines = eventClosings(title: title, section: section, isReminder: isReminder, fireDate: fireDate, start: start, note: note, style: style)
+        let lines = eventClosings(title: title, section: section, isReminder: isReminder, fireDate: fireDate, start: start, note: clean(note) ?? extra, style: style)
         func remember(_ what: String) -> String { Self.remember(what, name: person, opening: opening(for: lines.isEmpty ? nil : closing)) }
         // «Empieza ahora», a la hora de llegar a la reunión, se leía como que ya empezaba la reunión.
         let isMoment = isReminder || DayMoment(title) != nil
@@ -92,7 +92,7 @@ enum NotificationCopy {
             sentence = remember(spoken.obligation) + " " + closed(isMoment ? "Era \(at)" : "Empezó \(at)")
         }
         if let line = chosen(closing, from: lines) { sentence += " " + line }
-        let body = [sentence, clean(note).map { "Tu nota: \($0)" }, clean(location).map { "Lugar: \($0)" }]
+        let body = [sentence, clean(note).map { "Tu nota: \($0)" }, clean(extra).map { $0.split(separator: "\n").map { closed(String($0)) }.joined(separator: "\n") }, clean(location).map { "Lugar: \($0)" }]
         return Text(title: headline, subtitle: "", body: body.compactMap { $0 }.joined(separator: "\n"))
     }
 
@@ -622,6 +622,8 @@ struct AlertPayload: Equatable {
     var style: NovaPersonality = .focus
     var name: String?
     var note: String?
+    /// Lo que Focus le suma: «Lleva toalla y lentes», «Con Ana: devolverle el libro».
+    var extra: String?
     var location: String?
     /// La pidió como alarma y este iPhone la avisa con notificaciones: suenan largo y se repiten.
     var isAlarm = false
@@ -643,6 +645,7 @@ struct AlertPayload: Equatable {
         if let end { info["end"] = end.timeIntervalSince1970 }
         if let name { info["name"] = name }
         if let note { info["note"] = note }
+        if let extra { info["extra"] = extra }
         if let location { info["location"] = location }
         if isAlarm { info["alarm"] = true }
         if let arrival { info["arrival"] = arrival }
@@ -652,7 +655,7 @@ struct AlertPayload: Equatable {
     }
 
     init(kind: Kind, id: UUID, owner: String, title: String, moment: Date, end: Date? = nil, section: EventSection = .personal,
-         isReminder: Bool = false, style: NovaPersonality = .focus, name: String? = nil, note: String? = nil,
+         isReminder: Bool = false, style: NovaPersonality = .focus, name: String? = nil, note: String? = nil, extra: String? = nil,
          location: String? = nil, isAlarm: Bool = false, arrival: String? = nil, isAway: Bool = false, canBeDone: Bool? = nil) {
         self.kind = kind
         self.id = id
@@ -665,6 +668,7 @@ struct AlertPayload: Equatable {
         self.style = style
         self.name = name
         self.note = note
+        self.extra = extra
         self.location = location
         self.isAlarm = isAlarm
         self.arrival = arrival
@@ -683,7 +687,7 @@ struct AlertPayload: Equatable {
             section: (info["section"] as? String).flatMap(EventSection.init(rawValue:)) ?? .personal,
             isReminder: info["reminder"] as? Bool ?? false,
             style: (info["style"] as? String).flatMap(NovaPersonality.init(rawValue:)) ?? .focus,
-            name: info["name"] as? String, note: info["note"] as? String, location: info["location"] as? String,
+            name: info["name"] as? String, note: info["note"] as? String, extra: info["extra"] as? String, location: info["location"] as? String,
             isAlarm: info["alarm"] as? Bool ?? false, arrival: info["arrival"] as? String, isAway: info["away"] as? Bool ?? false,
             canBeDone: info["doable"] as? Bool
         )
@@ -695,7 +699,7 @@ struct AlertPayload: Equatable {
         switch kind {
         case .event:
             return NotificationCopy.event(title: title, section: section, isReminder: isReminder, fireDate: fireDate,
-                                          start: moment, note: note, location: location, style: style, name: name, closing: closing,
+                                          start: moment, note: note, extra: extra, location: location, style: style, name: name, closing: closing,
                                           calendar: calendar, locale: locale)
         case .task:
             return NotificationCopy.task(title: title, fireDate: fireDate, dueAt: moment, style: style, name: name, closing: closing,
@@ -707,7 +711,7 @@ struct AlertPayload: Equatable {
     func closings(firingAt fireDate: Date) -> [String] {
         if arrival != nil { return [] }
         switch kind {
-        case .event: return NotificationCopy.eventClosings(title: title, section: section, isReminder: isReminder, fireDate: fireDate, start: moment, note: note, style: style)
+        case .event: return NotificationCopy.eventClosings(title: title, section: section, isReminder: isReminder, fireDate: fireDate, start: moment, note: note ?? extra, style: style)
         case .task: return NotificationCopy.taskClosings(title: title, fireDate: fireDate, dueAt: moment, style: style)
         }
     }

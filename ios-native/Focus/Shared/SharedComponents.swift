@@ -1885,13 +1885,15 @@ struct ActivityNote: View {
     }
 }
 
-/// Cuándo avisa y qué recuerda ese aviso: «30 minutos antes y a la hora», «Llevar la toalla».
+/// Cuándo avisa y qué recuerda ese aviso: «30 minutos antes y a la hora», «Llevar la toalla». Y lo que Focus le suma: «Lleva toalla y lentes».
 struct AlertNotes: View {
+    @EnvironmentObject private var store: FocusDataStore
     let event: FocusEvent
 
     var body: some View {
         if let alert = event.alertLabel { ActivityNote(alert, event.alertSymbol) }
         ForEach(event.alertNotes, id: \.self) { ActivityNote($0, "text.bubble") }
+        ForEach(store.companions(of: event)) { ActivityNote($0.text, $0.symbol) }
     }
 }
 

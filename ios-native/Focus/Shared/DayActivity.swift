@@ -20,6 +20,8 @@ struct DayActivityAttributes: ActivityAttributes {
         var isAway: Bool?
         /// Dejó libre la isla y espera en la pantalla de bloqueo. El iPhone ya no la vuelve a dibujar: solo dice lo que no envejece.
         var isStill: Bool?
+        /// Lo que la persona pidió recordar en ese aviso, qué llevar o qué decirle a quien va a ver.
+        var note: String?
     }
     /// El aviso al que reemplaza: llega a su hora, con sonido.
     struct Alert: Codable, Hashable {
@@ -229,6 +231,9 @@ enum DayActivityText {
     static func canGo(_ state: State, _ phase: DayActivityPlan.Phase, at now: Date) -> Bool {
         state.isAway == true && state.isMarked != true && phase == .upcoming && state.now.start.timeIntervalSince(now) <= 3 * 3600
     }
+
+    /// Qué llevar o qué recordar. Marcada o terminada, ya no hace falta.
+    static func note(_ state: State, _ phase: DayActivityPlan.Phase) -> String? { state.isMarked == true || phase == .finished ? nil : state.note }
 
     /// Lo que se lee bajo el nombre. Sin la hora, si ya está a la derecha.
     static func detail(_ state: State, _ phase: DayActivityPlan.Phase, at now: Date, calendar: Calendar = .current) -> String {

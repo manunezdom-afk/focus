@@ -9,7 +9,7 @@ import { sanitizeNovaRequest } from '../api/_lib/novaSafety.js'
 import { __test__ } from '../api/_lib/usageLimits.js'
 import { NOW } from './helpers/novaPerfect.js'
 
-const BUILD = 144
+const BUILD = 145
 const about = (message, build = BUILD) => guideFor(message, build).join(' · ')
 const QUESTIONS = {
   '¿Puedo tener lo que anoto aquí también en mi calendario del trabajo?': /Copiar en/,
@@ -51,7 +51,9 @@ const QUESTIONS = {
   'porque me mandas tantos mensajes': /Cuándo te escribe/,
   '¿qué es eso de Encargos?': /en internet/,
   '¿cómo hago un encargo?': /Toca una idea/,
-  '¿cómo hago una lista de compras?': /queda por pasillo/, '¿dónde anoto lo que me deben?': /«Lo que te deben»/, '¿puedo guardar dónde dejé algo?': /«¿Dónde lo dejé\?»/, '¿qué son las ayudas?': /cinco cosas/,
+  '¿cómo hago una lista de compras?': /queda por pasillo/, '¿dónde anoto lo que me deben?': /«Lo que te deben»/, '¿puedo guardar dónde dejé algo?': /«¿Dónde lo dejé\?»/, '¿qué son las ayudas?': /en el día a día.*«Dividir la cuenta»/,
+  '¿cómo divido la cuenta?': /divide 48 mil entre 4/, '¿se puede dividir una cuenta con propina?': /«Dividir la cuenta»/, '¿cómo busco una hora para juntarme con alguien?': /tres ratos de su agenda/,
+  '¿dónde anoto qué llevar a cada cosa?': /«Qué llevar»/, '¿puedo anotar algo que vence?': /«Lo que vence»/, '¿cómo me acuerdo de decirle algo a alguien?': /«Cuando vea a…»/,
   '¿para qué sirve la pestaña Focus?': /para que decida/,
   '¿qué significa «Lo importante»?': /prioridad alta/,
   '¿por qué no aparece en Hoy la tarea de comprar pintura?': /Sin fecha/,
@@ -125,7 +127,7 @@ test('lo demás sigue como estaba: ni la vida ni los pedidos preguntan por la ap
     '¿es gratis el museo?', '¿cómo reporto un robo?', '¿cuántas reuniones tengo mañana?', '¿puedo imprimir el certificado en la casa?', 'no me escucha mi jefe en la reunión', '¿cómo empiezo el informe?',
     '¿puedo llamar a Ana a las 5?', '¿puedo llamar al banco mañana?', '¿cómo llego a fin de mes?', '¿cómo llego a tiempo a la reunión?', '¿cómo llego a un acuerdo con Diego?', '¿cómo hago un mapa conceptual?', 'pide un uber para las 8', '¿cómo puedo dormir mejor?', '¿cómo hago ejercicio en la casa?', 'dormí pésimo, ¿qué puedo mover?', '¿cómo mejoro mi salud?', '¿a qué hora tengo entrenamiento?', '¿cómo organizo mis ejercicios de química?',
     '¿cómo saco buenas notas en las pruebas de la universidad?', '¿dónde estudio música?', 'ponle color rojo a la tarjeta de Ana', 'avísame cuando llegue la tarjeta del banco', '¿cómo hago la entrega del informe?', '¿cuándo es la entrega del ensayo?', '¿qué música me recomiendas?', 'recuérdame poner música para la cena', 'mañana tengo que subir la tarea a Canvas', 'abre la reunión de mañana', 'tengo ensayo con la banda, llevar las canciones',
-    'no alcancé a leer el capítulo, ¿cómo lo resumo?', 'mi agenda está llena, ¿qué muevo para mañana?', '¿por qué dura tanto la reunión?']) assert.equal(guideNote(message, BUILD), '', message)
+    'no alcancé a leer el capítulo, ¿cómo lo resumo?', '¿cuándo vence el arriendo?', 'la tarea vence mañana', '¿qué llevo a la cena?', 'quiero juntarme con Ana mañana', '¿cuánta propina dejo?', 'divide la tarea en partes', '¿dónde nos juntamos con Ana?', 'pídele a Ana el libro', 'mi agenda está llena, ¿qué muevo para mañana?', '¿por qué dura tanto la reunión?']) assert.equal(guideNote(message, BUILD), '', message)
 })
 test('los números del límite son los de la cuenta gratis', () => {
   const { nova_message, photo_analysis, errand } = __test__.LIMITS.free
@@ -145,6 +147,7 @@ test('en la web y en las versiones con otros Ajustes no se agrega, y lo que una 
   assert.match(about('¿te conectas con Waze?', 133), /próxima actualización/)
   assert.doesNotMatch(about('¿cómo hago un encargo?', 142), /Toca una idea/)
   assert.match(about('¿cómo hago una lista de compras?', 143), /próxima actualización/)
+  assert.match(about('¿cómo divido la cuenta?', 144), /próxima actualización/)
   // Hasta la 141, Waze buscaba el nombre en vez de partir: eso no se promete ahí.
   assert.doesNotMatch(about('¿te conectas con Waze?', 141), /navegando|Ir a un lugar ahora/)
   // Creció dos veces: en la 134 se abre tocando el lugar, y desde la 135 también se pide.

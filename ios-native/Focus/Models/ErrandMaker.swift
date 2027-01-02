@@ -46,6 +46,8 @@ struct ErrandMaker: Equatable, Identifiable {
         var note: String?
         /// «Da lo mismo» también contesta: la frase queda sin esa parte.
         var isAny = false
+        /// El día exacto, si la pregunta era cuándo.
+        var day: Date?
         var id: String { label }
 
         init(_ label: String, _ said: String? = nil, symbol: String? = nil, note: String? = nil, isAny: Bool = false) {
@@ -76,6 +78,8 @@ struct ErrandMaker: Equatable, Identifiable {
         var ownLead: Lead?
         /// Puede contestar con el nombre de alguien.
         var takesName = false
+        /// Se contesta con un día del calendario: la frase lo va diciendo mientras se elige.
+        var asksDay = false
     }
 
     enum Lead { case place, day, deadline }
@@ -114,6 +118,12 @@ struct ErrandMaker: Equatable, Identifiable {
 
     // MARK: Contestar
 
+    /// Lo que se puede tocar en una pregunta: lo que ofrece y, si acepta varias, lo que ya dijo con sus palabras, para poder sacarlo.
+    func options(of question: Question) -> [Choice] {
+        let own = question.takesMany ? (answers[question.id] ?? []).filter { answer in !answer.isAny && !question.choices.contains { $0.id == answer.id } } : []
+        return question.choices + own
+    }
+
     func isChosen(_ choice: Choice, in question: Question) -> Bool { answers[question.id]?.contains(where: { $0.id == choice.id }) == true }
 
     mutating func take(_ choice: Choice) {
@@ -128,6 +138,14 @@ struct ErrandMaker: Equatable, Identifiable {
         answers[question.id] = [choice]
         follow(choice, in: question)
         next()
+    }
+
+    /// Un día, mientras se busca: la pregunta sigue abierta hasta que toca «Seguir».
+    mutating func take(day: Date, said: String) {
+        guard let question, question.asksDay else { return }
+        var choice = Choice(said, said)
+        choice.day = day
+        answers[question.id] = [choice]
     }
 
     /// Parte con esta ya contestada: «Un regalo para Ana».
@@ -153,6 +171,9 @@ struct ErrandMaker: Equatable, Identifiable {
         if let lead = question.ownLead { said = Self.led(said, by: lead) }
         take(Choice(said, said))
     }
+
+    /// Después de la que está contestando queda otra.
+    var hasMore: Bool { questions.contains { $0.id != current && !closed.contains($0.id) && !known.contains($0.id) && answers[$0.id] == nil } }
 
     /// Terminó con esta, o toca un hueco para contestar otra.
     mutating func next() {
@@ -223,7 +244,9 @@ struct ErrandMaker: Equatable, Identifiable {
             if isOpen ? !withBlanks || question.id != current : said.allSatisfy(\.isAny) { continue }
             let answer = isOpen ? question.blank : Self.joined(said.map(\.said))
             if !pieces.isEmpty { pieces[pieces.count - 1].tail = question.mark }
-            pieces += question.lead.split(separator: " ").enumerated().map { Piece(id: "\(question.id).\($0.offset)", kind: .word, text: String($0.element), line: question.id) }
+            // «Mi pasaporte vence», «las entradas vencen».
+            let lead = question.lead == "vence" && pieces.last.map { Handy.isMany($0.text) } == true ? "vencen" : question.lead
+            pieces += lead.split(separator: " ").enumerated().map { Piece(id: "\(question.id).\($0.offset)", kind: .word, text: String($0.element), line: question.id) }
             pieces.append(Piece(id: question.id, kind: isOpen ? .blank : .answer, text: answer, question: question.id, line: question.id))
             guard !isOpen else { continue }
             let last = pieces.count - 1
@@ -289,11 +312,19 @@ extension ErrandMaker {
         /// Ya es tarde: lo que queda de hoy es la noche.
         var isEvening = false
         var calendar = Calendar.current
+
+        /// A quién suele nombrar: los próximos cumpleaños primero.
+        var people: [Choice] {
+            (birthdays.prefix(3).map { ErrandMaker.label(of: $0.person) } + names.prefix(4)).map(Handy.mine).reduce(into: [String]()) { all, name in
+                if !all.contains(where: { AboutMe.fold($0) == AboutMe.fold(name) }) { all.append(name) }
+            }.prefix(5).map { ErrandMaker.person($0) }
+        }
     }
 
     /// Con sus propias preguntas.
-    init(_ opening: String, _ questions: [Question]) {
-        (idea, self.opening, self.questions) = (nil, opening, questions)
+    /// `kinds`: qué se ofrece en la pregunta «of», según lo que se eligió antes.
+    init(_ opening: String, _ questions: [Question], kinds: [String: [Choice]] = [:]) {
+        (idea, self.opening, self.questions, self.kinds) = (nil, opening, questions, kinds)
         current = questions.first?.id
     }
 
@@ -425,7 +456,7 @@ extension ErrandMaker {
             choices.append(Choice(label, said, symbol: "gift", note: isNear ? next.days == 0 ? "Cumple hoy" : next.days == 1 ? "Cumple mañana" : "Cumple en \(next.days) días" : nil))
             people[label] = Told(likes: person.likes.flatMap(liked), day: isNear && next.days > 0 ? Choice("Antes del \(dayAndMonth(next.date, known.calendar))", symbol: "calendar", note: dayNote) : nil)
         }
-        for name in known.names.prefix(3) where taken.insert(AboutMe.fold(name)).inserted { choices.append(Choice(name, name, symbol: "person")) }
+        for name in known.names.prefix(3).map(Handy.mine) where taken.insert(AboutMe.fold(name)).inserted { choices.append(person(name, symbol: "person")) }
         for (label, symbol) in [("Mi mamá", "heart"), ("Mi papá", "heart"), ("Mi pareja", "heart"), ("Un amigo o amiga", "person.2"), ("Un niño o niña", "teddybear"), ("Alguien del trabajo", "briefcase")]
         where choices.count < 8 && taken.insert(AboutMe.fold(label)).inserted { choices.append(Choice(label, symbol: symbol)) }
         return ("Búscame un regalo", [
@@ -449,6 +480,11 @@ extension ErrandMaker {
     private static func dayAndMonth(_ date: Date, _ calendar: Calendar) -> String {
         let parts = calendar.dateComponents([.day, .month], from: date)
         return "\(parts.day ?? 1) de \(Birthdays.monthName(parts.month ?? 1))"
+    }
+
+    /// «Ana» sigue siendo Ana en medio de la frase; «Mi mamá» pasa a «mi mamá».
+    static func person(_ name: String, symbol: String? = nil, note: String? = nil) -> Choice {
+        Choice(name, name.hasPrefix("Mi ") || name.hasPrefix("Mis ") ? name.lowercasedFirst : name, symbol: symbol, note: note)
     }
 
     /// Cómo se ofrece a una persona: «Ana», «Mi mamá».

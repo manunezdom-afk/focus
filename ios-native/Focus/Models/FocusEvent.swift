@@ -136,6 +136,10 @@ struct FocusEvent: Identifiable, Codable, Hashable {
     var seriesID: UUID? = nil
     /// Una invitación del calendario del iPhone que falta responder. Se lee cada vez: no se guarda.
     var awaitsReply: Bool? = nil
+    /// Lo que Focus le agrega a sus avisos: «Con Ana: devolverle el libro». Lo pone la agenda al armarlos: no se guarda ni sale del iPhone.
+    var extra: String? = nil
+    /// Lo mismo, y solo sirve antes de llegar: «Lleva toalla y lentes».
+    var toTake: String? = nil
 
     /// Minutos antes del inicio en que avisa: los elegidos para esta actividad
     /// (una lista vacía es «sin aviso») o, si nadie eligió, los de siempre.

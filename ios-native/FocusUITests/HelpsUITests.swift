@@ -137,7 +137,8 @@ final class HelpsUITests: FocusUITestCase {
         let found = element("car.found")
         XCTAssertTrue(found.waitForExistence(timeout: 20), app.debugDescription)
         Thread.sleep(forTimeInterval: 0.8)
-        for _ in 0..<5 where !found.isHittable { scroll(app) }
+        // En una pantalla chica queda detrás de «Llévame al auto», e iOS 17 igual dice que se puede tocar.
+        for _ in 0..<5 where !found.isHittable || found.frame.maxY > element("car.go").frame.minY { scroll(app) }
         found.tap()
         XCTAssertTrue(element("car.park").waitForExistence(timeout: 20), app.debugDescription)
     }

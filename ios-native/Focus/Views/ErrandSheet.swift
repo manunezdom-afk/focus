@@ -410,7 +410,7 @@ extension FocusDataStore {
         known.birthdays = Birthdays.upcoming(birthdayBook.people, now: now)
         let have = Set(birthdayBook.people.map { AboutMe.fold($0.name) })
         let memories = settings.novaMemoryEnabled ? NovaMemoryStore.shared.activeMemories : []
-        known.names = memories.compactMap(\.personName).filter { !have.contains(AboutMe.fold($0)) }
+        known.names = (handyBook.people + memories.compactMap(\.personName)).filter { !have.contains(AboutMe.fold($0)) }
         known.topics = settings.novaMemoryEnabled ? FollowedTopics.all(memories).map(\.name) : []
         known.things = tasks.filter { !$0.done }.compactMap { ErrandMaker.thing(in: $0.title) }
         known.found = errands.flatMap(\.options).filter { $0.price != nil && $0.title.count <= 40 }.map(\.title)

@@ -128,7 +128,7 @@ enum HandyAsk: Equatable {
     }
 
     /// «En la tarde», «en 10 minutos», «en abril»: es cuándo, no dónde.
-    private static func isTime(_ plain: String) -> Bool {
+    static func isTime(_ plain: String) -> Bool {
         plain.range(of: #"^(?:en )?(?:(?:la|el|las|los|un|una|este|esta) )?(?:manana|tarde|noche|madrugada|mediodia|rato|momento|semana|mes|ano|lunes|martes|miercoles|jueves|viernes|sabado|domingo|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|verano|invierno|vacaciones|\d{1,2}(?::\d{2})?(?: (?:am|pm|de la .*|minutos?|horas?|dias?|semanas?|meses|anos?))?|\d{4})$"#, options: .regularExpression) != nil
     }
 
@@ -191,7 +191,7 @@ enum HandyAsk: Equatable {
     }
 
     /// «Ana», «mi hermana», «el vecino»: alguien a quien se le presta.
-    private static func isSomeone(_ who: String) -> Bool {
+    static func isSomeone(_ who: String) -> Bool {
         let words = AboutMe.fold(who).split(separator: " ").map(String.init)
         guard (1...4).contains(words.count), !words.contains(where: { $0.contains(where: \.isNumber) }) else { return false }
         let nobody: Set<String> = ["quien", "quienes", "que", "cuanto", "cuando", "como", "donde", "nadie", "alguien", "todos", "todo", "eso", "esto", "esa", "ese", "vida", "mundo", "no", "si", "ella", "el", "ellos", "ellas", "usted", "tu", "yo", "ya", "aun", "todavia", "solo", "siempre", "nunca", "porque", "pero", "y", "o"]
@@ -200,7 +200,7 @@ enum HandyAsk: Equatable {
     }
 
     /// «La Pía» es Pía; «el vecino» sigue siendo el vecino.
-    private static func named(_ who: String) -> String {
+    static func named(_ who: String) -> String {
         let words = who.split(separator: " ")
         if words.count > 1, ["el", "la"].contains(words[0].lowercased()), words[1].first?.isUppercase == true { return words.dropFirst().joined(separator: " ") }
         return Handy.yours(who)

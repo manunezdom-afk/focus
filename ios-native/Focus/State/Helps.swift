@@ -7,6 +7,8 @@ enum HelpDoor: Equatable {
     case park(String?)
     case toCar
     case spare(Int?)
+    /// Con lo que haya dicho: cuánto, entre cuántos y la propina.
+    case split(Split?)
 }
 
 /// «Ayudas»: lo que Focus le lleva a la persona en el día a día. Todo queda en este iPhone, y todo se deshace.
@@ -32,6 +34,10 @@ extension FocusDataStore {
             for item in guest.items where !book.items.contains(where: { Handy.isSame($0.name, item.name) }) { book.items.append(item) }
             book.bought.merge(guest.bought) { max($0, $1) }
             book.loans += guest.loans.filter { loan in !book.loans.contains { $0.id == loan.id } }
+            for kit in guest.kits { book.pack(kit.what, kit.things, at: kit.at) }
+            book.mentions += guest.mentions.filter { mention in !book.mentions.contains { $0.id == mention.id } }
+            book.meetings += guest.meetings.filter { meeting in !book.meetings.contains { $0.id == meeting.id } }
+            book.expiries += guest.expiries.filter { expiry in !book.expiries.contains { Handy.isSame($0.what, expiry.what) } }
         }
     }
 
@@ -39,7 +45,7 @@ extension FocusDataStore {
 
     /// Lo que pidió, hecho, y cómo se lo cuenta. `nil`: no era eso, o Focus no sabe de qué habla, y lo conversa el asistente.
     func takeHandy(_ text: String, now: Date = NovaResponder.referenceNow) -> String? {
-        guard let ask = HandyAsk(text) else { return nil }
+        guard let ask = HandyAsk(text) else { return takePlan(text, now: now) }
         let full = "No me queda espacio en este iPhone para anotarlo."
         switch ask {
         case .left(let what, let place, let isSure):
@@ -219,7 +225,17 @@ extension FocusDataStore {
             if let index = book.items.firstIndex(where: { $0.name == "Café" }) { book.items[index].isTaken = true }
             book.loans = [.init(who: "Ana", what: sums[0], isMine: false, at: ago(9)), .init(who: "Diego", what: "un libro", isMine: false, at: ago(41)),
                           .init(who: "Pía", what: "\(sums[1]) por la entrada", isMine: true, at: ago(2))]
+            book.pack("Clases", ["Computador", "Cargador"], at: ago(30))
+            book.pack("Natación", ["Toalla", "Lentes", "Gorro"], at: ago(12))
+            book.mentions = [.init(who: "Ana", what: "Devolverle el libro", at: ago(3)), .init(who: "Ana", what: "Preguntarle por el viaje", at: ago(1)), .init(who: "Diego", what: "Pedirle el cargador", at: ago(6))]
         }
+        func soon(_ days: Int, _ hour: Int) -> Date { Calendar.current.date(byAdding: .day, value: days, to: now).flatMap { Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: $0) } ?? now }
+        for event in [FocusEvent(title: "Natación", startTime: soon(1, 19), endTime: soon(1, 20), section: .personal), FocusEvent(title: "Café con Ana", startTime: soon(2, 18), endTime: soon(2, 19), section: .personal)] { addEvent(event) }
+        propose("Pía", plan: "Tomar un café", when: .soon, now: now)
+        keepExpiry("el pasaporte", day: now.addingTimeInterval(72 * 86_400), now: now)
+        keepExpiry("el cupón del cine", day: now.addingTimeInterval(6 * 86_400), now: now)
+        // Un cambio más, sin «Deshacer», y el aviso del anterior no aparece al abrir.
+        changeHandy { $0.bought["Leche"] = 5 }
     }
 }
 #endif
