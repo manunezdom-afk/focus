@@ -149,6 +149,8 @@ final class NovaLiveService: ObservableObject {
     var silenceAfterWords: Double = 15
     /// Con el micrófono ya cerrado: sin texto nuevo en este rato no falta nada más.
     var quietBeforeFinishing: Double = 2
+    /// Una palabra que lleva este rato igual ya no cambia, aunque su frase siga.
+    var quietBeforeSettling = SettledWords.quiet
     /// El dedo suele llegar antes de que termine la última sílaba: el micrófono
     /// sigue abierto este instante, o la última palabra queda cortada.
     var lastSyllable: Double = 0.3
@@ -669,7 +671,7 @@ final class NovaLiveService: ObservableObject {
 
     /// `true` si alguna palabra dejó de estar en duda.
     private func settleWords(at uptime: TimeInterval) -> Bool {
-        let length = words.length(in: transcript, closed: spoken.closedText.utf16.count, at: uptime)
+        let length = words.length(in: transcript, closed: spoken.closedText.utf16.count, at: uptime, quiet: quietBeforeSettling)
         guard length != settled else { return false }
         settled = length
         return true
@@ -1030,7 +1032,7 @@ struct SettledWords {
     private var firm = 0
 
     /// Largo de lo firme en UTF-16. `closed` es el largo de las frases terminadas.
-    mutating func length(in text: String, closed: Int, at now: TimeInterval) -> Int {
+    mutating func length(in text: String, closed: Int, at now: TimeInterval, quiet: TimeInterval = Self.quiet) -> Int {
         let words = text.split(whereSeparator: \.isWhitespace)
         seen = words.enumerated().map { index, word in
             index < seen.count && seen[index].word == word ? (word, seen[index].since) : (word, now)
@@ -1039,7 +1041,7 @@ struct SettledWords {
         for (index, word) in words.enumerated() {
             end += text.utf16.distance(from: from, to: word.endIndex)
             from = word.endIndex
-            guard index < firm || end <= closed || now - seen[index].since >= Self.quiet else { break }
+            guard index < firm || end <= closed || now - seen[index].since >= quiet else { break }
             count = index + 1
             length = end
         }

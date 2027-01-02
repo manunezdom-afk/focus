@@ -1,5 +1,6 @@
 // Focus Plus: la compra firmada por el App Store, de qué cuenta es, hasta cuándo, y qué cambia el día que se venda.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
 import { plusFrom, readNotice, readSigned } from '../api/_lib/appStore.js'
 import { savePlus } from '../api/_lib/plusPlan.js'
@@ -109,6 +110,13 @@ test('until it is on sale nothing changes, and then whoever was here keeps it', 
   assert.deepEqual(await getPlanDetails(db, ANA, { createdAt: '2027-01-31T20:00:00Z', sale }), { plan: 'plus', source: 'founder', until: null })
   for (const createdAt of ['2027-02-01T00:00:01Z', null, 'ayer']) assert.equal(await getUserPlan(db, ANA, { createdAt, sale }), 'free')
   assert.equal(await getUserPlan(db, ANA, { createdAt: '2027-01-01T00:00:00Z' }), 'free')
+})
+test('what is published carries the purchase only once it is on sale', () => {
+  // Apple rechaza una función apagada: `FOCUS_PLUS` está en la configuración de pruebas, y en la de publicar solo si se vende o Apple la está mirando.
+  const project = readFileSync(new URL('../ios-native/Focus.xcodeproj/project.pbxproj', import.meta.url), 'utf8')
+  const settings = name => project.split('isa = XCBuildConfiguration;').filter(part => part.includes('PRODUCT_BUNDLE_IDENTIFIER = me.usefocus.app;') && part.includes(`name = ${name};`))
+  assert.equal(settings('Debug').length, 1); assert.equal(settings('Release').length, 1)
+  assert.match(settings('Debug')[0], /FOCUS_PLUS/); assert.equal(settings('Release')[0].includes('FOCUS_PLUS'), SALE.isOn || SALE.inReview)
 })
 test('the app sends its purchase and Apple its notices', async () => {
   const call = async ({ method = 'POST', body, query, user = { id: ANA, createdAt: '2027-01-01T00:00:00Z' }, db = database(), sale }) => {

@@ -1,5 +1,7 @@
 import Foundation
+#if FOCUS_PLUS
 import StoreKit
+#endif
 import UIKit
 
 /// El App Store visto desde Focus Plus. En las pruebas y en los ejemplos se cambia por uno de mentira.
@@ -28,6 +30,14 @@ struct PlusShop: Sendable {
     var renewal: @Sendable () async -> PlusRenewal?
 }
 
+/// `FOCUS_PLUS` está solo en la configuración de pruebas. Lo que se publica no lleva la compra mientras Focus Plus no esté en venta: Apple
+/// rechaza una función apagada (regla 2.3.1). Para venderlo se agrega también a la de publicar. Ver «Para prenderla» en `PLUS.md`.
+#if !FOCUS_PLUS
+extension PlusShop {
+    static let appStore = PlusShop(offers: { [] }, buy: { _, _ in throw Problem.unavailable }, owned: { [] }, restore: {},
+                                   news: { AsyncStream { $0.finish() } }, renewal: { nil })
+}
+#else
 extension PlusShop {
     static let appStore = PlusShop(
         offers: {
@@ -114,3 +124,4 @@ extension PlusShop {
         return try await product.purchase(options: options)
     }
 }
+#endif

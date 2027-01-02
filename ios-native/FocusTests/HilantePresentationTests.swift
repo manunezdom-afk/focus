@@ -222,8 +222,11 @@ final class HilantePresentationTests: XCTestCase {
     }
 
     @MainActor func testSpokenWordsAppearInTheFieldAsTheyAreSaid() async throws {
-        for keyboard in [false, true] {
+        var turns = [false, true], retries = 2
+        while let keyboard = turns.first {
             let screen = try await Screen(keyboard: keyboard)
+            // Ninguna se afirma sola: en un Mac lento, lo nuevo ya estaba firme al mirarlo.
+            screen.speaker.service.quietBeforeSettling = 60
             await screen.dictate()
             screen.speaker.say("Mañana")
             screen.expect("Mañana", "La primera palabra ya se ve")
@@ -237,6 +240,15 @@ final class HilantePresentationTests: XCTestCase {
             await screen.wait("Lo terminado se afirma") {
                 screen.color(of: "Mañana") == .label && screen.color(of: "dentista") == .label
                     && screen.color(of: "comprar") == DictationPen.provisional
+            }
+            // En un Mac muy cargado, iOS pierde la conexión con su teclado y lo cierra él (`_UIRemoteKeyboards queue_failedConnection`, en
+            // iOS 27.2): si a la tercera sigue abierto, no lo cerró Focus.
+            if keyboard, !screen.input.isFirstResponder, retries > 0 {
+                retries -= 1
+                screen.dictation.stop()
+                screen.speaker.say("Comprar pan", final: true)
+                screen.close()
+                continue
             }
             XCTAssertEqual(screen.input.isFirstResponder, keyboard, "Dictar no abre ni cierra el teclado")
             screen.dictation.stop()
@@ -252,6 +264,7 @@ final class HilantePresentationTests: XCTestCase {
             await screen.wait("Llega lo escrito") { screen.field.text.hasSuffix("leche y huevos") }
             XCTAssertEqual(screen.input.typingAttributes[.foregroundColor] as? UIColor, .label)
             screen.close()
+            turns.removeFirst()
         }
     }
 

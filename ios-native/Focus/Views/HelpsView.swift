@@ -146,6 +146,7 @@ struct HelpStart: Identifiable {
     }
 }
 
+/// Llena la pantalla sin pedir altura: así ya se abre una hoja, y en iOS 17 pedirla congelaba Focus (ver `focusPartialSheet`).
 struct HelpSheet: View {
     @Environment(\.dismiss) private var dismiss
     let start: HelpStart
@@ -158,7 +159,6 @@ struct HelpSheet: View {
         }
         .opensRoutes()
         .opensReach()
-        .focusPartialSheet([.large])
     }
 }
 

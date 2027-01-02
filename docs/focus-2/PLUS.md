@@ -31,18 +31,21 @@ su cuenta antes de la venta conserva Plus sin pagar. El gasto de una persona con
 - Grupo «Focus Plus» (`22800522`), con las dos en el mismo nivel: pasar de una a otra es un cambio, no una mejora ni una rebaja.
 - `me.usefocus.app.plus.monthly` (`6855310273`) y `me.usefocus.app.plus.yearly` (`6855311578`), en los mismos 17 países de la app, una licencia
   por persona y sin prueba gratis. Los precios viven ahí: la app los lee del App Store y no van escritos en el código.
-- **La 1.0 sale sin Plus, con una build que no lo trae (la 145).** Apple no acepta funciones escondidas (regla 2.3.1): una build con la compra
-  apagada solo se envía cuando va con sus productos y se explica en las notas.
+- **La 1.0 sale sin Plus.** Apple no acepta funciones escondidas (regla 2.3.1), así que desde la build 148 lo que se publica no lleva la compra:
+  la tienda de Apple se compila solo con `FOCUS_PLUS`, que está en la configuración de pruebas y no en la de publicar. Las 146 y 147 sí la
+  traen, apagada, y no se envían.
 
 ## Para prenderla
 
 1. En App Store Connect: el acuerdo de apps de pago firmado y con banco, el grupo «Focus Plus» con `me.usefocus.app.plus.monthly` y
    `me.usefocus.app.plus.yearly` (los nombres no se pueden cambiar ni volver a usar).
-2. Sumar al final de la descripción de la ficha «Términos de uso: https://www.usefocus.me/terminos» (Apple lo pide a las apps con suscripción) y
+2. Agregar `FOCUS_PLUS` a la configuración Release de la app (`SWIFT_ACTIVE_COMPILATION_CONDITIONS` en `project.pbxproj`) y publicar esa build:
+   quien tenga una anterior no puede comprar hasta actualizar. `tests/focus-plus.test.js` falla si la bandera y `SALE` no van juntas.
+3. Sumar al final de la descripción de la ficha «Términos de uso: https://www.usefocus.me/terminos» (Apple lo pide a las apps con suscripción) y
    enviar los dos productos junto con la versión que los trae, con `inReview: true` en `SALE` mientras Apple la mira: así la cuenta de la
    revisión (`early_access`) los ve. Hasta entonces solo los ven las cuentas `admin`. En una versión que todavía no los envía, `inReview` queda
    en falso: que quien revisa encuentre una compra sin enviar es motivo de rechazo.
-3. Aprobados, `SALE = { isOn: true, since: '<fecha y hora en UTC>' }`. Desde ahí cambian los límites del plan gratis, la app ofrece Plus y la guía
+4. Aprobados, `SALE = { isOn: true, since: '<fecha y hora en UTC>' }`. Desde ahí cambian los límites del plan gratis, la app ofrece Plus y la guía
    lo cuenta. Revisar el mismo día `index.html` («empieza gratis» sigue siendo cierto), `public/terminos.html`, `public/privacidad.html` y las
    respuestas de privacidad de la ficha (historial de compras, unido a la cuenta).
 

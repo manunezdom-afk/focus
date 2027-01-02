@@ -98,6 +98,26 @@ final class HelpsUITests: FocusUITestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Las llaves están en el bolso. Me lo dijiste'")).firstMatch.waitForExistence(timeout: 20), app.debugDescription)
     }
 
+    /// Cada página se abre diciéndola en la barra, encima de lo que se estaba viendo. En iOS 17 congelaba Focus, y nadie lo probaba: las demás
+    /// pruebas entran por la pestaña Focus.
+    func testEveryHelpOpensWhenItIsSaid() {
+        launch(["--home-preview=one", "--notices-stay", "--handy-preview"])
+        for (said, title) in [("divide la cuenta", "Dividir la cuenta"), ("muéstrame la lista de compras", "Compras"), ("¿quién me debe?", "Lo que te deben"),
+                              ("tengo 20 minutos libres", "Tengo un rato"), ("¿cuándo puedo ver a Ana?", "¿Cuándo nos vemos?"), ("¿qué vence pronto?", "Lo que vence"),
+                              ("¿dónde dejé el auto?", "Volver al auto")] {
+            say(said)
+            let bar = app.navigationBars[title]
+            XCTAssertTrue(bar.waitForExistence(timeout: 20), "«\(said)» no abrió «\(title)»\n" + app.debugDescription)
+            Thread.sleep(forTimeInterval: 0.8)
+            // Un toque que solo cierra se repite: con el Mac ocupado se pierde alguno. Y recién cerrada, también el de la barra.
+            for _ in 0..<3 where bar.exists {
+                element("help.close").tap()
+                Thread.sleep(forTimeInterval: 1.2)
+            }
+            waitUntilGone(bar)
+        }
+    }
+
     /// Dictado de una vez, por pasillo; se tacha, y lo que faltó queda.
     func testShopping() {
         open("shopping", titled: "Compras")

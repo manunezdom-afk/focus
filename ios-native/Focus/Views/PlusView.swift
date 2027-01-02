@@ -1,4 +1,6 @@
+#if FOCUS_PLUS
 import StoreKit
+#endif
 import SwiftUI
 
 /// Focus Plus: qué trae de más, cuánto cuesta y cómo se deja. Está en Ajustes, y se abre también cuando de verdad se acabaron los mensajes o
@@ -34,7 +36,9 @@ struct PlusView: View {
         .navigationTitle("Focus Plus")
         .navigationBarTitleDisplayMode(.inline)
         .task { plus.refresh(now: true) }
+        #if FOCUS_PLUS
         .manageSubscriptionsSheet(isPresented: $isManaging)
+        #endif
         // Pudo cancelarla o cambiarla recién.
         .onChange(of: isManaging) { _, isOpen in if !isOpen { plus.refresh(now: true) } }
         .onChange(of: plus.plan?.isActive == true) { _, isActive in

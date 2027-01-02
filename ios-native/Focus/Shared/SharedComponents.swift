@@ -1072,9 +1072,15 @@ extension View {
         }
     }
 
-    /// Una hoja que no llena la pantalla. Sin este fondo, desde iOS 26 es de vidrio y las filas quedan grises.
+    /// Una hoja que no llena la pantalla. Desde iOS 26 es de vidrio y, sin este fondo, las filas quedan grises. Antes no hace falta, y en
+    /// iOS 17 congelaba Focus: con altura, fondo y `opensRoutes` u `opensReach` a la vez, la hoja se mide sin parar.
+    @ViewBuilder
     func focusPartialSheet(_ heights: Set<PresentationDetent>) -> some View {
-        presentationDetents(heights).presentationBackground(Theme.Colors.background)
+        if #available(iOS 26, *) {
+            presentationDetents(heights).presentationBackground(Theme.Colors.background)
+        } else {
+            presentationDetents(heights)
+        }
     }
 }
 
