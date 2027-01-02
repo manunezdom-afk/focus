@@ -27,6 +27,7 @@ su cuenta antes de la venta conserva Plus sin pagar. El gasto de una persona con
 
 ## En App Store Connect (en borrador desde el 01-01-2027, sin enviar)
 
+- La dirección de los avisos de Apple ya está puesta, en producción y en pruebas (versión 2): `https://www.usefocus.me/api/app-store`.
 - Grupo «Focus Plus» (`22800522`), con las dos en el mismo nivel: pasar de una a otra es un cambio, no una mejora ni una rebaja.
 - `me.usefocus.app.plus.monthly` (`6855310273`) y `me.usefocus.app.plus.yearly` (`6855311578`), en los mismos 17 países de la app, una licencia
   por persona y sin prueba gratis. Los precios viven ahí: la app los lee del App Store y no van escritos en el código.
@@ -36,9 +37,9 @@ su cuenta antes de la venta conserva Plus sin pagar. El gasto de una persona con
 ## Para prenderla
 
 1. En App Store Connect: el acuerdo de apps de pago firmado y con banco, el grupo «Focus Plus» con `me.usefocus.app.plus.monthly` y
-   `me.usefocus.app.plus.yearly` (los nombres no se pueden cambiar ni volver a usar) y la dirección de avisos de la versión 2:
-   `https://www.usefocus.me/api/app-store`, en producción y en pruebas.
-2. Enviar los dos productos junto con la versión que los trae, con `inReview: true` en `SALE` mientras Apple la mira: así la cuenta de la
+   `me.usefocus.app.plus.yearly` (los nombres no se pueden cambiar ni volver a usar).
+2. Sumar al final de la descripción de la ficha «Términos de uso: https://www.usefocus.me/terminos» (Apple lo pide a las apps con suscripción) y
+   enviar los dos productos junto con la versión que los trae, con `inReview: true` en `SALE` mientras Apple la mira: así la cuenta de la
    revisión (`early_access`) los ve. Hasta entonces solo los ven las cuentas `admin`. En una versión que todavía no los envía, `inReview` queda
    en falso: que quien revisa encuentre una compra sin enviar es motivo de rechazo.
 3. Aprobados, `SALE = { isOn: true, since: '<fecha y hora en UTC>' }`. Desde ahí cambian los límites del plan gratis, la app ofrece Plus y la guía

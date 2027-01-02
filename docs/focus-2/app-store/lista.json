@@ -1,0 +1,10 @@
+[
+ {"shot":"hoy.png","out":"01-hoy.png","title":"Tu día, claro\ny en orden","detail":"Solo lo de hoy, sin nada que estorbe."},
+ {"shot":"conversacion.png","out":"02-conversacion.png","title":"Dilo como\nte salga","detail":"Focus separa cada cosa y la agenda por ti."},
+ {"shot":"turnos-hoy.png","out":"03-turnos.png","title":"Una foto y tus turnos\nquedan agendados","detail":"Solo los tuyos, con su fecha y su hora.",
+  "loose":{"shot":"turnos-foto.png","crop":[170,504,870,452],"at":[603,2114],"width":840,"turn":-3}},
+ {"shot":"agenda.png","out":"04-agenda.png","title":"Tu semana,\nde un vistazo","detail":"Junto al calendario de tu iPhone."},
+ {"shot":"encargos.png","out":"05-encargos.png","title":"Pídele que averigüe\npor ti","detail":"Busca en internet y te avisa cuando lo tiene."},
+ {"shot":"ayudas.png","out":"06-ayudas.png","title":"Mucho más\nque una agenda","detail":"Compras, cuentas y dónde dejaste cada cosa."},
+ {"shot":"hoy-oscuro.png","out":"07-oscuro.png","title":"Claro de día,\noscuro de noche","detail":"Y siete colores para elegir el tuyo."}
+]

@@ -162,7 +162,7 @@ Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países
 
 ### Lo que ya está cargado en App Store Connect (22-12)
 
-- Idioma principal español (México), con nombre, subtítulo, textos y cinco capturas. Apple pide ahora las de 6,3″ (1206×2622); salen de las de `app-store/screenshots-6.9/` reducidas con `sips`.
+- Idioma principal español (México), con nombre, subtítulo y textos. Desde el 02-01-2027, siete láminas nuevas con lo que Focus hace hoy, en el tamaño que pide Apple (1206×2622): [cómo se hacen](app-store/README.md).
 - Inglés (EE. UU.) venía de mayo con el nombre «UseFocus». Lleva una descripción breve que avisa que la app está solo en español.
 - Categoría Productividad, edad 13+ y salida **manual**: aunque Apple la apruebe, no se publica sola.
 - **Build 69:** en `main` y en App Store Connect desde el 23-12-2026, instalado en el iPhone del dueño y sin repartir: las pruebas en iOS 18 encontraron una falla del dictado que corrige el 70.
@@ -170,7 +170,7 @@ Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países
 - **Build 71:** instalado en el iPhone del dueño el 24-12-2026; firmado y listo para TestFlight, sin subir porque Xcode quedó sin sesión de Apple. Las ondas del dictado se ajustan al volumen de cada voz y al ruido del lugar.
 - **Build 72:** en `main` desde el 24-12-2026, sin repartir. Agrega «Dónde vives» a «Que me conozcas mejor». Recomendar día, lugar y por qué es del servidor: funciona también con los builds anteriores.
 - **Build 73:** instalado en el iPhone del dueño y repartido por TestFlight a «focus piloto» el 24-12-2026 a las 10:03, después de pasar las pruebas en iOS 17.5. Focus sabe la ciudad con el permiso de ubicación de Apple, sin escribirla, y se puede deshacer lo que se borra o se completa, también si lo hizo el asistente. **Antes de enviarlo a revisión del App Store** hay que agregar «Ubicación aproximada» (vinculada a la persona, sin rastreo; funcionamiento de la app y personalización) en Privacidad de la app: ya está en `PrivacyInfo.xcprivacy` y en `/privacidad`.
-- **Build 147:** en `main` desde el 02-01-2027. En un iPhone chico, la hoja donde se arma un encargo o una ayuda se abre más alta: en un iPhone SE, «Lo que vence» dejaba detrás del botón la línea que dice cuándo avisa. Lo encontraron las pruebas en iOS 17.5; en los demás iPhone no cambia nada.
+- **Build 147:** en `main`, en el iPhone del dueño y en TestFlight (solo para él) desde el 02-01-2027. En un iPhone chico, la hoja donde se arma un encargo o una ayuda se abre más alta: en un iPhone SE, «Lo que vence» dejaba detrás del botón la línea que dice cuándo avisa. Lo encontraron las pruebas en iOS 17.5; en los demás iPhone no cambia nada.
 - **Build 146:** en `main`, en el iPhone del dueño y en TestFlight (solo para él) desde el 01 y el 02-01-2027; en iOS 17.5 pasan 1.179 pruebas, y la compra de prueba funciona en iOS 17.5 y 18.6. La página de Focus Plus, la compra con el App Store y lo que pasa al tenerlo: [cómo funciona](PLUS.md). **Apagado**: nadie lo ve hasta que el dueño lo ponga en venta. Lo que sí cambia para todos: al acabarse los mensajes del día, la tarjeta dice a qué hora vuelven y deja lo escrito como tarea con un toque.
 - **Build 145:** en `main` desde el 01-01-2027. **Cinco ayudas más** (con las de la 144 son diez): «Qué llevar», «Cuando vea a…», «¿Cuándo nos vemos?», «Dividir la cuenta» y «Lo que vence», cada una con su página, su frase en el chat (sin IA), su ejemplo animado y su fila en la guía. Además, la nota que la persona le pone a un aviso se lee en su tarjeta de color (desde la 140 no se veía); la foto de una tabla de turnos se lee con los nombres a la izquierda, como calendario del mes o con iniciales, torcida, con varias semanas en la misma hoja o con las casillas muy juntas, sin perder las fechas, y lo agendado de una vez se deshace de una vez. Una pregunta con opciones se contesta tocando una.
 - **Build 144:** en `main` desde el 01-01-2027. **Ayudas** (pedido del dueño: más cosas útiles y originales en «Qué puede hacer Focus»): «¿Dónde lo dejé?», «Compras», «Volver al auto», «Lo que te deben» y «Tengo un rato», cada una con su página, su frase en el chat (sin IA), su ejemplo animado y su fila en la guía. Todo queda en el iPhone y se deshace. Además, en un encargo contestado con el teclado, «Listo» se ve siempre y la tecla del teclado también contesta.
@@ -260,7 +260,7 @@ Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países
 
 ### Capturas y decisiones previas al envío
 
-Usar la compilación firmada y una cuenta de prueba. Capturar Hoy con un compromiso próximo, Tareas con la tarea completada, Agenda semanal, una propuesta de Focus pendiente y Hoy en modo oscuro. Evitar información personal y credenciales. Las capturas de la web no corresponden a la ficha de iPhone.
+Las láminas se toman con datos inventados y una receta que se puede repetir: [`app-store/README.md`](app-store/README.md). Si cambia cómo se ve lo que muestran (Hoy, la conversación, los turnos de una foto, Agenda, Encargos, Ayudas), se vuelven a tomar. Las capturas de la web no corresponden a la ficha de iPhone.
 
 Contrastar correo, identificador de usuario, contenido del usuario, identificador del dispositivo e interacción con el producto con el manifiesto y los servicios activos. Revisar el cuestionario de edad, el copyright, los países y el precio con el titular. Verificar permisos, dictado, sincronización, avisos, eliminación de cuenta y acceso de revisión en un iPhone antes de distribuir.
 
@@ -303,7 +303,7 @@ Pendiente de validación de distribución y recorridos externos:
 4. Sincronización entre dispositivos, offline/reconexión y separación de cuentas. Eliminar una cuenta de prueba autorizada y confirmar el borrado.
 5. Avisos locales y APNs en dispositivo: segundo plano, permisos denegados y desactivación en Ajustes. Verificar entorno APNs de distribución.
 6. Política, términos y soporte disponibles; declaraciones de datos coherentes con build y proveedores.
-7. Capturas reales con datos sintéticos de Hoy, Tareas, Agenda, resultado del asistente y modo oscuro. Retirar capturas antiguas.
+7. Las siete láminas de la ficha, al día con la build que se envía.
 
 No se certifican requisitos de Apple con estas comprobaciones locales; deben contrastarse con su documentación oficial vigente. Subir builds o publicar requiere autorización del titular.
 
@@ -336,9 +336,9 @@ Hecha en el Mac del titular, sin subir nada y sin tocar la cuenta de Apple Devel
 - **Páginas públicas:** soporte ya dice que la cuenta se elimina en la app; términos ya no habla de acceso anticipado.
 - **Requisito de Apple:** hoy basta el SDK de iOS 26 (Xcode 26.6 instalado); el de iOS 27 se exige [desde abril de 2027](https://developer.apple.com/support/upcoming-requirements/).
 - **Nombre:** sin coincidencias visibles de «Focus: agenda y asistente» en las búsquedas de App Store de Chile, México, España y Estados Unidos. Solo App Store Connect confirma que esté libre.
-- **Capturas:** las cinco de 6,9″ están en [`app-store/screenshots-6.9/`](app-store/screenshots-6.9/).
+- **Capturas:** siete láminas en [`app-store/laminas/`](app-store/laminas/); las cinco anteriores, de la build 51, ya no se usan.
 
-Las respuestas de privacidad se publicaron el 22-12 y el build 54 está en TestFlight con enlace público. Sigue pendiente y es del titular: los datos de contacto y la cuenta de revisión (`scripts/create-review-account.mjs`), y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba. El envío a revisión se hace solo con su visto bueno.
+Las respuestas de privacidad se publicaron el 22-12 y desde entonces les falta «Ubicación aproximada» (ver la build 73). La versión 1.0 lleva elegida la build 145, la última que no trae la compra de Plus. Sigue pendiente y es del titular: los datos de contacto y la cuenta de revisión (`scripts/create-review-account.mjs`), y probar por TestFlight el inicio de sesión con código, los avisos con la app cerrada, el widget y la eliminación de una cuenta de prueba. El envío a revisión se hace solo con su visto bueno.
 
 ## Privacidad: contraste local del 7 de septiembre de 2026
 
