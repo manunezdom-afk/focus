@@ -52,6 +52,8 @@ struct FocusApp: App {
         _ = LocalNotificationService.shared
         // También cuando el iPhone abre Focus solo porque llegó una tarjeta: ahí no hay pantalla que lo haga.
         AlertCards.watch()
+        // Una compra de Focus Plus que quedó a medio camino llega apenas se abre la app.
+        PlusStore.shared.watch()
         Theme.Colors.softenTabBar()
         WhatsNew.prepare()
         #if DEBUG
@@ -193,6 +195,7 @@ struct FocusApp: App {
                     dataStore.refreshHomeReply()
                     authStore.refreshIfNeeded()
                     dataStore.resumeErrands()
+                    PlusStore.shared.refresh()
                     Task { await dataStore.refreshRest() }
                     Task { await dataStore.fetchRemoteAndMerge() }
                     dataStore.refreshSystemEvents()
@@ -257,12 +260,14 @@ struct FocusApp: App {
             return fresh
         }
         authStore.willSignIn = { [weak dataStore] in dataStore?.holdDraftsForSignIn() }
+        PlusStore.shared.onImproved = { [weak dataStore] in dataStore?.planImproved() }
         dataStore.sessionChanged(ended: authStore.endedSession != nil)
         if let session = authStore.openSession, let userId = UUID(uuidString: session.userId) {
             dataStore.applyAuthChange(
                 accessToken: session.accessToken,
                 userId: userId
             )
+            PlusStore.shared.use(.init(accessToken: session.accessToken, userId: userId)) { [weak authStore] in await authStore?.accessToken(replacing: $0) }
             PushRegistrationService.shared.setEnabled(dataStore.settings.remindersEnabled)
             // Con sesión activa: subir el device token de APNs al backend
             // (si ya llegó) y pedirlo si el permiso de notifs existe.
@@ -273,6 +278,7 @@ struct FocusApp: App {
             Task { await PushRegistrationService.shared.registerIfAuthorized() }
         } else {
             dataStore.applyAuthChange(accessToken: nil, userId: nil)
+            PlusStore.shared.use(nil)
             PushRegistrationService.shared.setEnabled(dataStore.settings.remindersEnabled)
             PushRegistrationService.shared.updateCredentials(accessToken: nil, userId: nil)
         }

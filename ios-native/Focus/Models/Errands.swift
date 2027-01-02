@@ -264,6 +264,11 @@ enum Errands {
         }
     }
 
+    /// Ya hay lugar: los que esperaban cupo siguen ahora.
+    static func wake(_ errands: inout [Errand]) {
+        for index in errands.indices where errands[index].resumeAt != nil { errands[index].resumeAt = .distantPast }
+    }
+
     private static func lastLook(_ errand: Errand) -> Date { errand.checkedAt ?? errand.answeredAt ?? errand.createdAt }
 
     /// Con la página a mano se mira cada día. Sin ella hay que buscar de nuevo, y es cada tres.

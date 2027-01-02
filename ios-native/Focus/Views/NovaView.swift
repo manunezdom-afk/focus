@@ -1204,6 +1204,7 @@ struct NovaFeedbackView: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @EnvironmentObject private var nav: NavigationCoordinator
     @EnvironmentObject private var toast: ToastManager
+    @ObservedObject private var plus = PlusStore.shared
     @Environment(\.openURL) private var openURL
     @Environment(\.focusSignIn) private var focusSignIn
     @State private var progressStartedAt = Date()
@@ -1291,7 +1292,9 @@ struct NovaFeedbackView: View {
                     .id(initiative.id)
                     .transition(.givesItsPlace)
             }
-            if let error = store.novaErrorMessage { errorCard(error) }
+            if let error = store.novaErrorMessage {
+                if let back = NovaQuotaDetails.afterOutOfMessages(error) { limitCard(back) } else { errorCard(error) }
+            }
             if let pending = store.novaAccountGateText { accountGateCard(pending) }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.24), value: store.homeReply?.id)
@@ -1574,6 +1577,44 @@ struct NovaFeedbackView: View {
             .strokeBorder(Theme.Colors.focusAccent.opacity(0.22), lineWidth: 1))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("capture.gate")
+    }
+
+    /// Se acabaron los mensajes de hoy. Nada falló: dice cuándo vuelven y deja anotar lo que iba a pedir, que sigue escrito en su campo.
+    private func limitCard(_ back: String) -> some View {
+        let layout = dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 24))
+        return VStack(alignment: .leading, spacing: 12) {
+            Label(String(NovaQuotaDetails.outOfMessages.dropLast()), systemImage: "hourglass")
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.textPrimary)
+            Text(back.ownClock).font(.subheadline).foregroundStyle(Theme.Colors.textSecondary).fixedSize(horizontal: false, vertical: true)
+            if plus.isOffered {
+                Button { nav.showPlus = true } label: { Text("Ver Focus Plus").focusQuietPill(fill: Theme.Colors.focusAccentSoft, wide: true, minHeight: 48) }
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.Colors.focusAccent)
+                    .buttonStyle(.focusPress)
+                    .accessibilityIdentifier("nova.plus")
+            }
+            if let text = store.novaLastFailedInput {
+                layout {
+                    // Lo leído en una foto sería una tarea ilegible.
+                    if PhotoNote.parse(text) == nil {
+                        Button {
+                            if store.saveFailedMessageAsTask() { toast.success("Guardada en Tareas") }
+                            else { toast.show(.warning("No pude guardarlo. Inténtalo de nuevo.")) }
+                        } label: { Text("Guardar como tarea").font(.subheadline.weight(.semibold)).focusTapTarget() }
+                            .foregroundStyle(Theme.Colors.focusAccent)
+                            .accessibilityIdentifier("nova.limit.save")
+                    }
+                    Button { store.discardFailedMessage() } label: { Text("Descartar").font(.subheadline.weight(.medium)).focusTapTarget() }
+                        .foregroundStyle(Theme.Colors.textSecondary)
+                        .accessibilityLabel("Descartar lo que escribiste")
+                        .accessibilityIdentifier("nova.error.discard")
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .focusPanel()
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("nova.limit")
     }
 
     private func errorCard(_ error: String) -> some View {

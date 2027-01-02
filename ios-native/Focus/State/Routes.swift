@@ -136,6 +136,7 @@ extension FocusDataStore {
         case .connections: return "Ahí están las apps con que trabajo, cada una con sus pasos."
         case .style: return "Ahora te hablo con el tono «\(settings.novaPersonality.displayName)». Ahí lo cambias, y ves cómo queda antes de salir."
         case .writing: return toldOfWriting + " Ahí lo cambias."
+        case .plus: return "Ahí ves qué trae Focus Plus, cuánto cuesta y cómo cancelarlo."
         default:
             guard let app = page.connector else { return "Te abro «\(page.title)»." }
             let isOn = app == .calendar ? showsPhoneCalendar : ConnectionsStore.shared.isConnected(app)

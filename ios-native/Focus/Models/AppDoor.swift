@@ -19,7 +19,9 @@ enum AppDoor: Equatable {
     init?(_ message: String) {
         let text = Self.bare(message)
         guard !text.isEmpty, text.count <= 120, !text.contains("\n") else { return nil }
-        guard let found = Self.route(text) ?? Self.reach(text) ?? OwnWish(text).map(AppDoor.wish) ?? Self.page(text) else { return nil }
+        // «Focus Plus» entero: ahí «Focus» no es a quien se le habla.
+        let asked = text.lowercased() == "plus" ? "focus plus" : text
+        guard let found = Self.route(text) ?? Self.reach(text) ?? OwnWish(text).map(AppDoor.wish) ?? Self.page(asked) else { return nil }
         self = found
     }
 
@@ -156,6 +158,9 @@ enum AppDoor: Equatable {
         let change = #"(?:(?:quiero |puedo |como |donde )?cambi(?:a|ar|o)|elegir|configurar?) "#
         if says(change + #"(?:(?:tu|el) tono|como me (?:hablas|respondes|contestas)|(?:tu|la) (?:forma|manera) (?:de hablar(?:me)?|en que me hablas)|tu personalidad)"#) { return .page(.style) }
         if says(change + #"(?:cuando|a que horas?|cuanto) me escribes|(?:cuando|a que horas?) me (?:escribes|vas a escribir)|no me escribas (?:tan (?:temprano|seguido)|tanto)|me escribes (?:mucho|demasiado)"#) { return .page(.writing) }
+        // «Cancelar mi suscripción», a secas, puede ser la de otra cosa.
+        let plan = #"(?:(?:mi |la |el |tu )?(?:suscripcion|plan) (?:a|de|en) focus|(?:(?:mi |la )?suscripcion (?:a|de) )?focus plus)"#
+        if says(#"(?:(?:me |te |se )?(?:quiero|quisiera|puedo|puedes|como|donde|ver|muestrame|abre|abreme|compro|comprar|activo|activar|probar|cancelo|cancela|cancelar|cambio|cambiar|dejo|dejar|renuevo|renovar|pago|pagar|suscribirme a|suscribo a|tener)(?:me)? )*"# + plan) { return .page(.plus) }
         let asks = #"(?:(?:me |te |se )?(?:quiero|quisiera|necesito|puedes|puedo|podrias|puede) |(?:me ayudas|ayudame) a |(?:como|donde)(?: (?:puedo|me|se|hago para))? )?(?:me |te |se )?"#
         let connect = asks + #"(?:des)?(?:conect|vincul|sincroni|enlaz)\w*(?: a focus)?(?: (?:a|con|de))? "#
         let turnOn = asks + #"(?:activ|desactiv|encend|enciend|configur)\w* "#

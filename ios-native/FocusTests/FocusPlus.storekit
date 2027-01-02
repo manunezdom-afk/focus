@@ -1,0 +1,49 @@
+{
+  "appPolicies" : { "eula" : "", "policies" : [ { "locale" : "es_MX", "policyText" : "", "policyURL" : "https://www.usefocus.me/privacidad" } ] },
+  "identifier" : "0F0C0146",
+  "nonRenewingSubscriptions" : [ ],
+  "products" : [ ],
+  "settings" : { "_failTransactionsEnabled" : false, "_locale" : "es_MX", "_storefront" : "CHL", "_storeKitErrors" : [ ] },
+  "subscriptionGroups" : [
+    {
+      "id" : "21500146",
+      "localizations" : [ { "description" : "", "displayName" : "Focus Plus", "locale" : "es_MX" } ],
+      "name" : "Focus Plus",
+      "subscriptions" : [
+        {
+          "adHocOffers" : [ ],
+          "codeOffers" : [ ],
+          "displayPrice" : "34990",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "65001461",
+          "introductoryOffer" : { "internalID" : "65001463", "numberOfPeriods" : 1, "paymentMode" : "free", "subscriptionPeriod" : "P1W" },
+          "localizations" : [ { "description" : "50 mensajes al día y 30 encargos al mes", "displayName" : "Focus Plus por un año", "locale" : "es_MX" } ],
+          "productID" : "me.usefocus.app.plus.yearly",
+          "recurringSubscriptionPeriod" : "P1Y",
+          "referenceName" : "Focus Plus anual",
+          "subscriptionGroupID" : "21500146",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [ ]
+        },
+        {
+          "adHocOffers" : [ ],
+          "codeOffers" : [ ],
+          "displayPrice" : "4990",
+          "familyShareable" : false,
+          "groupNumber" : 1,
+          "internalID" : "65001462",
+          "introductoryOffer" : { "internalID" : "65001464", "numberOfPeriods" : 1, "paymentMode" : "free", "subscriptionPeriod" : "P1W" },
+          "localizations" : [ { "description" : "50 mensajes al día y 30 encargos al mes", "displayName" : "Focus Plus por un mes", "locale" : "es_MX" } ],
+          "productID" : "me.usefocus.app.plus.monthly",
+          "recurringSubscriptionPeriod" : "P1M",
+          "referenceName" : "Focus Plus mensual",
+          "subscriptionGroupID" : "21500146",
+          "type" : "RecurringSubscription",
+          "winbackOffers" : [ ]
+        }
+      ]
+    }
+  ],
+  "version" : { "major" : 4, "minor" : 0 }
+}

@@ -4,7 +4,7 @@ import UIKit
 
 /// Una parte de Ajustes. Desde el resto de la app se puede abrir justo la que hace falta.
 enum SettingsPage: String, Hashable, CaseIterable {
-    case account, guide, style, writing, about, mode, alerts, connections, music, health, routes, reach, birthdays, places, look, shortcuts, privacy, news
+    case account, plus, guide, style, writing, about, mode, alerts, connections, music, health, routes, reach, birthdays, places, look, shortcuts, privacy, news
     /// Una conexión: se llaman igual que en `Connector`.
     case calendar, google, reminders, todoist, notion, gmail, school
 
@@ -13,6 +13,7 @@ enum SettingsPage: String, Hashable, CaseIterable {
     var title: String {
         switch self {
         case .account: return "Tu cuenta"
+        case .plus: return "Focus Plus"
         case .guide: return "Qué puede hacer Focus"
         case .style: return "Cómo te habla"
         case .writing: return "Cuándo te escribe"
@@ -38,6 +39,7 @@ enum SettingsPage: String, Hashable, CaseIterable {
     var symbol: String {
         switch self {
         case .account: return "person"
+        case .plus: return "plus.circle"
         case .guide: return "square.grid.2x2"
         case .style: return "quote.bubble"
         case .writing: return "clock"
@@ -83,6 +85,7 @@ struct AjustesView: View {
     @ObservedObject private var memory = NovaMemoryStore.shared
     @ObservedObject private var connections = ConnectionsStore.shared
     @ObservedObject private var links = LinkedCalendars.shared
+    @ObservedObject private var plus = PlusStore.shared
     /// El color con que se dibujó esta página.
     @State private var painted = FocusLook.shared.redraw
     @State private var path: [SettingsPage]
@@ -119,6 +122,7 @@ struct AjustesView: View {
     private func open(_ page: SettingsPage) -> some View {
         switch page {
         case .account: AccountSettings()
+        case .plus: PlusView()
         case .guide: GuideView { showTour = true }
         case .style: AssistantStyleView(showsPace: false)
         case .writing: WritingSettings()
@@ -250,6 +254,11 @@ struct AjustesView: View {
             } else if !auth.isLoggedIn {
                 entry("Iniciar sesión", id: "settings.signIn")
             }
+            // Solo si se puede tener o ya se tiene: mientras no esté en venta, no se nombra.
+            if plus.isShown {
+                FocusDivider.row(54)
+                link(.plus)
+            }
             if notificationStatus == .denied {
                 FocusDivider.row(16)
                 Button { openPhoneSettings() } label: {
@@ -318,6 +327,7 @@ struct AjustesView: View {
     private func state(_ page: SettingsPage) -> Now {
         switch page {
         case .account: return accountState
+        case .plus: return (plus.plan?.summary(plus.renewal) ?? "", false)
         case .guide: return ("Todo, por temas y con ejemplos", false)
         case .style: return (store.settings.novaPersonality.displayName, false)
         case .writing: return (store.assistantPace.summary, false)

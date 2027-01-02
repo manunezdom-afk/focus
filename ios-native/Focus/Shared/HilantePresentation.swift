@@ -797,7 +797,8 @@ struct HilanteQABadge: View {
     @ObservedObject private var outside = OutsideApps.shared
 
     var body: some View {
-        if CommandLine.arguments.contains("--ui-testing"),
+        // `--store-pictures`: las capturas de la ficha del App Store van sin la insignia.
+        if CommandLine.arguments.contains("--ui-testing"), !CommandLine.arguments.contains("--store-pictures"),
            CommandLine.arguments.contains(where: { $0.contains("-preview") }) {
             Text("QA · datos locales")
                 .font(.caption.weight(.medium)).foregroundStyle(Theme.Colors.textPrimary)
@@ -842,6 +843,7 @@ enum HilantePresentationFixture {
             store.isNovaTyping = false
             if args.contains("--photo-preview=turnos") { return store.receiveNovaResult(shifts(text), userText: text) }
             if PhotoNote.parse(text) != nil { return store.receiveNovaResult(invitation, userText: text) }
+            if let sample = sample(text) { return store.receiveNovaResult(sample, userText: text) }
             if let mode = mode(text) { return store.receiveNovaResult(mode, userText: text) }
             if let session = session(text) { return store.receiveNovaResult(session, userText: text) }
             if let arrival = arrival(text) ?? late(text) ?? noted(text) ?? written(text) { return store.receiveNovaResult(arrival, userText: text) }
@@ -857,6 +859,20 @@ enum HilantePresentationFixture {
         result(mode: .chatWithAction, soon: BackendEventCreate(title: "Regar las plantas", timeString: "16:30", endTimeString: "17:00",
             dateString: NovaTimeFormatter.formatISODate(from: NovaResponder.referenceNow), section: nil, icon: "event", reminderOffsets: nil,
             reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+    }
+
+    /// Con `--store-pictures`, lo que contesta el servidor a la frase de la ficha del App Store: tres cosas dichas de una vez.
+    private static func sample(_ text: String) -> NovaService.Result? {
+        guard CommandLine.arguments.contains("--store-pictures"), AboutMe.fold(text).contains("dentista") else { return nil }
+        func plan(_ title: String, _ days: Int, _ from: String, _ to: String) -> BackendAction {
+            let day = Calendar.current.date(byAdding: .day, value: days, to: NovaResponder.referenceNow) ?? NovaResponder.referenceNow
+            return .addEvent(BackendEventCreate(title: title, timeString: from, endTimeString: to, dateString: NovaTimeFormatter.formatISODate(from: day),
+                section: nil, icon: "event", reminderOffsets: nil, reminderNotes: nil, location: nil, notes: nil, subtitle: nil))
+        }
+        return NovaService.Result(reply: "", actions: [], smartActionsBlocked: false, smartActionsMessage: nil, confidence: 1, shouldAskUser: false, mode: .proposal,
+            proposedActions: [plan("Dentista", 1, "16:00", "17:00"), plan("Almuerzo con Ana", 3, "13:30", "14:30"),
+                .addTask(BackendTaskCreate(label: "Comprar el regalo de Paula", priority: nil, category: nil, linkedEventId: nil, parentTaskId: nil, dateString: nil))],
+            requestId: UUID().uuidString, followUpQuestion: "Esto es lo que entendí. ¿Lo dejo así?")
     }
 
     /// Lo que contesta el servidor a la invitación de `--photo-preview`.
@@ -1405,6 +1421,11 @@ enum HilantePresentationFixture {
             store.novaMessages = [NovaMessage(role: .user, content: "QA · Hoy tengo fútbol a las 21:00")]
             store.receiveNovaResult(result(mode: mode == "proposal" ? .proposal : .chatWithAction,
                                            blocked: mode == "error"), userText: "Hoy tengo fútbol a las 21:00")
+            return
+        }
+        if mode == "limit" {
+            store.novaMessages = [NovaMessage(role: .user, content: "Dentista el jueves a las 11")]
+            store.previewOutOfMessages("Dentista el jueves a las 11")
             return
         }
         if mode == "plan" {

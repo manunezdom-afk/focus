@@ -30,7 +30,7 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 | --- | --- |
 | Nombre | Focus: agenda y asistente |
 | Subtítulo | Tareas y recordatorios por voz |
-| Palabras clave | planificador,calendario,pendientes,organizar,rutina,estudio,semana,asistente,ia,productividad |
+| Palabras clave | planificador,calendario,pendientes,organizar,rutina,horario,turnos,estudio,semana,ia,productividad |
 | Categoría | Productividad |
 | Idioma inicial | Español |
 | Soporte | https://www.usefocus.me/soporte |
@@ -78,6 +78,44 @@ La versión comercial del proyecto es 1.0. Focus 2.0 identifica la etapa interna
 
 > Dile a Focus lo que tienes en la cabeza, escrito o hablado. Lo ordena, lo agenda y te avisa a tiempo. Puedes empezar sin cuenta.
 
+### Descripción en inglés (EE. UU.)
+
+> Tell Focus what is on your mind, however it comes out, and it sorts it out with you. The app is in Spanish.
+>
+> “Dentist tomorrow at 4, my mom's birthday on Friday and I have to leave in an hour.” Type it or dictate it all at once: Focus separates each thing, shows you how it looks and reminds you on time.
+>
+> YOUR DAY AT A GLANCE
+> • Hoy (Today): only today, with what is next and how long until it starts.
+> • Tareas (Tasks): what needs doing, with or without a date.
+> • Agenda: your week, your month and your free time, next to your iPhone calendar.
+>
+> AN ASSISTANT THAT TAKES CARE OF THINGS
+> • It plans your whole day based on how long each thing takes. You can change anything before accepting it.
+> • It turns a photo of an invitation, a timetable or a shift table into events.
+> • It runs errands: it looks up a gift, a price or a procedure on the web and tells you when it is ready, with its sources.
+> • If everything is running late, it rearranges the rest of your day.
+>
+> REMINDERS THAT HELP
+> • Before each activity, when you arrive somewhere or when you leave. On iOS 26, also as an alarm.
+> • They say what to bring and how long is left, on the Lock Screen too.
+>
+> HELP FOR EVERY DAY
+> Where you left something, a shopping list by aisle, where you parked, what people owe you, how much each person pays, what fits in a free moment and what is about to expire.
+>
+> WORKS WITH YOUR OTHER APPS
+> It opens directions in Waze, Google Maps or Maps, plays your music when you need to concentrate and brings in your exams from Canvas or Moodle.
+>
+> YOUR WAY
+> Choose how it talks to you, how often it writes and at what times. Seven colors, light and dark mode, and widgets.
+>
+> YOUR DATA
+> • Start without an account: your tasks and activities stay on your iPhone.
+> • Your voice and your photos are read on the iPhone. The assistant only receives the text.
+> • With your permission, Focus reads from the Health app how long you slept and your workouts: after a short night it suggests a lighter day, and your workouts count toward your goals. It is read on your iPhone and never leaves it.
+> • To chat with the assistant and send it errands you need an account, internet access and your permission to send what you write to OpenAI. There is a daily message limit. Everything else works without it.
+>
+> Dictation needs speech recognition available on the iPhone.
+
 ### TestFlight
 
 Descripción para quienes la prueban:
@@ -108,7 +146,7 @@ Introducir los datos de acceso solo en los campos privados de App Review tras co
 >
 > Voice is transcribed and photos are read on the device (Speech and Vision frameworks). Only the resulting text is sent, and only if the user sends the message.
 >
-> On iOS 26, ask “Despiértame mañana a las 8” to set an alarm (AlarmKit). iOS asks for the alarm permission the first time; without it, Focus sends a notification instead. iPhone calendar events can be opened, edited and removed inside Focus. An edited event is kept as a Focus event and the original in Calendar is never changed. The assistant only receives their title, day and time if the user allows it.
+> On iOS 26, ask “Despiértame mañana a las 8” to set an alarm (AlarmKit). iOS asks for the alarm permission the first time; without it, Focus sends a notification instead. iPhone calendar events can be opened, edited and removed inside Focus. An edited event is kept as a Focus event and the original in Calendar is never changed. If the user picks a calendar in Ajustes → Conexiones → Tu calendario, Focus writes copies of its own events there and only ever touches those copies. The assistant only receives their title, day and time if the user allows it.
 >
 > Health access is optional and off by default. In Ajustes → Salud, Focus reads sleep and workouts to suggest a lighter day after a short night and to count workouts toward goals. Everything is computed on the device: Focus writes nothing to Health, stores nothing it reads, and sends nothing to our servers or to the AI provider.
 
@@ -132,6 +170,7 @@ Gratis, sin compras dentro de la app. Primero solo en Latinoamérica: 17 países
 - **Build 71:** instalado en el iPhone del dueño el 24-12-2026; firmado y listo para TestFlight, sin subir porque Xcode quedó sin sesión de Apple. Las ondas del dictado se ajustan al volumen de cada voz y al ruido del lugar.
 - **Build 72:** en `main` desde el 24-12-2026, sin repartir. Agrega «Dónde vives» a «Que me conozcas mejor». Recomendar día, lugar y por qué es del servidor: funciona también con los builds anteriores.
 - **Build 73:** instalado en el iPhone del dueño y repartido por TestFlight a «focus piloto» el 24-12-2026 a las 10:03, después de pasar las pruebas en iOS 17.5. Focus sabe la ciudad con el permiso de ubicación de Apple, sin escribirla, y se puede deshacer lo que se borra o se completa, también si lo hizo el asistente. **Antes de enviarlo a revisión del App Store** hay que agregar «Ubicación aproximada» (vinculada a la persona, sin rastreo; funcionamiento de la app y personalización) en Privacidad de la app: ya está en `PrivacyInfo.xcprivacy` y en `/privacidad`.
+- **Build 146:** en `main` desde el 01-01-2027. La página de Focus Plus, la compra con el App Store y lo que pasa al tenerlo: [cómo funciona](PLUS.md). **Apagado**: nadie lo ve hasta que el dueño lo ponga en venta. Lo que sí cambia para todos: al acabarse los mensajes del día, la tarjeta dice a qué hora vuelven y deja lo escrito como tarea con un toque.
 - **Build 145:** en `main` desde el 01-01-2027. **Cinco ayudas más** (con las de la 144 son diez): «Qué llevar», «Cuando vea a…», «¿Cuándo nos vemos?», «Dividir la cuenta» y «Lo que vence», cada una con su página, su frase en el chat (sin IA), su ejemplo animado y su fila en la guía. Además, la nota que la persona le pone a un aviso se lee en su tarjeta de color (desde la 140 no se veía); la foto de una tabla de turnos se lee con los nombres a la izquierda, como calendario del mes o con iniciales, torcida, con varias semanas en la misma hoja o con las casillas muy juntas, sin perder las fechas, y lo agendado de una vez se deshace de una vez. Una pregunta con opciones se contesta tocando una.
 - **Build 144:** en `main` desde el 01-01-2027. **Ayudas** (pedido del dueño: más cosas útiles y originales en «Qué puede hacer Focus»): «¿Dónde lo dejé?», «Compras», «Volver al auto», «Lo que te deben» y «Tengo un rato», cada una con su página, su frase en el chat (sin IA), su ejemplo animado y su fila en la guía. Todo queda en el iPhone y se deshace. Además, en un encargo contestado con el teclado, «Listo» se ve siempre y la tecla del teclado también contesta.
 - **Build 143:** en `main` desde el 01-01-2027. **Un encargo se arma tocando** (pedido del dueño): ocho ideas, una pregunta a la vez con sus opciones, y la frase se completa sola; el teclado sale solo si se toca el texto. Lo que Focus ya sabe (cumpleaños, gustos, lista, ciudad) queda puesto. También se puede decir con la voz, y un dato que falta o un cambio se piden con un toque.

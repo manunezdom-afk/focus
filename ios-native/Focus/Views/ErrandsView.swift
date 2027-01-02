@@ -4,6 +4,8 @@ import SwiftUI
 struct ErrandsPage: View {
     @EnvironmentObject private var store: FocusDataStore
     @EnvironmentObject private var toast: ToastManager
+    @EnvironmentObject private var nav: NavigationCoordinator
+    @ObservedObject private var plus = PlusStore.shared
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(\.openURL) private var openURL
@@ -130,7 +132,9 @@ struct ErrandsPage: View {
         case .failed:
             text(errand.problem ?? "No pude terminarlo.")
             pill("Reintentar", "errand.retry") { withAnimation(change) { store.repeatErrand(errand.id) } }
-        case .waiting, .watching: text(errand.problem ?? "Lo retomo mañana.")
+        case .waiting, .watching:
+            text(errand.problem ?? "Lo retomo mañana.")
+            if errand.phase == .waiting, plus.isOffered { pill("Ver Focus Plus", "errand.plus") { nav.showPlus = true } }
         }
     }
 

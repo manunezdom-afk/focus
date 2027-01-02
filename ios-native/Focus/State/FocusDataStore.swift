@@ -9151,6 +9151,12 @@ final class FocusDataStore: ObservableObject {
 
     #if DEBUG
     func previewErrands(_ list: [Errand]) { errands = list }
+
+    /// Como queda al pasar los mensajes del día.
+    func previewOutOfMessages(_ input: String, period: String = "daily", now: Date = Date()) {
+        let back = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 21, minute: 0), matchingPolicy: .nextTime) ?? now.addingTimeInterval(3600)
+        failNova(NovaQuotaDetails(actionType: "nova_message", period: period, used: 10, limit: 10, resetAt: back.ISO8601Format()).displayMessage(now: now), input: input)
+    }
     #endif
 
     /// Le pide al iPhone un momento con Focus cerrado: para volver a mirar lo que vigila, y una vez al día para lo que se
@@ -11063,14 +11069,35 @@ final class FocusDataStore: ObservableObject {
     /// Un texto largo queda entero en las notas y su inicio como título.
     @discardableResult
     func saveAccountGateTextAsTask() -> Bool {
-        guard let text = novaAccountGateText else { return false }
-        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
-        let title = flat.count > 140 ? String(flat.prefix(140)).trimmingCharacters(in: .whitespaces) + "…" : flat
-        // Igual que una tarea creada a mano sin fecha: va a «Algún día».
-        guard addTask(FocusTask(title: title, notes: flat.count > 140 ? text : nil, category: .algunDia)) else { return false }
+        guard let text = novaAccountGateText, keepAsTask(text) else { return false }
         novaAccountGateText = nil
         novaLastFailedInput = nil
         return true
+    }
+
+    /// Tal cual lo escribió. Igual que una tarea creada a mano sin fecha: va a «Algún día».
+    private func keepAsTask(_ text: String) -> Bool {
+        let flat = text.split(whereSeparator: \.isNewline).joined(separator: " ")
+        let title = flat.count > 140 ? String(flat.prefix(140)).trimmingCharacters(in: .whitespaces) + "…" : flat
+        return addTask(FocusTask(title: title, notes: flat.count > 140 ? text : nil, category: .algunDia))
+    }
+
+    /// Se acabaron los mensajes de hoy: lo que escribió queda anotado en vez de esperar en el campo.
+    func saveFailedMessageAsTask() -> Bool {
+        guard !isNovaTyping, let text = novaLastFailedInput, let error = novaErrorMessage, keepAsTask(text) else { return false }
+        discardFailedMessage()
+        // En la conversación queda dónde está lo que pidió, y no solo que no se pudo.
+        if let told = novaMessages.lastIndex(where: { $0.role == .nova && $0.content == error }) {
+            novaMessages[told].content = NovaQuotaDetails.outOfMessages + " Esto lo dejé en Tareas, tal como lo escribiste."
+            persistNovaMessages()
+        }
+        return true
+    }
+
+    /// Recién tiene Focus Plus: lo que había quedado esperando cupo sigue ahora, sin pedírselo otra vez.
+    func planImproved() {
+        if updateErrands({ Errands.wake(&$0) }) { workOnErrands() }
+        if let error = novaErrorMessage, NovaQuotaDetails.afterOutOfMessages(error) != nil { retryNovaMessage() }
     }
 
     func dismissAccountGate() {
@@ -11353,7 +11380,8 @@ final class FocusDataStore: ObservableObject {
             return
         }
         // «Llama a mi mamá», «llévame al dentista»: es abrir otra app, y nada más.
-        if !retrying, novaPendingProposal == nil, let door = AppDoor(trimmed) {
+        // Focus Plus, solo para quien lo puede ver: a los demás les contesta el asistente.
+        if !retrying, novaPendingProposal == nil, let door = AppDoor(trimmed), door != .page(.plus) || PlusStore.shared.isShown {
             let reply = takeDoor(door)
             novaErrorMessage = nil
             novaLastFailedInput = nil

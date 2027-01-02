@@ -25,6 +25,14 @@ su cuenta antes de la venta conserva Plus sin pagar. El gasto de una persona con
 - **Nunca se le quita a alguien lo que ya tenía** (`admin`, `pro` o un Plus regalado).
 - **Las compras de prueba** (TestFlight y la revisión de Apple, `Sandbox`) no se cobran, vencen solas y valen igual.
 
+## En App Store Connect (en borrador desde el 01-01-2027, sin enviar)
+
+- Grupo «Focus Plus» (`22800522`), con las dos en el mismo nivel: pasar de una a otra es un cambio, no una mejora ni una rebaja.
+- `me.usefocus.app.plus.monthly` (`6855310273`) y `me.usefocus.app.plus.yearly` (`6855311578`), en los mismos 17 países de la app, una licencia
+  por persona y sin prueba gratis. Los precios viven ahí: la app los lee del App Store y no van escritos en el código.
+- **La 1.0 sale sin Plus, con una build que no lo trae (la 145).** Apple no acepta funciones escondidas (regla 2.3.1): una build con la compra
+  apagada solo se envía cuando va con sus productos y se explica en las notas.
+
 ## Para prenderla
 
 1. En App Store Connect: el acuerdo de apps de pago firmado y con banco, el grupo «Focus Plus» con `me.usefocus.app.plus.monthly` y
@@ -37,4 +45,20 @@ su cuenta antes de la venta conserva Plus sin pagar. El gasto de una persona con
    lo cuenta. Revisar el mismo día `index.html` («empieza gratis» sigue siendo cierto), `public/terminos.html`, `public/privacidad.html` y las
    respuestas de privacidad de la ficha (historial de compras, unido a la cuenta).
 
-Pruebas: `tests/focus-plus.test.js`, con un App Store de mentira que firma de verdad (`tests/helpers/appleStore.js`).
+## En la app (desde la build 146)
+
+- **`PlusStore.isShown` decide si existe**: solo con `onSale` del servidor y los productos cargados del App Store, o si la persona ya lo tiene.
+  Mientras no, no hay fila en Ajustes, ni botón, ni frase que lo abra. Nunca se ofrece en una notificación ni al abrir la app: solo en Ajustes y
+  donde de verdad se acabaron los mensajes o los encargos.
+- **`Services/PlusShop.swift`** es lo único que toca StoreKit. `State/PlusStore.swift` lleva la compra a la cuenta: **una compra no se da por
+  terminada (`finish`) hasta que el servidor contestó**, así el iPhone la vuelve a entregar si se cortó. Lo que llega solo (renovaciones,
+  aprobaciones) no le quita la suscripción a otra cuenta; comprar o «Usarla aquí», sí.
+- **`Views/PlusView.swift`**: lo que se cobra es lo que más se ve, y antes de comprar se lee cuánto, cada cuánto y cómo se deja (regla 3.1.2 de
+  Apple). «Restaurar», «Términos» y «Privacidad» van siempre. Al comprarlo, lo que esperaba cupo sigue solo (`FocusDataStore.planImproved`).
+- **Se acabaron los mensajes de hoy** tiene su propia tarjeta (`NovaFeedbackView.limitCard`), para todos: no es una falla. Dice a qué hora
+  vuelven y deja lo escrito como tarea. La reconoce por cómo empieza el texto (`NovaQuotaDetails.outOfMessages`), también al volver a abrir la app.
+
+Pruebas: `tests/focus-plus.test.js`, con un App Store de mentira que firma de verdad (`tests/helpers/appleStore.js`); en la app, `PlusTests` y
+`PlusUITests`. `--ui-testing --plus-preview=offer|plain|bought|ended|founder|gift|waiting|offline|elsewhere` muestra cada caso sin cobrar nada.
+`PlusShopTests` compra de verdad en el App Store de pruebas de Xcode (`FocusTests/FocusPlus.storekit`); desde iOS 26.3 no carga fuera de Xcode por
+una falla de Apple, y ahí se salta: corre en iOS 17 y 18, en GitHub.

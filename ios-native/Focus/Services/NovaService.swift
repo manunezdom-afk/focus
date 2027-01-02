@@ -735,7 +735,32 @@ struct NovaQuotaDetails {
     let limit: Int?
     let resetAt: String?
 
-    func displayMessage(now: Date = Date()) -> String {
+    /// Se acabaron los mensajes del día. No es una falla, y su tarjeta lo cuenta distinto: así empieza el texto, también al volver a abrir la app.
+    static let outOfMessages = "Se acabaron tus mensajes de hoy."
+
+    /// Lo que sigue a eso, si es eso lo que dice.
+    static func afterOutOfMessages(_ text: String) -> String? {
+        text.hasPrefix(outOfMessages) ? text.dropFirst(outOfMessages.count).trimmingCharacters(in: .whitespaces) : nil
+    }
+
+    private func ends(now: Date) -> Date? {
+        guard let resetAt else { return nil }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let fractional = formatter.date(from: resetAt)
+        formatter.formatOptions = [.withInternetDateTime]
+        return (fractional ?? formatter.date(from: resetAt)).flatMap { $0 > now ? $0 : nil }
+    }
+
+    func displayMessage(now: Date = Date(), calendar: Calendar = .current) -> String {
+        if actionType == "nova_message", period == "daily" {
+            let back = ends(now: now).map { ends -> String in
+                let day = calendar.isDate(ends, inSameDayAs: now) ? "hoy" : "mañana"
+                return "vuelves a tener \(day) \(NotificationCopy.atClock(ends, timeZone: calendar.timeZone))"
+            } ?? "vuelves a tener mañana"
+            return NotificationCopy.closed("\(Self.outOfMessages) \(limit.map { "Usaste los \($0) y " } ?? "")\(back)").replacingOccurrences(of: ". vuelves", with: ". Vuelves")
+                + " Tu agenda, tus tareas y tus avisos siguen igual."
+        }
         let periodLabel = ["daily": "diario", "weekly": "semanal", "monthly": "mensual"][period ?? ""]
         let scope: String
         switch actionType {
@@ -748,14 +773,8 @@ struct NovaQuotaDetails {
         if let used, let limit, used >= 0, limit > 0 {
             lines.append("Uso registrado: \(used) de \(limit).")
         }
-        if let resetAt {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let fractional = formatter.date(from: resetAt)
-            formatter.formatOptions = [.withInternetDateTime]
-            if let reset = fractional ?? formatter.date(from: resetAt), reset > now {
-                lines.append(NotificationCopy.closed("Se restablece el \(reset.formatted(.dateTime.day().month(.wide))) \(NotificationCopy.atClock(reset))"))
-            }
+        if let reset = ends(now: now) {
+            lines.append(NotificationCopy.closed("Se restablece el \(reset.formatted(.dateTime.day().month(.wide))) \(NotificationCopy.atClock(reset))"))
         }
         lines.append("Puedes seguir creando tareas y eventos manualmente.")
         return lines.joined(separator: " ")

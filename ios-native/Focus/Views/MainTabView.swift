@@ -103,6 +103,8 @@ final class NavigationCoordinator: ObservableObject {
     @Published var lateDay: LateDayStart?
     /// La hoja «Armar mi día».
     @Published var dayPlan: DayPlanStart?
+    /// Focus Plus, abierto donde se acabaron los mensajes o los encargos.
+    @Published var showPlus = false
     /// Entró por un aviso, un widget o un enlace, o ya está escribiendo: no se le interrumpe.
     private(set) var cameForSomething = false
     /// Sube cada vez que se abre la pestaña Focus, aunque ya estuviera a la vista.
@@ -128,6 +130,7 @@ final class NavigationCoordinator: ObservableObject {
         lateDay = nil
         dayPlan = nil
         help = nil
+        showPlus = false
     }
 
     /// Todo lo que hace Focus, con sus ejemplos.
@@ -460,6 +463,7 @@ struct MainTabView: View {
                 .environmentObject(nav)
                 .environmentObject(toast)
         }
+        .sheet(isPresented: $nav.showPlus) { PlusSheet() }
         .sheet(isPresented: $nav.showNews) {
             Group {
                 if nav.isTouring {
