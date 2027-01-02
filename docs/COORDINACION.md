@@ -52,6 +52,7 @@ Si uno necesita tocar el terreno del otro: reserva el archivo en «En curso» an
 
 | Cuándo | Quién | Qué | Commit |
 |---|---|---|---|
+| 02-01 | Claude | **Build 149: en iOS 17, borrar deslizando cambia la lista una sola vez** (`role: .sweep`, no `.destructive`; Focus se cerró una vez ahí y no se pudo repetir: la causa no está probada). Los ejemplos de Novedades se ven enteros en un iPhone chico (`NewsStageHeight`) y la pestaña Focus abre la conversación mientras hay un mensaje esperando (`isTalkOpen`). | `be2d2399` |
 | 02-01 | Claude | **Build 148: en iOS 17, pedir una ayuda desde la barra congelaba Focus.** Una hoja no lleva a la vez altura, fondo propio y `opensRoutes`/`opensReach`: se usa siempre `focusPartialSheet`. Y lo que se publica no lleva la compra de Plus mientras no se venda (`FOCUS_PLUS`, solo en Debug; `tests/focus-plus.test.js` lo cuida junto con `SALE`). | `97dbfd3e` |
 | 02-01 | Claude | **La ficha del App Store, al día y en borrador: siete láminas nuevas, textos, palabras clave, build 145 y las dos suscripciones completas. Nada enviado a revisión.** Cómo se toman las láminas: `docs/focus-2/app-store/README.md`. Si cambia lo que muestran, se vuelven a tomar. | `34df317d` |
 | 02-01 | Claude | **Build 147: en un iPhone chico, las hojas donde se arma un encargo o una ayuda se leen enteras.** Una hoja así se abre con `.sentence` o `.errand` (`SharedComponents.swift`), no con `.fraction(…)`. Y una falla que solo estaba en las pruebas: en iOS 18 el ejemplo de `--hilante-preview` se volvía a poner al cerrar una hoja. | `e323d17a` |
