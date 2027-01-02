@@ -214,6 +214,8 @@ Lo que cambia con eso, sin IA: no propone ni escribe antes de que la persona se 
 
 Desde diciembre el asistente no tiene nombre propio: es Focus (antes Hilante y, antes, Nova). La [decisión y su investigación](ASSISTANT_NAME.md) documentan el cambio, los candidatos y los límites de la comprobación. Los nombres técnicos `nova` y `Hilante` se conservan para mantener compatibilidad con datos, APIs e historial existentes.
 
+**Focus Plus (enero, decisión del dueño).** La suscripción para conversar más y pedir más encargos. Todo lo que no cuesta IA sigue gratis siempre, y quien ya usaba Focus la conserva sin pagar. El servidor ya la sabe cobrar y repartir, **apagada** (`SALE` en `api/_lib/usageLimits.js`): prenderla es decisión del dueño. No se insiste: se ofrece en Ajustes y cuando de verdad se acaban los mensajes o los encargos, nunca en un aviso ni al abrir la app. Reglas, pasos y cómo probarla en [`PLUS.md`](PLUS.md).
+
 ## Arquitectura
 
 - SwiftUI → `FocusDataStore` (MainActor) → almacenamiento local y outbox → `SupabaseSyncService`.
