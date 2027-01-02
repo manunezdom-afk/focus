@@ -213,7 +213,11 @@ export function prepareNovaRoute(body, dateContext, route) {
   // Mientras cuenta de su vida, lo de otras apps sobra, salvo que pregunte por eso.
   const fixesPlan = photo || building || knowing || body.pendingProposal || body.pendingReview ? '' : planFixNote(body.message, live)
   const linked = knowing && !connectedNote(body.message, body.connected, { items: [] }) ? null : body.connected, links = [...(linked?.items || [])]
-  const base = photo ? PHOTO_NOTE + shiftNote(body.message, live, dateContext, body.clientNow) : knowing ? knowMeNote(knowing, { memories: known, history: live }) : body.pendingProposal || body.pendingReview ? thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '' : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
+  // Qué quedó de la propuesta, qué es «más tarde» y qué noche es. Con una propuesta en pantalla es todo lo que se agrega, además del tono
+  // que eligió la persona: lo que sigue más abajo es para un mensaje suelto.
+  const aboutProposal = (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : decidedNote(body.also)) + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '')
+  const base = photo ? PHOTO_NOTE + shiftNote(body.message, live, dateContext, body.clientNow) : knowing ? knowMeNote(knowing, { memories: known, history: live })
+    : body.pendingProposal || body.pendingReview ? (thatIsAll(body.message) ? NOVA_THAT_IS_ALL : adding ? NOVA_ADDS_TO_PLAN : '') + aboutProposal + mannerNote(body) : (building ? NOVA_BUILDING_PLAN + deadlineNote(body.message, dateContext)
     : (body.history.length ? NOVA_REMINDER + (ahead ? NOVA_AHEAD : '') : '')
       + (planningNow ? (pendingElsewhere || body.tasks.some(task => !task.done) ? NOVA_PLAN : NOVA_EMPTY_PLAN) + deadlineNote(body.message, dateContext) : ''))
       + (planningNow || knowing || photo ? '' : asksBlocks(body.message) ? NOVA_BLOCKS : preparesFor(body.message) ? NOVA_PREPARES : '') + (either ? eitherHalfNote(either) : '') + (building || planningNow || knowing || photo ? '' : betweenNote(body.message)) + (clockMentions(body.message).length && tellsPast(body.message) ? NOVA_TOLD : '')
@@ -233,7 +237,7 @@ export function prepareNovaRoute(body, dateContext, route) {
       + (body.repeats && !building && !knowing ? repeatNote(body.message, body.events, body.discussedEventIds) : '')
       + (building || planningNow || body.pendingProposal || body.pendingReview || asksBlocks(body.message) ? testsNote(testsKnown({ message: body.message, history: live, events: body.events }, dateContext)) : '')
       + (body.repeats && !photo && !knowing && !body.part ? routineNote(body.message, live, dateContext) + monthOffNote(body.message, body.events, dateContext, body.history) : '')
-      + (body.part ? partNote(body.part) : body.pendingProposal ? laterNote(body.message) : decidedNote(body.also)) + (body.atNight ? nightNote(dateContext, body.saidTomorrow) : '') + (photo ? '' : lastNightNote(body, dateContext))
+      + aboutProposal + (photo ? '' : lastNightNote(body, dateContext))
       + (!building && !knowing ? outOfAllNote(body.message) + shiftNote(body.message, live, dateContext, body.clientNow) : '')
       + (body.birthdays && !building && !knowing ? birthdayNote(body.message, dateContext.todayISO, live, known) : '')
       + (building ? '' : saved ? NOVA_LOCATED : lives || live.at(-1)?.role === 'assistant' && /\bciudad\b/.test(normalize(live.at(-1).content)) ? NOVA_HOME : '') + (acceptedAdvice(body.message, live) ? NOVA_PLACE + (takenHours(body.message, live) ? NOVA_TAKES : '') : '')

@@ -189,7 +189,7 @@ export function shiftPlan(sent, requestId = null) {
   const whom = asked.whom.length ? asked.whom : isMine ? [self].filter(Boolean) : people.length === 1 ? people : others
   if (!whom.length) {
     if (people.length < 2 || people.length > 12 || !arePeople(tables, people)) return null
-    const few = people.length <= 5 ? listed(people, 'o') : null
+    const few = people.length <= 8 ? listed(people, 'o') : null
     const reply = isMine ? few ? `¿Cuál eres tú en la tabla: ${few}?` : '¿Cuál eres tú en la tabla? Dime el nombre tal como sale.' : few ? `¿De quién agendo los turnos: ${few}?` : '¿De quién agendo los turnos? Dime el nombre tal como sale en la tabla.'
     // Ya se lo preguntó y contestó otra cosa: no se repite lo mismo.
     return answers && last.includes(reply) ? null : answer(requestId, { mode: 'clarification', shouldAskUser: true, reply })

@@ -103,6 +103,16 @@ test('«más tarde», sin hora, la elige Focus', () => {
   for (const text of ['el del jueves más tarde, a las 20', '¿y si lo dejo para más tarde?', 'saca el del jueves']) assert.equal(laterNote(text), '', text)
 })
 
+// Hasta el 01-01-2027 se escribían y se perdían: la IA no sabía qué había quedado fuera, qué era «más tarde» ni cómo le gusta a la persona que le hablen.
+test('con una propuesta en pantalla, las indicaciones para cambiarla le llegan a la IA', async () => {
+  const day = `${MIE}`, pendingReview = { id: 'p1', originalRequest: 'mañana yoga a las 9 y café a las 11', actionLabels: [`Crear: Yoga · ${day} · 9:00 AM`, `Crear: Café · ${day} · 11:00 AM`] }
+  const pendingProposal = { id: 'p1', originalRequest: pendingReview.originalRequest, actions: [['Yoga', '9:00 AM'], ['Café', '11:00 AM']].map(([title, time]) => ({ type: 'add_event', event: { title, date: day, time } })) }
+  const noted = async (message, extra) => (await ask(message, wirePlan([], { userConfirmationText: 'Listo.' }), { clientNow: at('09:40'), pendingReview, iosBuild: 139, ...extra })).sent.reminder
+  assert.match(await noted('quita el café y agrega comprar pan'), /dejó fuera «Café»: no lo repitas/)
+  assert.match(await noted('el yoga más tarde', { pendingProposal }), /elige tú una hora libre ese mismo día, una o dos horas después/)
+  assert.match(await noted('cambia el café a las 12', { replyLength: 'short', ownStyle: 'sin emojis' }), /elegido por la persona en Ajustes: breve.*«sin emojis»/)
+})
+
 test('qué bloque reemplaza cada cambio', () => {
   const open1 = blocks.map(({ event }) => ({ title: event.title, date: event.date, time: '17:00', durationMinutes: 60 })), change = (title, date, time) => ({ title, date, time, durationMinutes: 60 })
   assert.deepEqual(replacedBy(open1, [change('Estudiar historia', JUE, '18:00')], 'el del jueves a las 18', context), [null, null, 0, null, null, null])

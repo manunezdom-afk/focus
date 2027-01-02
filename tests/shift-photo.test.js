@@ -63,6 +63,14 @@ test('if nobody is named it asks whose they are, and a name alone answers it', (
   assert.ok(plan(photo('los de Leo'), { userMemories: ['nombre: Ana Ruiz'] }).proposed_actions.every(action => action.event.title.endsWith('(Leo)')))
 })
 
+test('a big team is named whole in the question, so the app can offer each name with a tap', () => {
+  const team = ['Ana', 'Leo', 'Pía', 'Nico', 'Inés', 'Bruno', 'Fran', 'Marta', 'Diego'], days = [['lunes', 1], ['martes', 2], ['miércoles', 3]]
+  const table = count => `Turnos febrero 2027\n${days.map(([day, number]) => `${day} ${number}: ${team.slice(0, count).map((name, index) => `${name}: ${(index + number) % 3 ? '9-15' : 'Libre'}`).join(' | ')}`).join('\n')}`
+  assert.equal(plan(photo('', table(8))).reply, '¿De quién agendo los turnos: Ana, Leo, Pía, Nico, Inés, Bruno, Fran o Marta?')
+  assert.match(plan(photo('', table(9))).reply, /Dime el nombre tal como sale en la tabla/)
+  const asked = plan(photo('', table(8))).reply
+  assert.deepEqual(brief(plan('Bruno', { history: talk(photo('', table(8)), asked) })), brief(plan(photo('los de Bruno', table(8)))))
+})
 test('only the part that was asked for, and never a guess', () => {
   const count = words => plan(photo(words))?.proposed_actions.length ?? null
   assert.equal(count('los de ana en la tienda'), 12); assert.equal(count('lo de ana sin la bodega'), 12); assert.equal(count('los sábados de ana'), 4); assert.equal(count('menos los sábados, lo de ana'), 14)
