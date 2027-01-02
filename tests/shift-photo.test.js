@@ -190,6 +190,82 @@ test('a roster without hours asks for them once', () => {
   assert.equal(plan(photo('los de ana', 'Turnos febrero 2027\nlunes 1: Ana: Día | Leo: Noche\nmartes 2: Ana: Noche | Leo: Día')), null)
 })
 
+test('a person called like a month is that person, and one who always has the same place is still a person', () => {
+  const rows = 'Día | Horario | Tienda | Bodega\nlunes: 9-15 | Julio | Abril\nmartes: 15-21 | Abril | Julio\nmiércoles: 9-15 | Julio | Marta', dated = `Turnos del 1 al 7 de febrero\n${rows}`, loose = `Turnos de la tienda\n${rows}`
+  for (const words of ['los de Julio', 'julio', 'agrega los turnos de Julio']) assert.deepEqual(brief(plan(photo(words, dated))), ['2027-02-01 9:00 AM-3:00 PM Tienda', '2027-02-02 3:00 PM-9:00 PM Bodega', '2027-02-03 9:00 AM-3:00 PM Tienda'], words)
+  const who = plan(photo('', loose)).reply, week = plan('Abril', { history: talk(photo('', loose), who) }).reply
+  // Marta va siempre a la bodega, igual que Julio y Abril: también se ofrece su nombre.
+  assert.equal(who, '¿De quién agendo los turnos: Julio, Abril o Marta?'); assert.match(week, /agendo los turnos de Abril: esta, la próxima o todas\?$/)
+  assert.deepEqual(brief(plan('la próxima', { history: talk(photo('', loose), who, 'Abril', week) })), ['2027-02-01 9:00 AM-3:00 PM Bodega', '2027-02-02 3:00 PM-9:00 PM Tienda'])
+  // Con otro nombre, un mes sigue siendo un mes.
+  assert.equal(plan(photo('los de Marta de marzo', loose)).proposed_actions.length, 5)
+})
+
+// Sin fechas en la foto, la semana la dice la persona. Una tabla («Turnos de la tienda») y dos que van seguidas («Semana 1» y «Semana 2»).
+const LOOSE = 'Turnos de la tienda\nlunes: Ana: 9-15 | Leo: 15-21\nmartes: Ana: Libre | Leo: 9-15\nmiércoles: Ana: 15-21 | Leo: Libre\nsábado: Ana: 10-14 | Leo: Libre'
+const SECOND = 'lunes: Ana: 15-21 | Leo: 9-15\nmartes: Ana: 9-15 | Leo: Libre\nmiércoles: Ana: Libre | Leo: 15-21\nsábado: Ana: Libre | Leo: 10-14'
+const inTurn = (title, ...weeks) => [title, ...weeks.flatMap((week, index) => [`Semana ${index + 1}`, week.replace(/^Turnos.*\n/, '')])].join('\n')
+const days = result => result?.proposed_actions.map(({ event }) => event.date.slice(5))
+test('a roster without dates asks for the week, and one word answers it', () => {
+  const asked = plan(photo('los de Ana', LOOSE)), next = ['02-01', '02-03', '02-06'], answered = (words, more = {}) => plan(words, { history: talk(photo('los de Ana', LOOSE), asked.reply), ...more })
+  assert.equal(asked.reply, 'La foto no dice de qué semana es. ¿En qué semana agendo los turnos de Ana: esta, la próxima o todas?'); assert.equal(asked.mode, 'clarification')
+  for (const words of ['La próxima', 'la semana que viene', 'no, la otra', 'desde el lunes 1', '1/2']) assert.deepEqual(days(answered(words)), next, words)
+  for (const words of ['la del lunes 8', 'el 8 de febrero']) assert.deepEqual(days(answered(words)), ['02-08', '02-10', '02-13'], words)
+  // Es jueves: de esta semana queda el sábado.
+  assert.deepEqual(days(answered('Esta')), ['01-30']); assert.deepEqual(days(answered('esta y la próxima')), ['01-30', ...next])
+  assert.equal(days(answered('todo febrero')).length, 12)
+  const weekly = answered('Todas', { repeats: true })
+  assert.deepEqual(weekly.proposed_actions.map(({ type, event, recurrence }) => [type, event.time, event.endTime, recurrence.weekdays, recurrence.startDate, recurrence.count]), [['add_recurring_event', '10:00 AM', '2:00 PM', [6], '2027-01-30', undefined], ['add_recurring_event', '9:00 AM', '3:00 PM', [1], '2027-02-01', undefined], ['add_recurring_event', '3:00 PM', '9:00 PM', [3], '2027-02-03', undefined]])
+  assert.equal(weekly.follow_up_question, 'Encontré 3 turnos de Ana por semana. Se repiten todas las semanas, desde el 30 de enero.')
+  // Una app que no sabe repetir para siempre recibe las veces que entiende.
+  assert.ok(answered('Todas').proposed_actions.every(({ recurrence }) => recurrence.count === 12 && !recurrence.weekdays))
+  // Otra cosa no es la respuesta, y lo que ya dijo no se pregunta.
+  for (const words of ['hola', '¿qué tengo mañana?', 'mañana tengo dentista', 'esta no, la próxima']) assert.equal(answered(words), null, words)
+  for (const words of ['los de Ana de la próxima semana', 'agrega los de Ana, parten el lunes 1']) assert.deepEqual(days(plan(photo(words, LOOSE))), next, words)
+  assert.match(plan(photo('todas las cosas de Ana', LOOSE)).reply, /¿En qué semana/)
+})
+test('who, which ones, which week and what time are asked one at a time, and nothing said is lost', () => {
+  const who = plan(photo('', LOOSE)).reply, week = plan('Ana, sin los sábados', { history: talk(photo('', LOOSE), who) }).reply
+  assert.equal(who, '¿De quién agendo los turnos: Ana o Leo?'); assert.match(week, /^La foto no dice de qué semana es\./)
+  const before = [photo('', LOOSE), who, 'Ana, sin los sábados', week], result = plan('la próxima', { history: talk(...before) })
+  assert.deepEqual(days(result), ['02-01', '02-03'])
+  // La semana ya se sabe para los de otra persona.
+  assert.deepEqual(days(plan('también los de Leo', { history: talk(...before, 'la próxima', result.follow_up_question) })), ['02-01', '02-02'])
+  const bare = 'Turnos\nlunes: Ana\nmartes: Leo\nmiércoles: Ana', first = plan(photo('los de Ana', bare)).reply, hours = plan('la próxima', { history: talk(photo('los de Ana', bare), first) }).reply
+  assert.equal(hours, 'Ana aparece 2 días, el 1 y el 3 de febrero, pero la foto no dice la hora. ¿De qué hora a qué hora son sus turnos?')
+  assert.deepEqual(brief(plan('de 9 a 15', { history: talk(photo('los de Ana', bare), first, 'la próxima', hours) })), ['2027-02-01 9:00 AM-3:00 PM Turno', '2027-02-03 9:00 AM-3:00 PM Turno'])
+})
+test('with something else to do, the AI gets the same weeks and never makes them up', async () => {
+  const more = ' y recuérdame comprar pan el lunes a las 8', context = { todayISO: today }
+  assert.match(shiftNote(photo(`los de Ana${more}`, LOOSE), [], context, now), /SIN FECHAS: la foto trae una semana y no dice cuál es\. No la adivines/)
+  assert.match(shiftNote(photo(`los de Ana${more}`, inTurn('Turnos', LOOSE, SECOND)), [], context, now), /trae 2 semanas seguidas y no dice cuáles son/)
+  assert.match(shiftNote(photo(`los de Ana de la próxima semana${more}`, LOOSE), [], context, now), /Ana tiene 3: Turno, 09:00 a 15:00: 2027-02-01; Turno, 15:00 a 21:00: 2027-02-03; Turno, 10:00 a 14:00: 2027-02-06\./)
+  // Ni Focus la repite después: solo si lo pidió.
+  assert.equal(weeklyInPhoto(photo('los de Ana de la próxima semana', LOOSE), 'Ana: 9-15', '2027-02-01', 'lunes'), null)
+  assert.ok(weeklyInPhoto(photo('los de Ana todas las semanas', LOOSE), 'Ana: 9-15', '2027-02-01', 'lunes'))
+  const event = (dateISO, time, hours, sourceText) => wireAction({ type: 'create_event', title: 'Turno', dateISO, time, durationMinutes: hours * 60, sourceText })
+  const result = await ask(photo(`agrega los de Ana de la próxima semana y cuéntame cómo se prepara un queque de limón`, LOOSE), wirePlan([event('2027-02-01', '09:00', 6, 'Ana: 9-15'), event('2027-02-02', '09:00', 6, 'Leo: 9-15'), event('2027-02-03', '15:00', 6, 'Ana: 15-21'), event('2027-02-06', '10:00', 4, 'Ana: 10-14')], { mode: 'proposal', userConfirmationText: 'Encontré 4 turnos en la foto.' }), { clientNow: now })
+  assert.match(result.sent.reminder, /TURNOS DE LA FOTO, ya contados/)
+  assert.deepEqual(result.proposed_actions.map(action => `${action.type} ${action.event.date}`), ['add_event 2027-02-01', 'add_event 2027-02-03', 'add_event 2027-02-06'])
+})
+// La falla: «Semana 1» y «Semana 2», bajo «Turnos febrero», se agendaban las dos encima, todas las semanas del mes.
+test('weeks that follow each other are never stacked on the same days', () => {
+  const two = photo('los de Ana', inTurn('Turnos febrero 2027', LOOSE, SECOND)), asked = plan(two).reply
+  assert.equal(asked, 'La foto trae 2 semanas y no dice sus fechas. ¿Desde cuándo agendo los turnos de Ana: el lunes 1, el lunes 8 o el lunes 15 de febrero?')
+  assert.deepEqual(brief(plan('El lunes 8', { history: talk(two, asked) })), ['2027-02-08 9:00 AM-3:00 PM Turno', '2027-02-10 3:00 PM-9:00 PM Turno', '2027-02-13 10:00 AM-2:00 PM Turno', '2027-02-15 3:00 PM-9:00 PM Turno', '2027-02-16 9:00 AM-3:00 PM Turno'])
+  // Las cuatro semanas de un mes que tiene cuatro: no hay nada que preguntar. En enero, que toca cinco, sí.
+  assert.deepEqual(days(plan(photo('los de Ana', inTurn('Turnos febrero 2027', LOOSE, SECOND, LOOSE, SECOND)))), ['02-01', '02-03', '02-06', '02-08', '02-09', '02-15', '02-17', '02-20', '02-22', '02-23'])
+  assert.match(plan(photo('los de Ana', inTurn('Turnos marzo 2027', LOOSE, SECOND, LOOSE, SECOND))).reply, /: el lunes 1 o el lunes 8 de marzo\?$/)
+  // Sin títulos, la misma persona el mismo día en dos tablas también son dos semanas.
+  assert.match(plan(photo('los de Ana', `${LOOSE}\n\nTienda\n${SECOND}`)).reply, /: esta semana o la próxima\?$/)
+  const loose = photo('los de Ana', inTurn('Turnos', LOOSE, SECOND)), when = plan(loose).reply, every = plan('todas las semanas', { repeats: true, history: talk(loose, when) }).reply
+  assert.match(every, /Los repito cada 2 semanas\. ¿Desde cuándo/)
+  const weekly = plan('la próxima', { repeats: true, history: talk(loose, when, 'todas las semanas', every) })
+  assert.deepEqual(weekly.proposed_actions.map(({ recurrence }) => `${recurrence.startDate.slice(5)} ${recurrence.weekdays} ${recurrence.interval}`), ['02-01 1 2', '02-03 3 2', '02-06 6 2', '02-08 1 2', '02-09 2 2'])
+  // Dos lugares a la vez, con otra gente cada día, valen los dos para todo el mes.
+  assert.equal(plan(photo('los de Ana', 'Turnos febrero 2027\nTienda\nlunes: 9-15 | Ana\nmartes: 9-15 | Leo\nBodega\nlunes: 9-15 | Leo\nmartes: 9-15 | Ana')).proposed_actions.length, 8)
+})
+
 test('dates and hours as people write them', () => {
   const range = (line, context = { month: 2 }) => rangesIn(line, context, today).map(({ from, to }) => `${from}/${to}`)
   assert.deepEqual(range('1-7 y 15-21 de febrero'), ['2027-02-01/2027-02-07', '2027-02-15/2027-02-21']); assert.deepEqual(range('del 29 de marzo al 4 de abril'), ['2027-03-29/2027-04-04'])
@@ -203,8 +279,6 @@ test('dates and hours as people write them', () => {
 test('a school timetable, a menu or a list of tests are not rosters', () => {
   const school = 'Horario 2027\nDía | 08:30-10:00 | 10:15-11:45\nlunes: Química | Historia\nmartes: Historia | Química', dated = 'Semana del 1 al 7 de febrero\nlunes: 08:30 Química\nmartes: 10:15 Historia'
   for (const text of [school, dated, 'Menú del 1 al 7 de febrero\nlunes: Lentejas\nmartes: Pescado', 'Pruebas\nlunes 1: Química\nmiércoles 3: Historia']) for (const words of ['', 'solo química', 'agéndalo']) assert.equal(plan(photo(words, text)), null, `${words} ${text}`)
-  // Sin fechas, una tabla de turnos sí se repite: la arma la IA como siempre.
-  assert.equal(plan(photo('lo de ana', 'Turnos\nDía | Hora | Encargado\nlunes: 9-13 | Ana')), null)
   assert.ok(weeklyInPhoto(photo('', school), 'Química', '2027-02-01', 'lunes'))
 })
 

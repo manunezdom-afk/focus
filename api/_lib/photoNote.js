@@ -1,4 +1,4 @@
-import { tablesIn } from './shiftTable.js'
+import { arePeople, peopleIn, tablesIn } from './shiftTable.js'
 // La app lee el texto de una foto en el iPhone y manda solo ese texto, después de esta marca.
 // La imagen nunca sale del teléfono. Es la misma marca que `PhotoNote.mark` en la app.
 export const PHOTO_MARK = 'Texto de la foto:'
@@ -17,11 +17,15 @@ export function weeklyInPhoto(message, sourceText, dateISO, day) {
   if (!isPhoto(message) || !day) return null
   const text = message.split(PHOTO_MARK).slice(1).join(PHOTO_MARK)
   // «Semana del 1 al 7 de febrero», o «lunes 8»: la foto dice qué días son. Repetirla 12 semanas llenaba la agenda de turnos que no existen.
-  if (tablesIn(text, dateISO).some(table => table.isDated && !table.isMonth)) return null
+  const tables = tablesIn(text, dateISO)
+  if (tables.some(table => table.isDated && !table.isMonth)) return null
+  // Los turnos de varias personas cambian de una semana a otra: se repiten solo si lo pide.
+  const areShifts = /\b(?:turnos?|guardias?)\b/.test(plain(message)) && arePeople(tables, peopleIn(tables))
+  if (areShifts && !/\b(?:todas las semanas|cada semana|semanal\w*|siempre)\b/.test(plain(message.split(PHOTO_MARK)[0]))) return null
   const lines = text.split('\n').map(line => plain(line).match(dayLine)).filter(Boolean)
   if (new Set(lines.map(([, name]) => name)).size < 2) return null
   const said = plain(sourceText).replace(dayLine, '$2')
-  if (!said || !lines.some(([, name, rest]) => name === day && !/\d{1,2}[/-]\d{1,2}/.test(rest) && (rest.includes(said) || said.includes(rest)))) return null
+  if (!said || !lines.some(([, name, rest]) => name === day && (areShifts || !/\d{1,2}[/-]\d{1,2}/.test(rest)) && (rest.includes(said) || said.includes(rest)))) return null
   return { pattern: 'weekly', weekday: new Date(`${dateISO}T12:00:00Z`).getUTCDay(), count: 12, startDate: dateISO }
 }
 /** Una prueba con fecha y sin hora queda como tarea de ese día: preguntar la hora de cada una no sirve. */

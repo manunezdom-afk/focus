@@ -50,6 +50,9 @@ function rowOf(line) {
   return start ? { day: DAYS.indexOf(day), number: Number(number) || null, month: Number(month) || null, cells: line.slice(start.length).split(/\s*\|\s*/).map(cell => cell.trim()) } : null
 }
 const OWN = /^(\p{L}[^:|]{0,39}):\s+(\S.*)$/u
+/** «Semana 1», «Segunda semana», «Semana par»: tablas que van una después de otra. */
+const WEEK = /\bsemana\s*(?:n[°º.]*\s*)?(?:\d{1,2}|[a-e]|i{1,3}|iv|v|par|impar|uno|dos|tres|cuatro|cinco)\b|\b(?:primera|segunda|tercera|cuarta|quinta|[1-5]\s?(?:a|ra|da|ta|°|º|ª))\s+semana\b/, isWeek = table => table.intro.some(line => WEEK.test(plain(line)))
+export const mondayOf = date => addCivilDays(date, -((weekday(date) + 6) % 7))
 /** El día 8 que cae lunes: el del mes que dice la foto o, si no dice ninguno, el que esté más cerca. */
 function dateOf(row, context, today, previous) {
   const month = row.month || context.month
@@ -83,7 +86,8 @@ export function tablesIn(text, today) {
     for (const line of [...each.intro].reverse()) if ((each.ranges = rangesIn(line, context, today)).length) break
     // Una nota suelta en medio de la tabla la parte en dos: lo que sigue es la misma, con sus columnas y sus fechas.
     const last = tables[index - 1], goesOn = last && !head && !each.ranges.length
-    if (goesOn && place(each.rows[0]) > place(last.rows.at(-1))) each.ranges = last.ranges
+    each.isMore = !!goesOn && place(each.rows[0]) > place(last.rows.at(-1)) && !isWeek(each)
+    if (each.isMore) each.ranges = last.ranges
     // El primer nombre es el de los días («Día», «Fecha»), salvo que no lo hayan escrito.
     const fits = width => each.rows.some(row => row.cells.length === width), isDay = head && /^(?:dias?|fechas?|semanas?)\b/.test(plain(head[0]))
     each.isByPerson = each.rows.every(row => row.cells.every(cell => OWN.test(cell)))
@@ -99,14 +103,36 @@ export function tablesIn(text, today) {
     }
     each.isDated = each.rows.some(row => row.dates.length)
   }
-  // «Turnos de enero», y debajo una sola semana: vale para todo el mes.
-  if (tables.length && context.month && tables.every(each => !each.isDated && !each.rows.some(row => row.number))) {
-    const from = context.year ? civil(context.year, context.month, 1) : nearest(context.month, 1, today), to = addCivilDays(addCivilDays(from, 31).slice(0, 8) + '01', -1)
-    for (const each of tables) { each.isMonth = each.isDated = true; for (const row of each.rows) row.dates = daysOf({ from, to }).filter(iso => weekday(iso) === row.day) }
+  // Sin ninguna fecha en las filas ni en los títulos.
+  if (tables.length && tables.every(each => !each.isDated && !each.rows.some(row => row.number))) {
+    let count = 0
+    for (const each of tables) each.week = each.isMore ? count - 1 : count++
+    const weeks = count > 1 && areWeeks(tables) ? count : 1, from = !context.month ? null : context.year ? civil(context.year, context.month, 1) : nearest(context.month, 1, today), to = from && addCivilDays(addCivilDays(from, 31).slice(0, 8) + '01', -1)
+    const mondays = []
+    if (from) for (let monday = mondayOf(from); monday <= to; monday = addCivilDays(monday, 7)) mondays.push(monday)
+    // «Turnos de enero», y debajo una sola semana: vale para todo el mes. «Semana 1» a «Semana 4» son las cuatro de ese mes, si tiene cuatro.
+    const isSure = weeks === 1 || weeks === mondays.length
+    for (const each of tables) {
+      Object.assign(each, { weeks, week: weeks > 1 ? each.week : 0, starts: weeks > 1 ? mondays.slice(0, mondays.length - weeks + 1) : [] })
+      if (!from || !isSure) continue
+      each.isDated = true; each.isMonth = weeks === 1
+      for (const row of each.rows) row.dates = (weeks === 1 ? daysOf({ from, to }) : [addCivilDays(mondays[each.week], place(row))]).filter(iso => weekday(iso) === row.day && iso >= from && iso <= to)
+    }
   }
   const legend = legendIn(lines.filter(line => !rowOf(line) && !line.includes(' | ')))
-  return tables.map(({ columns, rows, isDated, isMonth, isByPerson }) => ({ columns, rows, isDated, isMonth: !!isMonth, legend, isByPerson: !!isByPerson }))
+  return tables.map(({ columns, rows, isDated, isMonth, isByPerson, week = 0, weeks = 0, starts = [] }) => ({ columns, rows, isDated, isMonth: !!isMonth, legend, isByPerson: !!isByPerson, week, weeks, starts }))
 }
+/** ¿Son semanas distintas? Lo dicen los títulos, o la misma persona, que va el mismo día en dos tablas. Si no, son dos lugares a la vez. */
+function areWeeks(tables) {
+  const seen = new Set()
+  return tables.some(isWeek) || tables.some(({ rows, isByPerson }) => {
+    const own = new Set(rows.flatMap(row => (isByPerson ? row.cells.slice(0, 1) : row.cells.flatMap(cell => peopleOf(cell))).map(name => `${row.day} ${said(name)}`))), twice = [...own].some(key => seen.has(key))
+    own.forEach(key => seen.add(key))
+    return twice
+  })
+}
+/** Una tabla sin fechas, en las semanas que dijo la persona. Si la foto trae varias, van seguidas desde la primera. */
+export const datedFrom = (tables, mondays) => tables.map(table => ({ ...table, isDated: true, rows: table.rows.map(row => ({ ...row, dates: (table.weeks > 1 ? [addCivilDays(mondays[0], 7 * table.week)] : mondays).map(monday => addCivilDays(monday, (row.day + 6) % 7)) })) }))
 
 const CLOCK = String.raw`(\d{1,2})(?:\s?[:.h]\s?(\d{2}))?\s?(?:hrs?\b\.?|horas\b|h\b)?\s?([ap]\.?\s?m\b\.?)?`
 const SPAN = new RegExp(String.raw`(?<![\d:./])${CLOCK}\s*(?:-|–|—|\bal?\b|\bhasta\b)\s*(?:las?\s)?\s*${CLOCK}(?![\d:])`, 'g')
@@ -181,13 +207,14 @@ export function peopleIn(tables) {
 }
 
 /**
- * ¿Son personas? «Matemáticas» e «Historia» también se repiten: lo son si alguna va en más de una columna, si la columna dice «Encargado», si cada
- * columna es de alguien o si, sin columnas, cada cual lleva su hora.
+ * ¿Son personas? «Matemáticas» e «Historia» también se repiten: lo son si van en más de una columna, si la columna dice «Encargado», si cada columna
+ * es de alguien o si, sin columnas, cada cual lleva su hora. Quien sale siempre en la misma lo es si en esa columna también va una de ellas.
  */
-export const arePeople = (tables, names) => names.length > 0 && names.every(name => {
-  const under = new Set(tables.flatMap(({ columns, rows, legend, isByPerson }) => rows.flatMap(row => row.cells.flatMap((cell, index) => !(isByPerson && index) && peopleOf(cell, legend).some(one => sameOne(one, name)) ? [columns?.length === row.cells.length ? said(clean(columns[index])) : row.cells.some(other => hoursOf(other, legend).length) ? 'turno' : `${index}`] : []))))
-  return under.size !== 1 || SOMEONE.test([...under][0])
-})
+export const arePeople = (tables, names) => {
+  const places = names.map(name => new Set(tables.flatMap(({ columns, rows, legend, isByPerson }) => rows.flatMap(row => row.cells.flatMap((cell, index) => !(isByPerson && index) && peopleOf(cell, legend).some(one => sameOne(one, name)) ? [columns?.length === row.cells.length ? said(clean(columns[index])) : row.cells.some(other => hoursOf(other, legend).length) ? 'turno' : `${index}`] : [])))))
+  const isSure = under => under.size !== 1 || SOMEONE.test([...under][0]), shared = new Set(places.filter(isSure).flatMap(under => [...under]))
+  return names.length > 0 && places.every(under => isSure(under) || shared.has([...under][0]))
+}
 
 const sentence = text => { const name = text.length > 4 && text === text.toUpperCase() ? text.toLowerCase() : text; return name ? name[0].toUpperCase() + name.slice(1) : name }
 /** Cómo se llama ese turno: lo que dice su columna («Bodega»). «Encargado» o «Tarde» no dicen dónde: queda «Turno», «Turno de tarde». */
