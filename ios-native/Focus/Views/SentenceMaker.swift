@@ -218,7 +218,7 @@ struct SentenceSheet: View {
             .focusSheetTitle(title)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancelar") { saying.close(); dismiss() } } }
         }
-        .focusPartialSheet(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.7), .large])
+        .focusPartialSheet(typeSize.isAccessibilitySize ? [.large] : [.sentence, .large])
         .onAppear {
             saying.onSend = { said in
                 saying.clear()

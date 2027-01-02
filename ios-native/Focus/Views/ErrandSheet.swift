@@ -148,7 +148,7 @@ struct ErrandSheet: View {
                 }
             }
         }
-        .focusPartialSheet(typeSize.isAccessibilitySize ? [.large] : [.fraction(0.76), .large])
+        .focusPartialSheet(typeSize.isAccessibilitySize ? [.large] : [.errand, .large])
         .onAppear(perform: begin)
         .sheet(isPresented: $asksConsent, onDismiss: {
             guard NovaAIConsent.granted, let waiting else { return }

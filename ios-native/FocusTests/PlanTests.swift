@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Focus
 
@@ -387,5 +388,13 @@ final class PlanStoreTests: XCTestCase {
         let book = try decoder.decode(HandyBook.self, from: Data(old.utf8))
         XCTAssertEqual(book.things.map(\.name), ["Las llaves"])
         XCTAssertTrue(book.kits.isEmpty && book.mentions.isEmpty && book.meetings.isEmpty && book.expiries.isEmpty)
+    }
+
+    /// En un iPhone SE, siete décimos de la pantalla dejaban detrás del botón la línea que dice cuándo avisa.
+    func testTheSheetIsTallEnoughOnASmallPhone() {
+        XCTAssertEqual(PresentationDetent.enough(0.7, of: 627), 540, "iPhone SE")
+        XCTAssertEqual(PresentationDetent.enough(0.7, of: 783), 548.1, accuracy: 0.1, "En los demás queda como estaba")
+        XCTAssertEqual(PresentationDetent.enough(0.76, of: 783), 595.1, accuracy: 0.1)
+        XCTAssertEqual(PresentationDetent.enough(0.7, of: 400), 400, "Nunca más que la pantalla")
     }
 }

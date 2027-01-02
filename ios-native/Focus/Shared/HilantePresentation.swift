@@ -1177,7 +1177,7 @@ enum HilantePresentationFixture {
 
     /// En iOS 18 la lista de Hoy vuelve a aparecer cada vez que se redibuja: fijar un ajuste en cada pasada la redibujaba
     /// otra vez, y la prueba no terminaba nunca. También devolvía el tema al del comienzo después de elegir otro.
-    private static var isSet = false
+    private static var isSet = false, isPrepared = false
 
     static func install(in store: FocusDataStore) {
         let args = CommandLine.arguments, isFirst = !isSet
@@ -1414,8 +1414,10 @@ enum HilantePresentationFixture {
                 }
             }
         }
+        // Una sola vez: al cerrar una hoja, iOS 18 vuelve a pasar por aquí, y el ejemplo volvía encima de lo que la prueba ya había resuelto.
         guard args.contains("--ui-testing"), let flag = args.first(where: { $0.hasPrefix("--hilante-preview=") }),
-              store.novaMessages.isEmpty else { return }
+              store.novaMessages.isEmpty, !isPrepared else { return }
+        isPrepared = true
         let mode = String(flag.split(separator: "=").last ?? "")
         if ["receipt", "proposal", "error"].contains(mode) {
             store.novaMessages = [NovaMessage(role: .user, content: "QA · Hoy tengo fútbol a las 21:00")]

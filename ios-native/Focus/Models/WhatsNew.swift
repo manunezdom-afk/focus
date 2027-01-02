@@ -31,6 +31,7 @@ enum WhatsNew {
     }()
 
     private static let all = [
+        Release(build: 147, note: "En un iPhone chico, la hoja donde armas un encargo o una ayuda se abre más alta, y se lee entera."),
         Release(build: 146, note: "Si se acaban tus mensajes del día, te digo cuándo vuelven. Lo que ibas a pedirme queda como tarea con un toque."),
         Release(build: 145, features: [.shifts, .kits, .mentions, .meet, .split, .expiries], note: "Son diez ayudas, en la pestaña Focus. La nota de un aviso ya se lee en su tarjeta, y a mis preguntas respondes con un toque."),
         Release(build: 144, features: [.things, .shopping, .car, .loans, .spare],

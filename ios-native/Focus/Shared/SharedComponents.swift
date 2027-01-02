@@ -1078,6 +1078,20 @@ extension View {
     }
 }
 
+/// El alto de las hojas donde se arma una frase o un encargo. En un iPhone chico, una parte de la pantalla no basta: la última línea
+/// quedaba detrás del botón.
+extension PresentationDetent {
+    static let sentence = custom(SentenceHeight.self), errand = custom(ErrandHeight.self)
+    static func enough(_ share: CGFloat, of whole: CGFloat) -> CGFloat { min(whole, max(whole * share, 540)) }
+
+    private struct SentenceHeight: CustomPresentationDetent {
+        static func height(in context: Context) -> CGFloat? { PresentationDetent.enough(0.7, of: context.maxDetentValue) }
+    }
+    private struct ErrandHeight: CustomPresentationDetent {
+        static func height(in context: Context) -> CGFloat? { PresentationDetent.enough(0.76, of: context.maxDetentValue) }
+    }
+}
+
 // MARK: - Empty state
 
 struct EmptyStateView: View {
